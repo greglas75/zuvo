@@ -869,7 +869,7 @@ row format, the test parses it):
 | D | S1 9/10, S2 7/8, S3 7/8, S4 9/10, S5 8/10, S7 0/8, S8 4/5, S9 7/8, S11 4/5, S12 4/5, S13 4/5, S14 3/5 | S6, S10, S15 | 66/87 | 75.8 | none, gate S7=0 | 39 | 39.0 | CRITICAL |
 | E | S1 5/10, S2 4/8, S3 4/8, S4 5/10, S5 5/10, S7 4/8, S8 2/5, S9 4/8 | S6, S10, S11, S12, S13, S14, S15 | 33/67 | 49.2 | 1 HIGH | 60 | 49.2 | AT RISK |
 
-Read the rows as a check on your own report: A over the wrong denominator (73/110) would print 66.4 and a
+Read the rows as a check on your own report: A over the wrong denominator (73/110) would print 66.3 and a
 lower grade; B under a cap of 40 would print 40.0 and AT RISK instead of CRITICAL; D shows that a tripped gate
 alone is enough, with no CRITICAL finding; E shows that a cap does not lift a low score (its N/A set is the
 dimensions a LIGHT run did not assess).

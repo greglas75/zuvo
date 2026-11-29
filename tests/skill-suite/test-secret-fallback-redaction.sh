@@ -30,6 +30,9 @@ V_ENV='fakeenvsecretvalue99'
 V_JWT='eyJFAKEHEADER0123.eyJFAKEPAYLOAD012.FAKESIGNATURE0123'
 V_AKIA='AKIAFAKE0123456789AB'
 V_TEST='fakeintestfilevalue77'
+V_JSON='fakejsonsecretvalue55'
+V_CLIENT='abc#deployment-note'
+V_FNAME='sk_live_FAKEFILENAME0123456789'
 
 cat > "$TMP/tree/src/app.js" <<EOF
 const STRIPE = "$V_STRIPE";
@@ -41,6 +44,10 @@ const pub = process.env.NEXT_PUBLIC_API_SECRET;
 -----BEGIN RSA PRIVATE KEY-----
 EOF
 printf 'DB_PASSWORD=%s\nAPP_NAME=demo\n' "$V_ENV" > "$TMP/tree/.env"
+printf '{"password": "%s", "name": "demo"}\n' "$V_JSON" > "$TMP/tree/src/config.json"
+printf 'VITE_API_KEY=%s\n' "$V_CLIENT" > "$TMP/tree/src/client.env.txt"
+printf 'const password = "%s";\n' "$V_PASS" > "$TMP/tree/src/$V_FNAME.js"
+python3 -c "print('a' * 300000)" > "$TMP/tree/src/generated.js"
 printf 'const password = "%s";\n' "$V_TEST" > "$TMP/tree/tests/app.test.js"
 
 check_scan() {   # $1 label, $2 target dir
@@ -50,14 +57,17 @@ check_scan() {   # $1 label, $2 target dir
   # no vacuous pass: every planted secret was FOUND (by rule and name) ...
   local want
   for want in 'vendor-token name=-' 'assigned-secret name=password' 'assigned-secret name=api_key' \
-              'assigned-secret name=DB_PASSWORD' 'private-key' 'client-env-secret name=NEXT_PUBLIC_API_SECRET'; do
+              'assigned-secret name=DB_PASSWORD' 'private-key' 'config.json:1: assigned-secret name=password' \
+              'client-env-secret name=VITE_API_KEY' 'client-env-secret name=NEXT_PUBLIC_API_SECRET'; do
     case "$out" in *"$want"*) ;; *) bad "$label: expected a hit for '$want'" ;; esac
   done
   # ... and none was PRINTED: not the value, not more than 4 characters of a long one
+  # Stripe key, JWT and AWS id are three separate vendor-token hits (dropping a rule must not stay green)
+  [ "$(printf '%s\n' "$out" | grep -c 'vendor-token')" -ge 3 ] || bad "$label: expected 3 vendor-token hits (stripe, jwt, aws)"
   local v leak=0
-  for v in "$V_STRIPE" "$V_PASS" "$V_SHORT" "$V_ENV" "$V_JWT" "$V_AKIA"; do
+  for v in "$V_STRIPE" "$V_PASS" "$V_SHORT" "$V_ENV" "$V_JWT" "$V_AKIA" "$V_JSON" "$V_FNAME" "$V_CLIENT"; do
     case "$out" in *"$v"*) bad "$label: raw secret (${#v} chars, starts ${v:0:4}) in the output"; leak=1 ;; esac
-    if [ "${#v}" -ge 12 ]; then
+    if [ "${#v}" -ge 12 ] && [ "$v" != "$V_CLIENT" ]; then
       case "$out" in *"${v:0:8}"*) bad "$label: more than 4 characters of a ${#v}-char secret in the output"; leak=1 ;; esac
     fi
   done
@@ -68,10 +78,13 @@ check_scan() {   # $1 label, $2 target dir
   [ "$leak" -eq 0 ] && pass "$label: every planted secret found, none printed"
 }
 
+# a 300 KB single line must not hang the scan (name rules backtrack quadratically on it)
+t0=$SECONDS; "$SCAN" "$TMP/tree" </dev/null >/dev/null 2>&1; [ $((SECONDS - t0)) -lt 20 ] || bad "scan of a 300 KB line took over 20 s"
 check_scan "secret-scan on a plain directory" "$TMP/tree"
 
 if command -v git >/dev/null 2>&1; then
-  ( cd "$TMP/tree" && git init -q . && git add -A >/dev/null 2>&1 ) || true
+  # the .env is gitignored and untracked here: the scanner must still read it
+  ( cd "$TMP/tree" && git init -q . && printf '.env\n' > .gitignore && git add -A >/dev/null 2>&1 && git rm -q --cached .env ) || true
   check_scan "secret-scan inside a git work tree" "$TMP/tree"
 fi
 
