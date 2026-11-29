@@ -3,8 +3,8 @@
 Live test 2026-11-29 (Sonnet, Codex Sol, Gemini on small fixtures; report in `audits/2026-11-21-audit-skills/live-test-write-tests-debug.md`).
 
 - **`verify-tests` counts a Stryker/Infection Timeout as DETECTED.** The same two timed-out mutants ended one
-  run `PASS` and another `BLOCKED_INCOMPLETE`. The detail names the count and flags a run that is mostly
-  timeouts. No survivor, gap or exit 4 comes from a timeout.
+  run `PASS` and another `BLOCKED_INCOMPLETE`. The detail names the count; a run whose every kill is a
+  timeout (two or more) is a FAIL gap, because that is a hung loop, not a test. No survivor, gap or exit 4 comes from a timeout.
 - **Mutation scope for tests of unchanged code is the target's owned functions** (the manifest's
   `production_lines`, capped at 400 lines, `ignoreStatic` under perTest), announced in the detail. The
   changed-lines default measured nothing there (`1 killed`); the skill states the exception and that a
@@ -17,7 +17,10 @@ Live test 2026-11-29 (Sonnet, Codex Sol, Gemini on small fixtures; report in `au
 - **Retro trap:** `append-runlog` accepts a retro whose SHA7 is an ancestor of HEAD and was written within
   30 minutes of it, and `append-retro` is idempotent per content (a second executor on the same commit
   appends its own row). The skills order the closing steps commit -> retro -> run line and require the
-  `Logs:` line to show this run's retro.
+  `Logs:` line to show this run's retro. The acceptance has bounds: the retro must be at or before HEAD's commit
+  time, within the window, and the HEAD commit itself no older than the window (a retro from a 3-hour-old
+  HEAD does not license a run now). Parallel runs share `retros.log`: a run whose last row is another run's
+  prints its own row instead of repeating an identical (no-op) write.
 - write-tests: reviewer preflight runs after the Worth Gate; `--dry-run` has a completion block and no run
   line; proofs stay out of product commits; a short clean test-audit report skips its adversarial pass
   instead of being padded; the `agy` panel pin's quota coupling is documented.
