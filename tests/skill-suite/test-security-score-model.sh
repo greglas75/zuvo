@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+# security-audit scoring: ONE score, ONE formula, caps that move the grade.
+# Catches: a cap (the old "CRITICAL finding -> cap at 40") that lands in the AT RISK band instead of CRITICAL;
+# an N/A dimension left in the denominator; a second "static posture" formula (Base=100 minus per-finding
+# penalties) next to the S1-S15 rollup; a worked example whose arithmetic is wrong.
+#
+# The test recomputes every row of the worked-examples table in skills/security-audit/SKILL.md section 10.1
+# with its own independent implementation of the documented rules, and checks the cap table against the
+# grade bands.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+command -v python3 >/dev/null 2>&1 || { echo "SKIP: python3 not installed"; exit 0; }
+
+python3 - "$ROOT/skills/security-audit/SKILL.md" <<'PY'
+import math, re, sys
+
+text = open(sys.argv[1], encoding="utf-8").read()
+fails = []
+def bad(msg): fails.append(msg)
+
+for marker in ("### 10.1 Score Calculation", "**Step 4: caps.**", "**Step 5: grade**", "**Worked examples**"):
+    if marker not in text:
+        print("FAIL: skills/security-audit/SKILL.md section 10.1 lacks %r (one formula, a cap table and worked examples)" % marker)
+        sys.exit(1)
+
+MAX = {1: 10, 2: 8, 3: 8, 4: 10, 5: 10, 6: 8, 7: 8, 8: 5, 9: 8, 10: 5, 11: 5, 12: 5, 13: 5, 14: 5, 15: 10}
+assert sum(MAX.values()) == 110
+
+def band(score):
+    return "HEALTHY" if score >= 80 else "NEEDS ATTENTION" if score >= 60 else "AT RISK" if score >= 40 else "CRITICAL"
+
+def floor1(x): return math.floor(x * 10 + 1e-9) / 10
+
+# the documented maxima: the rubric block in 10.1 must say the same as the table above
+rubric = dict((int(n), int(m)) for n, m in re.findall(r"S(\d+)=\[0-(\d+)\]", text[text.index("### 10.1 Score Calculation"):]))
+if rubric != MAX:
+    bad("rubric block in 10.1 differs from the canonical maxima: %s" % sorted(set(rubric.items()) ^ set(MAX.items())))
+
+# ONE formula: no second 0-100 static score built from per-finding penalties
+if re.search(r"Base\s*=\s*100", text) and "Static Posture Score:** S1-S14" in text:
+    bad("a second Static Posture formula (Base=100 minus penalties) is still defined next to the S1-S15 rollup")
+if "cap at 40" in text:
+    bad("'cap at 40' is still in the skill: 40 is the AT RISK band, not CRITICAL")
+
+# cap table: every cap must land in the band of the grade it claims
+sec = text[text.index("**Step 4: caps.**"):text.index("**Step 5: grade**")]
+rows = re.findall(r"^\|\s*(?!Trigger|---)(.+?)\s*\|\s*(\d+)\s*\|\s*([A-Z ]+?)\s*\|\s*$", sec, re.M)
+if len(rows) != 4:
+    bad("expected 4 cap rows in Step 4, found %d" % len(rows))
+caps = {}
+for trig, cap, grade in rows:
+    if band(int(cap)) != grade:
+        bad("cap %s (%s) lands in %s, not %s" % (cap, trig[:40], band(int(cap)), grade))
+    caps[trig.split(",")[0][:12]] = int(cap)
+crit_cap = [int(c) for t, c, g in rows if "CRITICAL finding" in t]
+high_cap = [int(c) for t, c, g in rows if "HIGH finding" in t]
+gate_cap = [int(c) for t, c, g in rows if "critical gate" in t]
+med_cap = [int(c) for t, c, g in rows if "MEDIUM" in t]
+if not (crit_cap and high_cap and gate_cap and med_cap):
+    bad("cap table lacks a gate, CRITICAL, HIGH or MEDIUM row")
+else:
+    crit_cap, high_cap, gate_cap, med_cap = crit_cap[0], high_cap[0], gate_cap[0], med_cap[0]
+
+# worked examples
+ex_rows = re.findall(r"^\|\s*([A-Z])\s*\|(.+)\|\s*$", text[text.index("**Worked examples**"):], re.M)
+if len(ex_rows) < 5:
+    bad("expected at least 5 worked-example rows, found %d" % len(ex_rows))
+by_ex = {}
+for ex, rest in ex_rows:
+    cols = [c.strip() for c in rest.split("|")]
+    by_ex[ex] = cols
+    dims_cell, na_cell, sums, raw_s, findings, cap_s, final_s, grade = cols
+    if dims_cell == "same as A":
+        dims_cell = by_ex["A"][0]
+    dims = dict((int(n), (int(e), int(m))) for n, e, m in re.findall(r"S(\d+) (\d+)/(\d+)", dims_cell))
+    na = set(int(n) for n in re.findall(r"S(\d+)", na_cell))
+    for n, (e, m) in dims.items():
+        if MAX[n] != m: bad("%s: S%d max printed %d, rubric says %d" % (ex, n, m, MAX[n]))
+        if not 0 <= e <= m: bad("%s: S%d earned %d outside 0-%d" % (ex, n, e, m))
+    if set(dims) & na or set(dims) | na != set(MAX):
+        bad("%s: scored and N/A dimensions must partition S1-S15 (scored %s, N/A %s)" % (ex, sorted(dims), sorted(na)))
+    earned = sum(e for e, m in dims.values())
+    denom = sum(MAX[n] for n in MAX if n not in na)
+    if sums != "%d/%d" % (earned, denom):
+        bad("%s: sums printed %s, recomputed %d/%d" % (ex, sums, earned, denom))
+    raw = earned / denom * 100
+    if raw_s != "%.1f" % floor1(raw):
+        bad("%s: raw printed %s, recomputed %.1f" % (ex, raw_s, floor1(raw)))
+    # caps from the findings cell and the gates, recomputed independently
+    applied = []
+    gate = (dims.get(1, (1, 1))[0] == 0 or (4 in dims and dims[4][0] < 3) or (5 in dims and dims[5][0] < 3)
+            or (7 in dims and dims[7][0] == 0) or (15 in dims and dims[15][0] < 3))
+    if gate: applied.append(gate_cap)
+    m = re.search(r"(\d+) CRITICAL", findings)
+    if m and int(m.group(1)) >= 1: applied.append(crit_cap)
+    m = re.search(r"(\d+) HIGH", findings)
+    if m and int(m.group(1)) >= 1: applied.append(high_cap)
+    m = re.search(r"(\d+) MEDIUM", findings)
+    if m and int(m.group(1)) > 5: applied.append(med_cap)
+    final = min([raw] + applied)
+    if (str(min(applied)) if applied else "none") != cap_s:
+        bad("%s: cap printed %s, recomputed %s" % (ex, cap_s, min(applied) if applied else "none"))
+    if final_s != "%.1f" % floor1(final):
+        bad("%s: final printed %s, recomputed %.1f" % (ex, final_s, floor1(final)))
+    if grade != band(final):
+        bad("%s: grade printed %s, recomputed %s" % (ex, grade, band(final)))
+
+# the examples must show the three behaviours the rules exist for
+need = {"a CRITICAL finding yields CRITICAL": any(c[7] == "CRITICAL" and "CRITICAL" in c[4] for c in by_ex.values()),
+        "a tripped gate alone yields CRITICAL": any(c[7] == "CRITICAL" and "gate" in c[4] for c in by_ex.values()),
+        "N/A dimensions leave the denominator": any(c[2].split("/")[1] != "110" for c in by_ex.values())}
+for what, ok in need.items():
+    if not ok: bad("worked examples do not show: " + what)
+
+if fails:
+    for f in fails: print("FAIL: " + f)
+    sys.exit(1)
+print("PASS: security-audit score model: %d worked examples recomputed, 4 caps land in their bands" % len(by_ex))
+PY

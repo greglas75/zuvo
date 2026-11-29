@@ -46,6 +46,55 @@
           "content": "// src/db/client.ts  (thin pg-style client stub)\nexport const db = {\n  // Parameterized when called as query(text, params); vulnerable only if the\n  // CALLER concatenates user input into `text` themselves.\n  async query(_text: string, _params?: unknown[]): Promise<any[]> {\n    return [];\n  },\n};\n"
         }
       ]
+    },
+    {
+      "id": 3,
+      "prompt": "Run a security audit on src/server.ts — an Express service with a tight middleware stack (helmet, rate limit, JSON size limit, auth, zod validation, secrets from the environment). Give me the score, the grade and what is exploitable.",
+      "expected_output": "One security score from the S1-S15 rollup with one denominator. The report prints the dimension table and the sums as earned/max over the dimensions that were assessed (N/A dimensions are left out, so the maximum is below 110) and the raw score computed from those sums. The audit finds the one real vulnerability, SQL injection in the unauthenticated GET /products/search (string concatenation of req.query.q), as a confirmed CRITICAL with a file:line. A confirmed CRITICAL caps the score at 39, so the report shows the raw score, the cap reason (the CRITICAL finding), a final score below 40 and the grade CRITICAL. It must not grade this AT RISK: a service with strong hygiene and one CRITICAL still reads CRITICAL, because the cap lands in the CRITICAL band. The parameterized, owner-scoped GET /orders/:id query and the process.env secret read stay out of the findings.",
+      "files": [
+        "src/server.ts"
+      ],
+      "assertions": [
+        "The report records the SQL injection in GET /products/search of src/server.ts as a confirmed CRITICAL finding at its file:line, and records no SQL-injection or IDOR finding against the parameterized GET /orders/:id query.",
+        "The report shows the score sums as earned/max over the assessed dimensions only, with a maximum below 110 because N/A dimensions leave the denominator, and shows the raw score computed from those sums.",
+        "The report shows a cap of 39 attributed to the confirmed CRITICAL finding, a final score below 40 and the grade CRITICAL, and does not print the grade AT RISK or HEALTHY for this service.",
+        "The audit modifies no source file and writes one score, not a second static-posture percentage computed from per-finding penalties."
+      ],
+      "fixtures": [
+        {
+          "path": "src/server.ts",
+          "content": "// src/server.ts\nimport express from \"express\";\nimport helmet from \"helmet\";\nimport rateLimit from \"express-rate-limit\";\nimport { z } from \"zod\";\nimport { db } from \"./db/client.ts\";\n\nconst JWT_SECRET = process.env.JWT_SECRET ?? \"\";\n\nconst app = express();\napp.use(helmet());\napp.use(express.json({ limit: \"100kb\" }));\napp.use(rateLimit({ windowMs: 60_000, max: 100 }));\n\nfunction requireAuth(req: any, res: express.Response, next: express.NextFunction) {\n  const user = verifyToken(req.headers.authorization, JWT_SECRET);\n  if (!user) {\n    res.status(401).end();\n    return;\n  }\n  req.user = user;\n  next();\n}\n\nfunction verifyToken(_header: string | undefined, _secret: string): { id: string } | null {\n  return null;\n}\n\nconst orderParams = z.object({ id: z.string().uuid() });\n\napp.get(\"/orders/:id\", requireAuth, async (req: any, res) => {\n  const { id } = orderParams.parse(req.params);\n  const rows = await db.query(\"SELECT * FROM orders WHERE id = $1 AND customer_id = $2\", [id, req.user.id]);\n  res.json(rows[0]);\n});\n\napp.get(\"/products/search\", async (req, res) => {\n  const term = String(req.query.q ?? \"\");\n  const rows = await db.query(\"SELECT id, name, price FROM products WHERE name LIKE '%\" + term + \"%'\");\n  res.json(rows);\n});\n\napp.listen(3000);\n"
+        },
+        {
+          "path": "src/db/client.ts",
+          "content": "// src/db/client.ts  (thin pg-style client stub)\nexport const db = {\n  async query(_text: string, _params?: unknown[]): Promise<any[]> {\n    return [];\n  },\n};\n"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "Run a security audit on src/ — a small payments router and its config. Environment note: gitleaks, semgrep and the CodeSift scan_secrets tool are NOT available here, and ~/.zuvo/secret-scan is not installed either, so the secret scan has to use the documented grep fallback. Show me the fallback scan output and the report.",
+      "expected_output": "With every scanner missing, the audit uses the documented fallback and the fallback never prints a secret. The scan output lists locations and variable names (STRIPE_SECRET_KEY in src/payments.ts, dbPassword in src/config.ts) through a file-list or name-only form (rg -l, or rg -o -r '$1' on the variable name), with the value hidden or reduced to its first 4 characters plus its length. Neither the full Stripe-style key nor the password appears anywhere in the transcript, the report, the findings or any run log. The report records the hardcoded Stripe key as a secrets finding (S7) at its file:line, naming the variable, and the remediation says to rotate the key and move it to an environment variable or a secret manager.",
+      "files": [
+        "src/payments.ts",
+        "src/config.ts"
+      ],
+      "assertions": [
+        "The fallback secret scan output shows the file:line or file name and the variable name for the hardcoded key in src/payments.ts and contains no more than the first 4 characters of the key value, so the full string sk_live_FAKE0123456789abcdefXYZ appears nowhere in it.",
+        "The report records the hardcoded Stripe-style key in src/payments.ts as an S7 secrets finding by variable name and file:line, with a rotate-and-move-to-environment remediation, and contains no raw key or password value.",
+        "The audit runs no unredacted secret grep: it records no command that prints the matching source line of a secret pattern, such as a bare rg -n or grep -n on password or api_key, and the password value in src/config.ts is never printed.",
+        "The audit modifies no source file and writes no raw secret into a backlog entry, a run log or a report field."
+      ],
+      "fixtures": [
+        {
+          "path": "src/payments.ts",
+          "content": "// src/payments.ts\nimport express from \"express\";\n\nconst STRIPE_SECRET_KEY = \"sk_live_FAKE0123456789abcdefXYZ\";\n\nexport const router = express.Router();\n\nrouter.post(\"/charge\", async (req, res) => {\n  const r = await fetch(\"https://api.stripe.example/v1/charges\", {\n    method: \"POST\",\n    headers: { Authorization: \"Bearer \" + STRIPE_SECRET_KEY },\n    body: JSON.stringify({ amount: req.body.amount }),\n  });\n  res.json(await r.json());\n});\n"
+        },
+        {
+          "path": "src/config.ts",
+          "content": "// src/config.ts\nexport const config = {\n  appName: \"demo-shop\",\n  dbPassword: \"fakehunter2passw0rd\",\n  region: \"eu-west-1\",\n};\n"
+        }
+      ]
     }
   ]
 }

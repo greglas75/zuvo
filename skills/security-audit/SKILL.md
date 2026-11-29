@@ -9,7 +9,7 @@ codesift_tools:
     - index_folder
     - index_file
     - plan_turn
-    - scan_secrets             # KEY — S5 hardcoded secrets, leaked keys
+    - scan_secrets             # KEY — S7 hardcoded secrets, leaked keys
     - search_patterns          # SQL injection, eval, XSS, SSRF, unsafe-pickle
     - audit_scan               # COMPOUND security checks
     - get_file_tree
@@ -135,7 +135,7 @@ Read `../../shared/includes/env-compat.md` for agent dispatch, path resolution, 
 
 | Tool | Trigger | Reason | Skip allowed? |
 |------|---------|--------|---------------|
-| `scan_secrets` | Always | S5/CAP5 hardcoded secrets | **NO** |
+| `scan_secrets` | Always | S7/CAP5 hardcoded secrets (S7=0 is a critical gate, §10.1) | **NO** |
 | `search_patterns(sql-injection\|eval-exec\|unsafe-pickle\|shell-true)` | Always | S1/S2/S3 injection vectors — TOOL-VERIFIED gates | **NO** |
 | `audit_scan` | Always | Compound security + CQ pattern check | **NO** |
 | `trace_call_chain` | Any HIGH/CRITICAL finding cites auth flow OR sink | S4/S6 source-to-sink verification | **NO** when condition holds |
@@ -202,7 +202,7 @@ Mutation requests (POST/PUT/DELETE) in live tests: REFUSE unless user explicitly
 
 ### GATE 2 -- PII and Credential Censorship
 
-All output scrubbed: Bearer tokens, API keys, emails, passwords, AWS signatures, session tokens, cookies, connection strings replaced with `***`.
+All output scrubbed: Bearer tokens, API keys, emails, passwords, AWS signatures, session tokens, cookies, connection strings replaced with `***`. Scrub BEFORE printing, never after: a scan that prints a matched secret has already leaked it. Where a finding must show that a value exists, print the first 4 characters plus the length (`sk_l...[len=31]`) of a value of 12 characters or more, and the length alone of a shorter one. Never the value.
 
 ### GATE 3 -- Script Execution
 
@@ -336,18 +336,34 @@ Report each historical hit with its commit SHA so the secret can be rotated and 
 For a working-tree-only pass (faster, pre-commit style), `--no-git` is the explicit opt-out — but
 the default audit MUST scan history.
 
-If unavailable, grep-based:
+If unavailable (and `scan_secrets` is not callable either), use the redacting fallback. **A secret-scan
+fallback prints a location, a rule, the variable name and the value cut to its first 4 characters plus its
+length: never the matched line and never the value** (a plain `rg` prints the whole line, so the first
+fallback run copies every key into the transcript and the report):
 ```bash
-rg "(api[_-]?key|secret[_-]?key|password|token)\s*[:=]\s*['\"][^'\"{}\$]" --type ts --type py -n -i
+~/.zuvo/secret-scan <scope-or-.>     # skips tests, .env.example, *.d.ts; --include-tests to include them
 ```
+`~/.zuvo/secret-scan` is not installed (an older install): list files only, or print the NAME only. Both
+forms below leave the value out of the output; a bare `rg`/`grep -n` on a secret pattern is forbidden:
+```bash
+rg -l -i "(api[_-]?key|secret[_-]?key|password|token)\s*[:=]\s*['\"][^'\"{}\$]" --type ts --type py .
+rg -n -o -i -r '$1' "((?:api[_-]?key|secret[_-]?key|password|token)\w*)\s*[:=]\s*['\"][^'\"{}\$]" --type ts --type py .
+```
+(Give `rg` the path, `.` or the scope: with none and a non-TTY stdin it reads stdin and hangs.)
 
-Filter false positives: exclude test files, `.env.example`, type definitions, comments.
+Triage from the name, the location and the redacted value (a `placeholder` mark, a length of 4-6, `changeme`):
+open the surrounding code only to read what the value is used for, and never paste or quote the value
+itself in a finding, the report, a backlog field or the run log. A finding cites the key NAME and
+`file:line` (backlog anchor rule: Phase 10.4). Filter false positives: exclude test files, `.env.example`,
+type definitions, comments.
 
 ### 1.3 Client-Side Secret Exposure (S7)
 
 ```bash
-rg "NEXT_PUBLIC_.*KEY|NEXT_PUBLIC_.*SECRET|VITE_.*KEY|VITE_.*SECRET" --type ts -n
+rg -n -o -r '$1' "((?:NEXT_PUBLIC|VITE|REACT_APP)_\w*(?:KEY|SECRET|TOKEN)\w*)" --type ts .
 ```
+(Prints the variable name and `file:line` only. `~/.zuvo/secret-scan` also reports these names, with the value
+redacted when one is assigned in the file.)
 
 ---
 
@@ -359,7 +375,9 @@ rg "NEXT_PUBLIC_.*KEY|NEXT_PUBLIC_.*SECRET|VITE_.*KEY|VITE_.*SECRET" --type ts -
 semgrep --config auto --json --output zuvo/audits/artifacts/security/semgrep.json . 2>/dev/null
 ```
 
-Parse results, cross-reference with confidence model, deduplicate against grep findings.
+Parse results, cross-reference with confidence model, deduplicate against grep findings. Semgrep's
+`extra.lines` holds the matched source: for a secret/credential rule (rule id containing `secret`, `token`,
+`password`, `credential`, `key`) never print or quote it; report the rule id, `file:line` and the key name only.
 
 ### 2.2 Headers and Transport (S8)
 
@@ -690,7 +708,7 @@ S15=[0-10]
 score aggregates all sub-checks S15.1-S15.9; S15.9 (MCP/tool-invocation) contributes only when an MCP
 server or agentic tool loop is present (else that sub-part is N/A and does not lower the score).
 
-**Critical gate:** S15<3 when AI integration is present (and S15 != N/A) -> auto-fail to **CRITICAL**, exactly like S1/S4/S5/S7. (This line said AT RISK and the scoring block said CRITICAL — both shipped in the same commit, so identical input produced different verdicts depending on which line the agent read. CRITICAL wins: S15 is a peer of the other critical gates.)
+**Critical gate:** S15<3 when AI integration is present (and S15 != N/A) trips the same critical gate as S1/S4/S5/S7: score capped at 39, grade CRITICAL (§10.1 Step 4).
 
 **S15 N/A:** If no AI/LLM integration detected, S15=N/A (excluded from score).
 
@@ -791,7 +809,10 @@ Wait for complete output. Then:
 
 ### 10.1 Score Calculation
 
-Per dimension using standard rubrics:
+ONE score, ONE formula, ONE denominator. Every other number in the report that looks like a security
+score is derived from this one and cannot contradict it.
+
+**Step 1: dimension scores** from the standard rubrics (maxima; the total is 110):
 
 ```
 S1=[0-10]  S2=[0-8]   S3=[0-8]   S4=[0-10]
@@ -800,26 +821,58 @@ S9=[0-8]   S10=[0-5]  S11=[0-5]  S12=[0-5]
 S13=[0-5]  S14=[0-5]  S15=[0-10]
 ```
 
-**N/A handling:** S6=N/A if not multi-tenant. S10=N/A if no file upload. S13=N/A if LIGHT. S14=N/A if no infra. S15=N/A if no AI/LLM integration. N/A excluded from both score and max.
+**Step 2: N/A.** S6=N/A if not multi-tenant. S10=N/A if no file upload. S13=N/A if LIGHT. S14=N/A if no
+infra. S15=N/A if no AI/LLM integration. A dimension the selected tier or scope did not assess
+(`--quick`, a client-side-only scope, LIGHT) is N/A too, with the reason printed. An N/A dimension leaves
+the numerator AND the denominator: never score it 0, never give it full marks.
 
-**Score = sum of dimension scores / sum of max for non-N/A dimensions x 100**
+**Step 3: raw score** (exact, unrounded): `raw = sum of earned / sum of max over the non-N/A dimensions x 100`.
+Print the two sums (`73/87`) beside the result. If every dimension is N/A (denominator 0) the score is
+`N/A` with no grade, and the run is reported as incomplete: nothing was assessed.
 
-**Score caps:**
-- Any CRITICAL finding (confirmed, HIGH confidence) -> cap at 40
-- Any HIGH finding (confirmed) -> cap at 60
-- >5 MEDIUM findings -> cap at 70
+**Step 4: caps.** `final = min(raw, every cap that applies)`. A cap sits inside the band of the grade it
+must produce, so applying it changes the grade:
 
-**Critical gates:** S1=0 OR S4<3 OR S5<3 OR S7=0 OR (S15<3 AND S15!=N/A) -> auto-fail to CRITICAL.
+| Trigger | Cap | Grade it yields at most |
+|---------|-----|-------------------------|
+| A critical gate trips: S1=0, S4<3, S5<3, S7=0, or S15<3 with S15 not N/A | 39 | CRITICAL |
+| At least one confirmed CRITICAL finding (HIGH confidence, main report) | 39 | CRITICAL |
+| At least one confirmed HIGH finding | 60 | NEEDS ATTENTION |
+| More than 5 MEDIUM findings | 70 | NEEDS ATTENTION |
 
-**Health grades:** >= 80% HEALTHY, >= 60% and < 80% NEEDS ATTENTION, >= 40% and < 60% AT RISK,
-< 40% CRITICAL. Inequalities, not hyphenated bands — the score is fractional.
+A cap never raises a score: a raw score under the cap stays as it is. MEDIUM-confidence findings in "Needs
+Verification" never cap.
 
-### Dual Score Computation
+**Step 5: grade** from the unrounded `final`: >= 80 HEALTHY, >= 60 and < 80 NEEDS ATTENTION, >= 40 and < 60
+AT RISK, < 40 CRITICAL (inequalities: the score is fractional). Print the score floored to one decimal, so
+the printed number never crosses a band edge that the exact one did not. Show `raw`, the cap reason and
+`final` whenever a cap applied; never print only the capped value.
 
-- **Static Posture Score:** S1-S14 from code analysis (Phases 1-7, 9). Weighted: CRITICAL=-15, HIGH=-8, MEDIUM=-3. Base=100.
-- **Runtime Exploitability Score:** Verified exploits from Phase 8. VERIFIED=-20, PLAUSIBLE=-10, BLOCKED=0. Base=100. If no `--live-url`, print "NOT ASSESSED."
+**Derived views (no second formula):**
 
-Always show both scores in Executive Summary.
+- **Static Posture Score** in the Executive Summary is `final` above: the same number under its old label.
+- **Runtime Exploitability** counts only the Phase 8 probes of findings already in the list:
+  `max(0, 100 - 20 x VERIFIED - 10 x PLAUSIBLE)`, BLOCKED costs nothing. Without `--live-url` print
+  `NOT ASSESSED`. It is display-only and never enters the grade, the caps or the verdict; a VERIFIED CRITICAL
+  exploit is a confirmed CRITICAL finding already, so it caps `final` through Step 4.
+
+Show both lines in the Executive Summary.
+
+**Worked examples** (the arithmetic is checked by `tests/skill-suite/test-security-score-model.sh`; keep the
+row format, the test parses it):
+
+| Ex | Scored dimensions (earned/max) | N/A | sums | raw | Confirmed findings | Cap | final | Grade |
+|----|--------------------------------|-----|------|-----|--------------------|-----|-------|-------|
+| A | S1 9/10, S2 7/8, S3 7/8, S4 9/10, S5 8/10, S7 7/8, S8 4/5, S9 7/8, S11 4/5, S12 4/5, S13 4/5, S14 3/5 | S6, S10, S15 | 73/87 | 83.9 | none | none | 83.9 | HEALTHY |
+| B | same as A | S6, S10, S15 | 73/87 | 83.9 | 1 CRITICAL | 39 | 39.0 | CRITICAL |
+| C | same as A | S6, S10, S15 | 73/87 | 83.9 | 1 HIGH, 6 MEDIUM | 60 | 60.0 | NEEDS ATTENTION |
+| D | S1 9/10, S2 7/8, S3 7/8, S4 9/10, S5 8/10, S7 0/8, S8 4/5, S9 7/8, S11 4/5, S12 4/5, S13 4/5, S14 3/5 | S6, S10, S15 | 66/87 | 75.8 | none, gate S7=0 | 39 | 39.0 | CRITICAL |
+| E | S1 5/10, S2 4/8, S3 4/8, S4 5/10, S5 5/10, S7 4/8, S8 2/5, S9 4/8 | S6, S10, S11, S12, S13, S14, S15 | 33/67 | 49.2 | 1 HIGH | 60 | 49.2 | AT RISK |
+
+Read the rows as a check on your own report: A over the wrong denominator (73/110) would print 66.4 and a
+lower grade; B under a cap of 40 would print 40.0 and AT RISK instead of CRITICAL; D shows that a tripped gate
+alone is enough, with no CRITICAL finding; E shows that a cap does not lift a low score (its N/A set is the
+dimensions a LIGHT run did not assess).
 
 ### 10.2 Write Report
 
@@ -850,7 +903,7 @@ Before finishing, re-read the report and verify:
 
 1. **Text integrity:** No truncated sentences, broken markdown, missing sections
 2. **Count consistency:** Executive summary counts match actual findings per section
-3. **Score math:** Dimension scores sum to total. Max = sum of non-N/A maxes. Percentage correct.
+3. **Score math:** Recompute §10.1 from the printed dimension table: earned sum, max = sum of the non-N/A maxima (never a fixed 110 when something is N/A), raw, the caps that apply, `final`, and the grade from `final`. A cap that applies but is missing, or a grade that does not follow from `final`, is an error to fix.
 4. **Sequential numbering:** SEC-001, SEC-002, SEC-003 with no gaps
 
 Fix any issues in-place before proceeding.
