@@ -1,7 +1,7 @@
 ## security-audit: one score whose caps move the grade, and no raw secret in any fallback
 
 - Scoring: one S1-S15 formula with one denominator (N/A dimensions leave both sums). A confirmed CRITICAL
-  finding or a tripped critical gate caps the score at 39, which is the CRITICAL band; the old "cap at 40"
+  finding or a tripped critical gate caps the score at 39, which is the CRITICAL band (a confirmed HIGH caps at 59, AT RISK: a confirmed exploitable HIGH must not read as NEEDS ATTENTION); the old "cap at 40"
   landed in AT RISK, so a cap never produced CRITICAL. The parallel Static Posture formula (Base 100 minus
   penalties) is gone: Static Posture is the final score, Runtime Exploitability is a display-only view.
   Five worked examples pin the arithmetic (`tests/skill-suite/test-security-score-model.sh` recomputes them).

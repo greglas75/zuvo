@@ -1,6 +1,6 @@
 ---
 name: security-audit
-description: "Application security audit covering OWASP Top 10, injection, XSS, SSRF, auth/authz, multi-tenant isolation, secrets, headers, dependencies, business logic, infrastructure, and AI/LLM + MCP tool-invocation security (S15, incl. tool poisoning and confused-deputy). Uses Sentry 3-tier confidence model. Supports Next.js, NestJS, Express, FastAPI, Django, Flask. Dual scoring: static posture + runtime exploitability. Flags: zuvo:security-audit [path] | full | --live-url <url> | --static | --quick | --persist-backlog"
+description: "Application security audit covering OWASP Top 10, injection, XSS, SSRF, auth/authz, multi-tenant isolation, secrets, headers, dependencies, business logic, infrastructure, and AI/LLM + MCP tool-invocation security (S15, incl. tool poisoning and confused-deputy). Uses Sentry 3-tier confidence model. Supports Next.js, NestJS, Express, FastAPI, Django, Flask. One security score (S1-S15) plus a display-only runtime exploitability view. Flags: zuvo:security-audit [path] | full | --live-url <url> | --static | --quick | --persist-backlog"
 category: Code/Test audits
 codesift_tools:
   always:
@@ -844,7 +844,7 @@ must produce, so applying it changes the grade:
 |---------|-----|-------------------------|
 | A critical gate trips on a dimension that is not N/A: S1=0, S4<3, S5<3, S7=0, or S15<3 | 39 | CRITICAL |
 | At least one confirmed CRITICAL finding (HIGH confidence, main report) | 39 | CRITICAL |
-| At least one confirmed HIGH finding | 60 | NEEDS ATTENTION |
+| At least one confirmed HIGH finding | 59 | AT RISK |
 | More than 5 MEDIUM findings | 70 | NEEDS ATTENTION |
 
 A cap never raises a score: a raw score under the cap stays as it is. MEDIUM-confidence findings in "Needs
@@ -874,9 +874,9 @@ row format, the test parses it):
 |----|--------------------------------|-----|------|-----|--------------------|-----|-------|-------|
 | A | S1 9/10, S2 7/8, S3 7/8, S4 9/10, S5 8/10, S7 7/8, S8 4/5, S9 7/8, S11 4/5, S12 4/5, S13 4/5, S14 3/5 | S6, S10, S15 | 73/87 | 83.9 | none | none | 83.9 | HEALTHY |
 | B | same as A | S6, S10, S15 | 73/87 | 83.9 | 1 CRITICAL | 39 | 39.0 | CRITICAL |
-| C | same as A | S6, S10, S15 | 73/87 | 83.9 | 1 HIGH, 6 MEDIUM | 60 | 60.0 | NEEDS ATTENTION |
+| C | same as A | S6, S10, S15 | 73/87 | 83.9 | 1 HIGH, 6 MEDIUM | 59 | 59.0 | AT RISK |
 | D | S1 9/10, S2 7/8, S3 7/8, S4 9/10, S5 8/10, S7 0/8, S8 4/5, S9 7/8, S11 4/5, S12 4/5, S13 4/5, S14 3/5 | S6, S10, S15 | 66/87 | 75.8 | none, gate S7=0 | 39 | 39.0 | CRITICAL |
-| E | S1 5/10, S2 4/8, S3 4/8, S4 5/10, S5 5/10, S7 4/8, S8 2/5, S9 4/8 | S6, S10, S11, S12, S13, S14, S15 | 33/67 | 49.2 | 1 HIGH | 60 | 49.2 | AT RISK |
+| E | S1 5/10, S2 4/8, S3 4/8, S4 5/10, S5 5/10, S7 4/8, S8 2/5, S9 4/8 | S6, S10, S11, S12, S13, S14, S15 | 33/67 | 49.2 | 1 HIGH | 59 | 49.2 | AT RISK |
 
 Read the rows as a check on your own report: A over the wrong denominator (73/110) would print 66.3 and a
 lower grade; B under a cap of 40 would print 40.0 and AT RISK instead of CRITICAL; D shows that a tripped gate
