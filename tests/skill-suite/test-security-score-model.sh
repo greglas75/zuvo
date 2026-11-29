@@ -76,7 +76,7 @@ if not (crit_cap and high_cap and gate_cap and med_cap):
 crit_cap, high_cap, gate_cap, med_cap = crit_cap[0], high_cap[0], gate_cap[0], med_cap[0]
 # decision: a confirmed HIGH must not read NEEDS ATTENTION (caught: HIGH capped at 60 gave a WARN verdict to an exploitable bug)
 if band(high_cap) != "AT RISK":
-    bad("the confirmed-HIGH cap %d lands in %s; a confirmed HIGH must grade AT RISK or worse" % (high_cap, band(high_cap)))
+    bad("the confirmed-HIGH cap %d lands in %s; a confirmed HIGH must grade AT RISK (not NEEDS ATTENTION, and below CRITICAL, which is for CRITICAL findings)" % (high_cap, band(high_cap)))
 
 # gate triggers and the MEDIUM threshold come from the table, not from this test
 gate_row = [t for t, c, g in rows if "critical gate" in t][0]
