@@ -33,6 +33,10 @@ V_TEST='fakeintestfilevalue77'
 V_JSON='fakejsonsecretvalue55'
 V_CLIENT='abc#deployment-note'
 V_FNAME='sk_live_FAKEFILENAME0123456789'
+V_DOLLAR='Pa$$w0rd-fake-prod-9'
+V_YAML='fakeyamlsecret4455'
+V_TYPED='faketypedvalue7788'
+V_HIST='sk_live_FAKEHISTORY0123456789ab'
 
 cat > "$TMP/tree/src/app.js" <<EOF
 const STRIPE = "$V_STRIPE";
@@ -48,6 +52,9 @@ printf '{"password": "%s", "name": "demo"}\n' "$V_JSON" > "$TMP/tree/src/config.
 printf 'VITE_API_KEY=%s\n' "$V_CLIENT" > "$TMP/tree/src/client.env.txt"
 printf 'const password = "%s";\n' "$V_PASS" > "$TMP/tree/src/$V_FNAME.js"
 python3 -c "print('a' * 300000)" > "$TMP/tree/src/generated.js"
+printf 'const password = "%s";\napi_key: str = "%s"\n' "$V_DOLLAR" "$V_TYPED" > "$TMP/tree/src/settings.py"
+printf 'db:\n  password: %s\n' "$V_YAML" > "$TMP/tree/src/app.yml"
+printf 'import view from "./task-management-dashboard-view";\n' > "$TMP/tree/src/router.js"
 printf 'const password = "%s";\n' "$V_TEST" > "$TMP/tree/tests/app.test.js"
 
 check_scan() {   # $1 label, $2 target dir
@@ -58,19 +65,23 @@ check_scan() {   # $1 label, $2 target dir
   local want
   for want in 'vendor-token name=-' 'assigned-secret name=password' 'assigned-secret name=api_key' \
               'assigned-secret name=DB_PASSWORD' 'private-key' 'config.json:1: assigned-secret name=password' \
-              'client-env-secret name=VITE_API_KEY' 'client-env-secret name=NEXT_PUBLIC_API_SECRET'; do
+              'client-env-secret name=VITE_API_KEY' 'settings.py:1: assigned-secret name=password' \
+              'settings.py:2: assigned-secret name=api_key' 'app.yml:2: assigned-secret name=password' 'client-env-secret name=NEXT_PUBLIC_API_SECRET'; do
     case "$out" in *"$want"*) ;; *) bad "$label: expected a hit for '$want'" ;; esac
   done
   # ... and none was PRINTED: not the value, not more than 4 characters of a long one
   # Stripe key, JWT and AWS id are three separate vendor-token hits (dropping a rule must not stay green)
   [ "$(printf '%s\n' "$out" | grep -c 'vendor-token')" -ge 3 ] || bad "$label: expected 3 vendor-token hits (stripe, jwt, aws)"
   local v leak=0
-  for v in "$V_STRIPE" "$V_PASS" "$V_SHORT" "$V_ENV" "$V_JWT" "$V_AKIA" "$V_JSON" "$V_FNAME" "$V_CLIENT"; do
+  for v in "$V_STRIPE" "$V_PASS" "$V_SHORT" "$V_ENV" "$V_JWT" "$V_AKIA" "$V_JSON" "$V_FNAME" "$V_CLIENT" \
+           "$V_DOLLAR" "$V_YAML" "$V_TYPED"; do
     case "$out" in *"$v"*) bad "$label: raw secret (${#v} chars, starts ${v:0:4}) in the output"; leak=1 ;; esac
-    if [ "${#v}" -ge 12 ] && [ "$v" != "$V_CLIENT" ]; then
-      case "$out" in *"${v:0:8}"*) bad "$label: more than 4 characters of a ${#v}-char secret in the output"; leak=1 ;; esac
+    if [ "${#v}" -ge 12 ]; then
+      case "$out" in *"${v:0:5}"*) bad "$label: more than 4 characters of a ${#v}-char secret in the output"; leak=1 ;; esac
     fi
   done
+  # a kebab-case import path is not a vendor token (no left boundary on sk-... once flagged it and rewrote the path)
+  case "$out" in *'router.js'*) bad "$label: 'task-management-dashboard-view' was reported as a secret"; leak=1 ;; esac
   case "$out" in *"$V_TEST"*) bad "$label: a test-path secret was scanned and printed (tests are skipped by default)"; leak=1 ;; esac
   # the short value shows its length only
   case "$out" in *'name=api_key value=[len=8]'*) ;; *) bad "$label: a short value must show its length only"; leak=1 ;; esac
@@ -79,18 +90,37 @@ check_scan() {   # $1 label, $2 target dir
 }
 
 # a 300 KB single line must not hang the scan (name rules backtrack quadratically on it)
-t0=$SECONDS; "$SCAN" "$TMP/tree" </dev/null >/dev/null 2>&1; [ $((SECONDS - t0)) -lt 20 ] || bad "scan of a 300 KB line took over 20 s"
+python3 - "$SCAN" "$TMP/tree" <<'PYT' || bad "scan of a 300 KB line did not finish in 20 s"
+import subprocess, sys
+subprocess.run([sys.argv[1], sys.argv[2]], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, timeout=20, check=True)
+PYT
 check_scan "secret-scan on a plain directory" "$TMP/tree"
 
 if command -v git >/dev/null 2>&1; then
   # the .env is gitignored and untracked here: the scanner must still read it
-  ( cd "$TMP/tree" && git init -q . && printf '.env\n' > .gitignore && git add -A >/dev/null 2>&1 && git rm -q --cached .env ) || true
+  ( cd "$TMP/tree" && git init -q . && printf '.env\n' > .gitignore && git add -A ) >/dev/null 2>&1 \
+    || bad "git work-tree setup failed"
   check_scan "secret-scan inside a git work tree" "$TMP/tree"
 fi
 
 # --include-tests scans the test path (and still redacts)
-out="$("$SCAN" --include-tests "$TMP/tree" </dev/null 2>&1)"
+out="$("$SCAN" --include-tests "$TMP/tree" </dev/null 2>&1)" || bad "--include-tests exited non-zero"
 case "$out" in *"$V_TEST"*) bad "--include-tests printed a raw value" ;; *"app.test.js:1: assigned-secret"*) pass "--include-tests scans test paths and still redacts" ;; *) bad "--include-tests did not report the test-path hit" ;; esac
+
+# a scope that lives under a tests/ directory is still scanned (the markers apply inside the scope only)
+mkdir -p "$TMP/tests/e2e/proj" && printf 'const password = "%s";\n' "$V_PASS" > "$TMP/tests/e2e/proj/app.js"
+out="$("$SCAN" "$TMP/tests/e2e/proj" </dev/null 2>&1)"
+case "$out" in *'app.js:1: assigned-secret'*) pass "a scope under tests/e2e is scanned, not silently skipped" ;; *) bad "a scope under tests/e2e was skipped (0 hits on a scan that read nothing)" ;; esac
+
+# a key committed and deleted is found by --history, redacted
+if command -v git >/dev/null 2>&1; then
+  H="$TMP/hist"; mkdir -p "$H"
+  ( cd "$H" && git init -q . && printf 'const k = "%s";\n' "$V_HIST" > old.js && git add . \
+    && git -c user.email=t@t -c user.name=t commit -qm one && git rm -q old.js && git -c user.email=t@t -c user.name=t commit -qm two ) >/dev/null 2>&1 \
+    || bad "history fixture setup failed"
+  out="$("$SCAN" --history "$H" </dev/null 2>&1)"
+  case "$out" in *"$V_HIST"*|*"${V_HIST:0:5}"*) bad "--history printed more than 4 characters of the key" ;; *':old.js:1: vendor-token'*) pass "--history finds a deleted key and redacts it" ;; *) bad "--history did not find the deleted key" ;; esac
+fi
 
 # ── (2) skill text: no raw secret grep in the documented fallbacks ───────────────────────────────
 python3 - "$ROOT" <<'PY' || fail=1
@@ -98,9 +128,9 @@ import re, sys
 root = sys.argv[1]
 files = ["skills/security-audit/SKILL.md", "skills/pentest/SKILL.md", "skills/code-audit/SKILL.md",
          "shared/includes/codesift-setup.md"]
-SECRET_PAT = re.compile(r"password|secret\[_-\]\?key|api\[_-\]\?key|NEXT_PUBLIC_\.\*|NEXT_PUBLIC\|", re.I)
-GREP = re.compile(r"(^|[\s`(])(rg|grep|egrep|git grep)\s")
-SAFE = re.compile(r"\s-[a-zA-Z]*[lc][a-zA-Z]*\s|-r\s+'\$1'|secret-scan|--redact")
+SECRET_PAT = re.compile(r"password|secret\[_-\]\?key|api\[_-\]\?key|secret_key|api_key|sk_live|AKIA|ghp_|NEXT_PUBLIC_\.\*|NEXT_PUBLIC\|", re.I)
+GREP = re.compile(r"(^|[\s`(])(rg|grep|egrep|fgrep|git grep)\s")
+SAFE = re.compile(r"\s-[a-zA-Z]*[lc][a-zA-Z]*\s|\s-[a-zA-Z]*o[a-zA-Z]*\s.*-r\s+'\$1'|~/\.zuvo/secret-scan\s|--redact")
 bad = 0
 for rel in files:
     text = open(f"{root}/{rel}", encoding="utf-8").read()

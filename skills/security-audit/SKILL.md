@@ -341,26 +341,33 @@ fallback prints a location, a rule, the variable name and the value cut to its f
 length: never the matched line and never the value** (a plain `rg` prints the whole line, so the first
 fallback run copies every key into the transcript and the report):
 ```bash
-~/.zuvo/secret-scan <scope-or-.>     # skips tests, .env.example, *.d.ts; --include-tests to include them
+~/.zuvo/secret-scan --history <scope-or-.>   # --history: also every line ever added in git (a deleted key is still exposed)
 ```
+(Skips tests, `.env.example`, `*.d.ts`; `--include-tests` includes tests. The last line counts files scanned and
+files skipped as unreadable/binary/over 1 MB: a scan that read nothing is not a clean scan.)
 `~/.zuvo/secret-scan` is not installed (an older install): list files only, or print the NAME only. Both
-forms below leave the value out of the output; a bare `rg`/`grep -n` on a secret pattern is forbidden:
+forms below leave the value out of the output; a bare `rg`/`grep -n` on a secret pattern is forbidden, and so
+is any `-r '$1'` whose group 1 is the VALUE (group 1 is the variable name, nothing else). These forms scan the
+working tree only: record the history as NOT scanned (`git log -p --all` through a name-only filter is the manual
+route):
 ```bash
-rg -l -i "(api[_-]?key|secret[_-]?key|password|token)\s*[:=]\s*['\"][^'\"{}\$]" --type ts --type py .
-rg -n -o -i -r '$1' "((?:api[_-]?key|secret[_-]?key|password|token)\w*)\s*[:=]\s*['\"][^'\"{}\$]" --type ts --type py .
+rg -l -i "(api[_-]?key|secret[_-]?key|password|token)\s*[:=]\s*['\"][^'\"{}\$]" -g '!*lock*' -g '!node_modules' .
+rg -n -o -i -r '$1' "((?:api[_-]?key|secret[_-]?key|password|token)\w*)\s*[:=]\s*['\"][^'\"{}\$]" -g '!*lock*' -g '!node_modules' .
 ```
 (Give `rg` the path, `.` or the scope: with none and a non-TTY stdin it reads stdin and hangs.)
 
 Triage from the name, the location and the redacted value (a `placeholder` mark, a length of 4-6, `changeme`):
-open the surrounding code only to read what the value is used for, and never paste or quote the value
-itself in a finding, the report, a backlog field or the run log. A finding cites the key NAME and
+open the surrounding code only to read what the value is used for, through a mask so the value does not
+reach the transcript (`sed -E "s/(['\"])([^'\"]{4})[^'\"]{8,}(['\"])/\1\2...\3/g" <file>` cuts every quoted
+literal of 12+ characters to its first 4 — a plain `cat`/`Read` of a flagged file prints the key), and never
+paste or quote the value itself in a finding, the report, a backlog field or the run log. A finding cites the key NAME and
 `file:line` (backlog anchor rule: Phase 10.4). Filter false positives: exclude test files, `.env.example`,
 type definitions, comments.
 
 ### 1.3 Client-Side Secret Exposure (S7)
 
 ```bash
-rg -n -o -r '$1' "((?:NEXT_PUBLIC|VITE|REACT_APP)_\w*(?:KEY|SECRET|TOKEN)\w*)" --type ts .
+rg -n -o -r '$1' "((?:NEXT_PUBLIC|VITE|REACT_APP|EXPO_PUBLIC|PUBLIC)_\w*(?:KEY|SECRET|TOKEN|PASSWORD)\w*)" -g '!*lock*' -g '!node_modules' .
 ```
 (Prints the variable name and `file:line` only. `~/.zuvo/secret-scan` also reports these names, with the value
 redacted when one is assigned in the file.)
@@ -372,12 +379,12 @@ redacted when one is assigned in the file.)
 ### 2.1 Semgrep (if available)
 
 ```bash
-semgrep --config auto --json --output zuvo/audits/artifacts/security/semgrep.json . 2>/dev/null
+semgrep --config auto --json . 2>/dev/null | python3 -c "import json,sys;d=json.load(sys.stdin);[r['extra'].pop('lines',None) for r in d.get('results',[])];json.dump(d,sys.stdout)" > zuvo/audits/artifacts/security/semgrep.json
 ```
 
 Parse results, cross-reference with confidence model, deduplicate against grep findings. Semgrep's
-`extra.lines` holds the matched source: for a secret/credential rule (rule id containing `secret`, `token`,
-`password`, `credential`, `key`) never print or quote it; report the rule id, `file:line` and the key name only.
+`extra.lines` holds the matched source (it can carry a secret on the same line as any rule's match), so it is
+dropped before the file is written, for every rule; report the rule id, `file:line` and the key name only.
 
 ### 2.2 Headers and Transport (S8)
 

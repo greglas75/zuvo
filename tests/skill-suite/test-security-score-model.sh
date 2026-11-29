@@ -33,14 +33,15 @@ def band(score):
 def floor1(x): return math.floor(x * 10 + 1e-9) / 10
 
 # the documented maxima: the rubric block in 10.1 must say the same as the table above
-rubric = dict((int(n), int(m)) for n, m in re.findall(r"S(\d+)=\[0-(\d+)\]", text[text.index("### 10.1 Score Calculation"):]))
+sec101 = text[text.index("### 10.1 Score Calculation"):text.index("### 10.2")]
+rubric = dict((int(n), int(m)) for n, m in re.findall(r"S(\d+)=\[0-(\d+)\]", sec101))
 if rubric != MAX:
     bad("rubric block in 10.1 differs from the canonical maxima: %s" % sorted(set(rubric.items()) ^ set(MAX.items())))
 
 # ONE formula: no second 0-100 static score built from per-finding penalties
-if re.search(r"Base\s*=\s*100", text) and "Static Posture Score:** S1-S14" in text:
+if re.search(r"Base\s*=\s*100", text) or "Static Posture Score:** S1-S14" in text:
     bad("a second Static Posture formula (Base=100 minus penalties) is still defined next to the S1-S15 rollup")
-if "cap at 40" in text:
+if re.search(r"cap\s+at\s+40\b", text, re.I):
     bad("'cap at 40' is still in the skill: 40 is the AT RISK band, not CRITICAL")
 
 # cap table: every cap must land in the band of the grade it claims
@@ -63,7 +64,7 @@ else:
     crit_cap, high_cap, gate_cap, med_cap = crit_cap[0], high_cap[0], gate_cap[0], med_cap[0]
 
 # worked examples
-ex_rows = re.findall(r"^\|\s*([A-Z])\s*\|(.+)\|\s*$", text[text.index("**Worked examples**"):], re.M)
+ex_rows = re.findall(r"^\|\s*([A-Z])\s*\|(.+)\|\s*$", sec101[sec101.index("**Worked examples**"):], re.M)
 if len(ex_rows) < 5:
     bad("expected at least 5 worked-example rows, found %d" % len(ex_rows))
 by_ex = {}
