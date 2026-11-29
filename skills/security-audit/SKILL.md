@@ -351,8 +351,8 @@ is any `-r '$1'` whose group 1 is the VALUE (group 1 is the variable name, nothi
 working tree only: record the history as NOT scanned (`git log -p --all` through a name-only filter is the manual
 route):
 ```bash
-rg -l -i "(api[_-]?key|secret[_-]?key|password|token)\s*[:=]\s*['\"][^'\"{}\$]" -g '!*lock*' -g '!node_modules' .
-rg -n -o -i -r '$1' "((?:api[_-]?key|secret[_-]?key|password|token)\w*)\s*[:=]\s*['\"][^'\"{}\$]" -g '!*lock*' -g '!node_modules' .
+rg -l -i --hidden -g '!.git' "(api[_-]?key|secret[_-]?key|password|token)\s*[:=]\s*['\"][^'\"{}\$]" -g '!*lock*' -g '!node_modules' .
+rg -n -o -i --hidden -g '!.git' -r '$1' "(\w*(?:api[_-]?key|secret[_-]?key|password|token)\w*)['\"]?\s*[:=]\s*['\"][^'\"{}\$]" -g '!*lock*' -g '!node_modules' .
 ```
 (Give `rg` the path, `.` or the scope: with none and a non-TTY stdin it reads stdin and hangs.)
 
@@ -842,13 +842,14 @@ must produce, so applying it changes the grade:
 
 | Trigger | Cap | Grade it yields at most |
 |---------|-----|-------------------------|
-| A critical gate trips: S1=0, S4<3, S5<3, S7=0, or S15<3 with S15 not N/A | 39 | CRITICAL |
+| A critical gate trips on a dimension that is not N/A: S1=0, S4<3, S5<3, S7=0, or S15<3 | 39 | CRITICAL |
 | At least one confirmed CRITICAL finding (HIGH confidence, main report) | 39 | CRITICAL |
 | At least one confirmed HIGH finding | 60 | NEEDS ATTENTION |
 | More than 5 MEDIUM findings | 70 | NEEDS ATTENTION |
 
 A cap never raises a score: a raw score under the cap stays as it is. MEDIUM-confidence findings in "Needs
-Verification" never cap.
+Verification" never cap, and v2-class findings inside the v2-grace window (Flags, `--strict-v2`) are reported
+but do not count toward the CRITICAL/HIGH caps.
 
 **Step 5: grade** from the unrounded `final`: >= 80 HEALTHY, >= 60 and < 80 NEEDS ATTENTION, >= 40 and < 60
 AT RISK, < 40 CRITICAL (inequalities: the score is fractional). Print the score floored to one decimal, so
@@ -860,7 +861,8 @@ the printed number never crosses a band edge that the exact one did not. Show `r
 - **Static Posture Score** in the Executive Summary is `final` above: the same number under its old label.
 - **Runtime Exploitability** counts only the Phase 8 probes of findings already in the list:
   `max(0, 100 - 20 x VERIFIED - 10 x PLAUSIBLE)`, BLOCKED costs nothing. Without `--live-url` print
-  `NOT ASSESSED`. It is display-only and never enters the grade, the caps or the verdict; a VERIFIED CRITICAL
+  `NOT ASSESSED`. VERIFIED = the Phase 8 probe reproduced the finding on the live URL, PLAUSIBLE = reachable
+  but not confirmed, BLOCKED = a control stopped it. It is display-only and never enters the grade, the caps or the verdict; a VERIFIED CRITICAL
   exploit is a confirmed CRITICAL finding already, so it caps `final` through Step 4.
 
 Show both lines in the Executive Summary.
@@ -878,8 +880,8 @@ row format, the test parses it):
 
 Read the rows as a check on your own report: A over the wrong denominator (73/110) would print 66.3 and a
 lower grade; B under a cap of 40 would print 40.0 and AT RISK instead of CRITICAL; D shows that a tripped gate
-alone is enough, with no CRITICAL finding; E shows that a cap does not lift a low score (its N/A set is the
-dimensions a LIGHT run did not assess).
+alone is enough, with no CRITICAL finding; E shows that a cap does not lift a low score (its N/A set stands for a reduced scope: only the
+dimensions that scope assessed are scored, and a `--quick` or partial run states which ones).
 
 ### 10.2 Write Report
 

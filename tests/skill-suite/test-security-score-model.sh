@@ -27,8 +27,19 @@ for marker in ("### 10.1 Score Calculation", "**Step 4: caps.**", "**Step 5: gra
 MAX = {1: 10, 2: 8, 3: 8, 4: 10, 5: 10, 6: 8, 7: 8, 8: 5, 9: 8, 10: 5, 11: 5, 12: 5, 13: 5, 14: 5, 15: 10}
 assert sum(MAX.values()) == 110
 
+# grade bands are read from Step 5 of the skill, so a changed threshold fails here instead of drifting
+step5 = text[text.index("**Step 5: grade**"):].split("\n\n")[0]
+bands = re.search(r">=\s*(\d+)\s+HEALTHY,\s*>=\s*(\d+)\s+and\s*<\s*(\d+)\s+NEEDS ATTENTION,\s*>=\s*(\d+)\s+and\s*<\s*(\d+)\s+AT RISK,\s*<\s*(\d+)\s+CRITICAL", step5)
+if not bands:
+    print("FAIL: Step 5 grade bands are not in the documented form '>= N HEALTHY, >= N and < N NEEDS ATTENTION, ...'")
+    sys.exit(1)
+B_H, B_NA, B_NA_TOP, B_AR, B_AR_TOP, B_C = (int(x) for x in bands.groups())
+if (B_NA_TOP, B_AR_TOP) != (B_H, B_NA) or B_C != B_AR:
+    print("FAIL: Step 5 band edges are not contiguous: %s" % (bands.groups(),))
+    sys.exit(1)
+
 def band(score):
-    return "HEALTHY" if score >= 80 else "NEEDS ATTENTION" if score >= 60 else "AT RISK" if score >= 40 else "CRITICAL"
+    return "HEALTHY" if score >= B_H else "NEEDS ATTENTION" if score >= B_NA else "AT RISK" if score >= B_AR else "CRITICAL"
 
 def floor1(x): return math.floor(x * 10 + 1e-9) / 10
 
@@ -48,7 +59,8 @@ if re.search(r"cap\s+at\s+40\b", text, re.I):
 sec = text[text.index("**Step 4: caps.**"):text.index("**Step 5: grade**")]
 rows = re.findall(r"^\|\s*(?!Trigger|---)(.+?)\s*\|\s*(\d+)\s*\|\s*([A-Z ]+?)\s*\|\s*$", sec, re.M)
 if len(rows) != 4:
-    bad("expected 4 cap rows in Step 4, found %d" % len(rows))
+    print("FAIL: expected 4 cap rows in Step 4, found %d" % len(rows))
+    sys.exit(1)
 caps = {}
 for trig, cap, grade in rows:
     if band(int(cap)) != grade:
@@ -59,12 +71,25 @@ high_cap = [int(c) for t, c, g in rows if "HIGH finding" in t]
 gate_cap = [int(c) for t, c, g in rows if "critical gate" in t]
 med_cap = [int(c) for t, c, g in rows if "MEDIUM" in t]
 if not (crit_cap and high_cap and gate_cap and med_cap):
-    bad("cap table lacks a gate, CRITICAL, HIGH or MEDIUM row")
-else:
-    crit_cap, high_cap, gate_cap, med_cap = crit_cap[0], high_cap[0], gate_cap[0], med_cap[0]
+    print("FAIL: cap table lacks a gate, CRITICAL, HIGH or MEDIUM row")
+    sys.exit(1)
+crit_cap, high_cap, gate_cap, med_cap = crit_cap[0], high_cap[0], gate_cap[0], med_cap[0]
+
+# gate triggers and the MEDIUM threshold come from the table, not from this test
+gate_row = [t for t, c, g in rows if "critical gate" in t][0]
+gate_rules = [(int(n), op, int(v)) for n, op, v in re.findall(r"S(\d+)\s*([=<])\s*(\d+)", gate_row)]
+if sorted(n for n, o, v in gate_rules) != [1, 4, 5, 7, 15]:
+    bad("gate triggers in Step 4 are not S1, S4, S5, S7, S15: %s" % gate_rules)
+med_row = [t for t, c, g in rows if "MEDIUM" in t][0]
+med_m = re.search(r"More than (\d+) MEDIUM", med_row)
+if not med_m:
+    print("FAIL: MEDIUM row is not 'More than N MEDIUM findings'")
+    sys.exit(1)
+MED_MAX = int(med_m.group(1))
 
 # worked examples
-ex_rows = re.findall(r"^\|\s*([A-Z])\s*\|(.+)\|\s*$", sec101[sec101.index("**Worked examples**"):], re.M)
+ex_text = sec101[sec101.index("**Worked examples**"):]
+ex_rows = re.findall(r"^\|\s*([A-Z])\s*\|(.+)\|\s*$", ex_text, re.M)
 if len(ex_rows) < 5:
     bad("expected at least 5 worked-example rows, found %d" % len(ex_rows))
 by_ex = {}
@@ -90,15 +115,14 @@ for ex, rest in ex_rows:
         bad("%s: raw printed %s, recomputed %.1f" % (ex, raw_s, floor1(raw)))
     # caps from the findings cell and the gates, recomputed independently
     applied = []
-    gate = (dims.get(1, (1, 1))[0] == 0 or (4 in dims and dims[4][0] < 3) or (5 in dims and dims[5][0] < 3)
-            or (7 in dims and dims[7][0] == 0) or (15 in dims and dims[15][0] < 3))
+    gate = any(n in dims and ((dims[n][0] == v) if op == "=" else (dims[n][0] < v)) for n, op, v in gate_rules)
     if gate: applied.append(gate_cap)
     m = re.search(r"(\d+) CRITICAL", findings)
     if m and int(m.group(1)) >= 1: applied.append(crit_cap)
     m = re.search(r"(\d+) HIGH", findings)
     if m and int(m.group(1)) >= 1: applied.append(high_cap)
     m = re.search(r"(\d+) MEDIUM", findings)
-    if m and int(m.group(1)) > 5: applied.append(med_cap)
+    if m and int(m.group(1)) > MED_MAX: applied.append(med_cap)
     final = min([raw] + applied)
     if (str(min(applied)) if applied else "none") != cap_s:
         bad("%s: cap printed %s, recomputed %s" % (ex, cap_s, min(applied) if applied else "none"))
@@ -113,6 +137,11 @@ need = {"a CRITICAL finding yields CRITICAL": any(c[7] == "CRITICAL" and "CRITIC
         "N/A dimensions leave the denominator": any(c[2].split("/")[1] != "110" for c in by_ex.values())}
 for what, ok in need.items():
     if not ok: bad("worked examples do not show: " + what)
+
+# pentest shares the verdict: any CRITICAL finding is FAIL, so its grade list must say so too
+ded = open(sys.argv[1].replace("security-audit/SKILL.md", "../shared/includes/pentest-dedup-scoring.md"), encoding="utf-8").read()
+if not re.search(r"`FAIL`:[^\n]*any CRITICAL finding", ded):
+    bad("pentest-dedup-scoring.md grade list lacks a FAIL grade for any CRITICAL finding")
 
 if fails:
     for f in fails: print("FAIL: " + f)

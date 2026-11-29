@@ -37,6 +37,11 @@ V_DOLLAR='Pa$$w0rd-fake-prod-9'
 V_YAML='fakeyamlsecret4455'
 V_TYPED='faketypedvalue7788'
 V_HIST='sk_live_FAKEHISTORY0123456789ab'
+V_BT='faketemplatevalue4321'
+V_REAL='nullsafe-Real-Secret-99'
+V_OUT='fakeoutsidetreevalue11'
+V_11='qzxwvut1234'      # 11 chars: length only
+V_12='qzxwvuts1234'     # 12 chars: 4 characters + length
 
 cat > "$TMP/tree/src/app.js" <<EOF
 const STRIPE = "$V_STRIPE";
@@ -54,6 +59,17 @@ printf 'const password = "%s";\n' "$V_PASS" > "$TMP/tree/src/$V_FNAME.js"
 python3 -c "print('a' * 300000)" > "$TMP/tree/src/generated.js"
 printf 'const password = "%s";\napi_key: str = "%s"\n' "$V_DOLLAR" "$V_TYPED" > "$TMP/tree/src/settings.py"
 printf 'db:\n  password: %s\n' "$V_YAML" > "$TMP/tree/src/app.yml"
+printf 'const password = "%s";\nconst api_key = "%s";\n' "$V_11" "$V_12" > "$TMP/tree/src/edge.js"
+printf 'const password = `%s`;\n' "$V_BT" > "$TMP/tree/src/bt.js"
+printf 'const password = "%s";\n' "$V_REAL" > "$TMP/tree/src/ph.js"
+printf -- '-----BEGIN PGP PRIVATE KEY BLOCK-----\n' > "$TMP/tree/src/key.asc"
+printf 'a\fb\npassword = "%s"\n' "$V_PASS" > "$TMP/tree/src/ff.txt"
+printf 'const password = "%s";\n' "$V_OUT" > "$TMP/outside.txt"
+ln -s "$TMP/outside.txt" "$TMP/tree/src/link.txt"
+printf 'const x = 1;\n' > "$TMP/tree/src/$(printf 'evil\nfake.js')"
+python3 -c "
+print('\n'.join(['a' * 1990] * 50))
+print('\n'.join(['secret' * 330] * 50))" > "$TMP/tree/src/generated2.js"
 printf 'import view from "./task-management-dashboard-view";\n' > "$TMP/tree/src/router.js"
 printf 'const password = "%s";\n' "$V_TEST" > "$TMP/tree/tests/app.test.js"
 
@@ -82,19 +98,49 @@ check_scan() {   # $1 label, $2 target dir
   done
   # a kebab-case import path is not a vendor token (no left boundary on sk-... once flagged it and rewrote the path)
   case "$out" in *'router.js'*) bad "$label: 'task-management-dashboard-view' was reported as a secret"; leak=1 ;; esac
+  case "$out" in *'app.test.js'*) bad "$label: a hit in tests/app.test.js was reported (tests are skipped by default)"; leak=1 ;; esac
   case "$out" in *"$V_TEST"*) bad "$label: a test-path secret was scanned and printed (tests are skipped by default)"; leak=1 ;; esac
+  # backtick values, PGP headers, form feeds in a file, dummy-word labels, symlinks out of the tree, control characters
+  case "$out" in *'bt.js:1: assigned-secret name=password'*) ;; *) bad "$label: a backtick-quoted secret was missed" ;; esac
+  case "$out" in *'key.asc:1: private-key'*) ;; *) bad "$label: a PGP private key header was missed" ;; esac
+  case "$out" in *'ff.txt:2: assigned-secret'*) ;; *) bad "$label: a form feed in the file shifted the reported line" ;; esac
+  case "$out" in *'ph.js:1: assigned-secret'*) ;; *) bad "$label: ph.js hit missing" ;; esac
+  if printf '%s\n' "$out" | grep 'ph.js' | grep -q placeholder; then bad "$label: a real-looking value starting with 'null' was labelled placeholder"; fi
+  case "$out" in *'link.txt'*|*"$V_OUT"*) bad "$label: a symlink to a file outside the tree was followed"; leak=1 ;; esac
+  if printf '%s\n' "$out" | grep -q '^fake.js'; then bad "$label: a newline in a file name forged a hit line"; leak=1; fi
+  case "$out" in *"$V_BT"*|*"$V_REAL"*) bad "$label: a backtick or placeholder-lookalike value was printed"; leak=1 ;; esac
+  # the 11/12 character boundary: 11 shows its length only, 12 shows 4 characters + length
+  case "$out" in *'edge.js:1: assigned-secret name=password value=[len=11]'*) ;; *) bad "$label: an 11-char value must show its length only"; leak=1 ;; esac
+  case "$out" in *'edge.js:2: assigned-secret name=api_key value=qzxw...[len=12]'*) ;; *) bad "$label: a 12-char value must show 4 characters + length"; leak=1 ;; esac
+  case "$out" in *"$V_11"*|*"$V_12"*|*"${V_11:0:5}"*) bad "$label: an edge-length value leaked"; leak=1 ;; esac
   # the short value shows its length only
   case "$out" in *'name=api_key value=[len=8]'*) ;; *) bad "$label: a short value must show its length only"; leak=1 ;; esac
   case "$out" in *'sk_l...[len='*) ;; *) bad "$label: a long value must show first 4 chars + length"; leak=1 ;; esac
-  [ "$leak" -eq 0 ] && pass "$label: every planted secret found, none printed"
+  if [ "$leak" -eq 0 ]; then pass "$label: every planted secret found, none printed"; fi
 }
 
 # a 300 KB single line must not hang the scan (name rules backtrack quadratically on it)
-python3 - "$SCAN" "$TMP/tree" <<'PYT' || bad "scan of a 300 KB line did not finish in 20 s"
+python3 - "$SCAN" "$TMP/tree" <<'PYT' || bad "scan of a 300 KB line did not finish in 10 s"
 import subprocess, sys
-subprocess.run([sys.argv[1], sys.argv[2]], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, timeout=20, check=True)
+subprocess.run([sys.argv[1], sys.argv[2]], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, timeout=10, check=True)
 PYT
 check_scan "secret-scan on a plain directory" "$TMP/tree"
+
+# the documented rg name-only fallback is EXECUTED: it must print names and no value
+if command -v rg >/dev/null 2>&1; then
+  doc_cmd="$(grep '^rg -n -o .*-r .\$1. ' "$ROOT/skills/security-audit/SKILL.md" | head -1)"
+  [ -n "$doc_cmd" ] || bad "the documented rg name-only command was not found in skills/security-audit/SKILL.md"
+  rg_out="$(cd "$TMP/tree" && eval "$doc_cmd" </dev/null 2>&1)" || bad "the documented rg name-only command failed"
+  case "$rg_out" in *':password'*) ;; *) bad "the documented rg command printed no variable name" ;; esac
+  rg_leak=0
+  # (V_STRIPE is left out: the fixture also names a FILE after it, and rg prints paths by design)
+  for v in "$V_PASS" "$V_ENV" "$V_SHORT" "$V_JSON" "$V_DOLLAR" "$V_TYPED" "$V_11" "$V_12"; do
+    case "$rg_out" in *"${v:0:6}"*) bad "the documented rg command printed part of a value (starts ${v:0:2}..)"; rg_leak=1 ;; esac
+  done
+  if [ "$rg_leak" -eq 0 ]; then pass "the documented rg name-only fallback prints names, never a value"; fi
+else
+  echo "SKIP: rg not installed (documented rg fallback not executed)"
+fi
 
 if command -v git >/dev/null 2>&1; then
   # the .env is gitignored and untracked here: the scanner must still read it
@@ -132,12 +178,17 @@ SECRET_PAT = re.compile(r"password|secret\[_-\]\?key|api\[_-\]\?key|secret_key|a
 GREP = re.compile(r"(^|[\s`(])(rg|grep|egrep|fgrep|git grep)\s")
 SAFE = re.compile(r"\s-[a-zA-Z]*[lc][a-zA-Z]*\s|\s-[a-zA-Z]*o[a-zA-Z]*\s.*-r\s+'\$1'|~/\.zuvo/secret-scan\s|--redact")
 bad = 0
+def clauses(line):
+    # judge each grep invocation on its own: from its command word to the next one (a pipe into a second,
+    # unsafe grep must not hide behind the first one's -l)
+    starts = [m.start() for m in GREP.finditer(line)]
+    return [line[a:b] for a, b in zip(starts, starts[1:] + [len(line)])]
 for rel in files:
     text = open(f"{root}/{rel}", encoding="utf-8").read()
     if "secret-scan" not in text:
         print(f"FAIL: {rel} never points the secret fallback at ~/.zuvo/secret-scan"); bad = 1
     for n, line in enumerate(text.splitlines(), 1):
-        if GREP.search(line) and SECRET_PAT.search(line) and not SAFE.search(line):
+        if any(SECRET_PAT.search(c) and not SAFE.search(" " + c + " ") for c in clauses(line)):
             print(f"FAIL: {rel}:{n} runs a secret-pattern grep that prints the matching line (needs -l, -r '$1' or secret-scan)")
             bad = 1
 if not bad:
