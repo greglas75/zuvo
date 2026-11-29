@@ -201,6 +201,14 @@ if tool == "stryker":
             "replacement": "true",
             "location": {"start": {"line": 70 + i}},
         })
+    for _ in range(int(os.environ.get("STUB_TIMEOUTS", "0"))):
+        mutants.append({"status": "Timeout", "mutatorName": "ConditionalExpression",
+                        "location": {"start": {"line": 20}}})
+    if os.environ.get("STUB_LEAVE_SETUP") == "1":
+        # What Stryker's vitest runner leaves in the project root after an abnormal end.
+        open(os.path.join(os.getcwd(), "stryker-setup-3.js"), "w").write("// stryker\n")
+        os.makedirs(os.path.join(os.getcwd(), ".zuvo"), exist_ok=True)
+        open(os.path.join(os.getcwd(), ".zuvo", "project-profile.json"), "w").write("{}")
     out = cfg["jsonReporter"]["fileName"]
     os.makedirs(os.path.dirname(out), exist_ok=True)
     json.dump({"files": {"src/thing.ts": {"mutants": mutants}}}, open(out, "w"))
@@ -1311,22 +1319,22 @@ grep -q -- "--min-msi=0 --min-covered-msi=0" "$PHP_ARGS_CANARY" \
   && pass "Infection runs with the project's minMsi floors off — a floor must not turn a complete report into ERROR" \
   || bad "infection project floors not neutralised: $(grep infection "$PHP_ARGS_CANARY")"
 
-# A TIMED-OUT mutant is the absence of a verdict, not a kill. Scoring it as one makes the number
-# go UP exactly when the measurement got less trustworthy: a 17-thread run hid five survivors
-# behind database timeouts and reported a higher score than the single-threaded truth.
+# A TIMED-OUT mutant is DETECTED, as Infection and Stryker both count it: the mutant made the
+# suite run away and the suite noticed. Treating it as "no verdict" made the same evidence end
+# one run PASS and the next BLOCKED_INCOMPLETE (live test 2026-11-29, write-tests w4).
 PATH="$PHPSTUB:$STUB:$PATH" ZUVO_BASE="$FAKE_BASE" STUB_GATE=pass ZUVO_VERIFY_RESET=1 \
   STUB_INF_TIMEOUTS=3 ZUVO_VERIFY_EXEC="$PHPSTUB/fake-exec" \
   "$HELPER" --manifest "$R/zuvo/contracts/thing.coverage.json" --repo-root "$R" \
   --reset-budget --force-mutation > "$TMP/out" 2>&1
-grep -q "90.0% (infection, 10 mutants with a verdict" "$TMP/out" \
-  && pass "timeouts stay OUT of the denominator — the score covers mutants that got an answer" \
-  || bad "timeouts changed the score: $(grep -m1 ' mutation ' "$TMP/out")"
-grep -q "3 TIMED OUT (no verdict, excluded)" "$TMP/out" \
-  && pass "and they are named rather than folded into 'killed'" \
+grep -q "92.3% (infection, 13 mutants with a verdict: 12 killed, 1 survived" "$TMP/out" \
+  && pass "Infection timeouts count as killed: 9 + 3 of 13" \
+  || bad "timeouts not counted as killed: $(grep -m1 ' mutation ' "$TMP/out")"
+grep -q "3 of the killed timed out: counted as detected" "$TMP/out" \
+  && pass "and the timeout count stays visible in the detail" \
   || bad "timeouts not disclosed: $(grep -m1 ' mutation ' "$TMP/out")"
-grep -q "3 mutant(s) timed out" "$TMP/out" \
-  && pass "a timed-out mutant opens a gap — it is evidence of nothing, not of a kill" \
-  || bad "no gap for timed-out mutants"
+grep -q "mutant(s) timed out" "$TMP/out" \
+  && bad "a timed-out mutant still opens a gap" \
+  || pass "a timed-out mutant opens no gap"
 
 # ZERO mutants with a verdict is not a pass. The summary line exists and parses; the count is 0.
 # `record_survivors` decided PASS from an empty survivor list alone, so a file Infection found
@@ -1346,20 +1354,18 @@ grep -q "NO mutants with a verdict" "$TMP/out" \
   && pass "and it says so, instead of a silent green with an empty gap list" \
   || bad "zero-mutant run recorded no gap"
 
-# A run where the UNMEASURED part is bigger than the measured one is not a measurement either.
-# 10 killed, 0 escaped, 30 timed out: the score is an honest 100% of the ten that ran, and the
-# old rule turned that into a PASS for the whole file. Nothing escaped, so this FAIL can only
-# come from the majority-timeout rule.
+# A run whose kills are MOSTLY timeouts is still a PASS (timeouts are detected), but it says so:
+# 10 killed + 30 timed out reads as a suspect measurement, never as a stop.
 PATH="$PHPSTUB:$STUB:$PATH" ZUVO_BASE="$FAKE_BASE" STUB_GATE=pass ZUVO_VERIFY_RESET=1 \
   STUB_INF_MOSTLY_TIMEOUT=1 ZUVO_VERIFY_EXEC="$PHPSTUB/fake-exec" \
   "$HELPER" --manifest "$R/zuvo/contracts/thing.coverage.json" --repo-root "$R" \
   --reset-budget --force-mutation > "$TMP/out" 2>&1
 grep -qE "^ +mutation +PASS" "$TMP/out" \
-  && bad "a run with more timeouts than verdicts reported PASS: $(grep -m1 ' mutation ' "$TMP/out")" \
-  || pass "a mutation run whose majority produced no verdict is not a pass"
-grep -q "produced NO verdict (timeouts) — more than were decided" "$TMP/out" \
-  && pass "and the gap names the ratio, not just the count" \
-  || bad "majority-timeout run recorded no explaining gap: $(grep -c . "$TMP/out") lines"
+  && pass "a mostly-timeout run is a PASS: the same evidence never ends in two terminal states" \
+  || bad "mostly-timeout run not PASS: $(grep -m1 ' mutation ' "$TMP/out")"
+grep -q "most kills are timeouts" "$TMP/out" \
+  && pass "and the detail flags that most kills are timeouts" \
+  || bad "majority-timeout run carries no flag"
 [ "$(wc -l < "$EXECLOG" | tr -d ' ')" -ge 3 ] \
   && pass "ZUVO_VERIFY_EXEC prefixes the codecept/infection commands" \
   || bad "ZUVO_VERIFY_EXEC prefix used $(wc -l < "$EXECLOG") times (want >= 3)"
@@ -1421,6 +1427,97 @@ PATH="$PHPSTUB:$STUB:$PATH" ZUVO_BASE="$FAKE_BASE" STUB_GATE=pass ZUVO_VERIFY_RE
 grep -q "suite  *PASS  *4 tests passed" "$TMP/out" \
   && pass "a green plain-phpunit run ('OK (4 tests, …)') reads as 4 passed tests, not ERROR" \
   || bad "plain phpunit suite parse: $(grep -m1 ' suite ' "$TMP/out")"
+
+# ── Stryker: a Timeout is DETECTED, one rule with Infection ──────────────────────────────
+# Defect caught: 2 timed-out mutants made one executor stop BLOCKED_INCOMPLETE and another PASS.
+R="$TMP/t1"; mkrepo "$R" with-stryker
+STUB_GATE=pass STUB_TIMEOUTS=2 vt "$R" --force-mutation; rc=$?
+grep -qE "mutation +PASS +100\.0% \(stryker.*11 mutants with a verdict: 11 killed" "$TMP/out" \
+  && pass "Stryker: 9 killed + 2 timed out = 11 of 11 detected, PASS" \
+  || bad "Stryker timeouts not counted as killed: $(grep -E '^  mutation' "$TMP/out")"
+grep -q "2 of the killed timed out: counted as detected" "$TMP/out" \
+  && pass "Stryker: the 2 timeouts are named, not hidden" || bad "Stryker timeouts not disclosed"
+grep -q "mutant(s) timed out" "$TMP/out" \
+  && bad "Stryker: a timeout still opens a gap" || pass "Stryker: a timeout opens no gap"
+
+# ── mutation scope = the target's OWNED functions, never the diff ────────────────────────
+# Defect caught: a changed-lines scope on unchanged code measured one line ("1 killed") and passed.
+R="$TMP/t2"; mkrepo "$R" with-stryker
+python3 - "$R" <<'PY'
+import json, sys
+m = sys.argv[1] + "/zuvo/contracts/thing.coverage.json"
+d = json.load(open(m))
+d["symbols"] = [
+    {"symbol": "a", "ownership": "owned", "production_lines": "10-20"},
+    {"symbol": "b", "ownership": "owned", "production_lines": "18-30"},
+    {"symbol": "c", "ownership": "delegated", "production_lines": "40-50"},
+    {"symbol": "d", "ownership": "owned", "production_lines": "60"},
+]
+json.dump(d, open(m, "w"))
+PY
+: > "$JEST_CFG_CANARY"
+STUB_GATE=pass vt "$R" --force-mutation
+python3 - "$JEST_CFG_CANARY" <<'PY'
+import json, sys
+cfg = json.load(open(sys.argv[1]))["cfg"]
+assert cfg["mutate"] == ["src/thing.ts:10-30", "src/thing.ts:60-60"], cfg["mutate"]
+assert cfg.get("ignoreStatic") is True, "ignoreStatic not set"
+PY
+[ $? -eq 0 ] \
+  && pass "mutate = merged owned ranges (delegated excluded), ignoreStatic on" \
+  || bad "scope wrong: $(head -c 400 "$JEST_CFG_CANARY")"
+grep -q "scope: owned functions, 22 of 22 lines" "$TMP/out" \
+  && pass "the block states the measured scope" || bad "scope not stated: $(grep -E '^  mutation' "$TMP/out")"
+
+ZUVO_VERIFY_MUTATE_MAX_LINES=15 STUB_GATE=pass vt "$R" --force-mutation --reset-budget
+python3 - "$JEST_CFG_CANARY" <<'PY'
+import json, sys
+cfg = json.load(open(sys.argv[1]))["cfg"]
+assert cfg["mutate"] == ["src/thing.ts:10-24"], cfg["mutate"]
+PY
+[ $? -eq 0 ] && pass "over the cap the first range is cut at the cap and the rest dropped" \
+  || bad "cap not applied: $(head -c 300 "$JEST_CFG_CANARY")"
+grep -q "capped at 15" "$TMP/out" && pass "and the cap is announced, never silent" || bad "silent cap"
+
+R="$TMP/t2b"; mkrepo "$R" with-stryker   # symbols: [] — the fixture default
+: > "$JEST_CFG_CANARY"
+STUB_GATE=pass vt "$R" --force-mutation
+python3 - "$JEST_CFG_CANARY" <<'PY'
+import json, sys
+assert json.load(open(sys.argv[1]))["cfg"]["mutate"] == ["src/thing.ts"]
+PY
+[ $? -eq 0 ] && pass "a manifest with no owned ranges falls back to the whole file" \
+  || bad "fallback scope wrong"
+
+# ── debris: Stryker's stryker-setup-N.js and a .zuvo/ created by the run are cleared ─────
+# Defect caught: three sandboxes ended with an untracked stryker-setup-3.js (and a .zuvo/) in the root.
+R="$TMP/t3"; mkrepo "$R" with-stryker
+STUB_GATE=pass STUB_LEAVE_SETUP=1 vt "$R" --force-mutation
+[ ! -e "$R/stryker-setup-3.js" ] && pass "stryker-setup-*.js is cleared" || bad "stryker-setup-3.js left behind"
+[ ! -d "$R/.zuvo" ] && pass ".zuvo/ created during the run is cleared" || bad ".zuvo/ left behind"
+R="$TMP/t3b"; mkrepo "$R" with-stryker; mkdir -p "$R/.zuvo"; echo '{}' > "$R/.zuvo/keep.json"
+STUB_GATE=pass STUB_LEAVE_SETUP=1 vt "$R" --force-mutation
+[ -f "$R/.zuvo/keep.json" ] && pass "a .zuvo/ that existed before the run is left alone" \
+  || bad "a pre-existing .zuvo/ was deleted"
+
+
+# ── volume: the 1.5x line is MEASURED and printed, never self-judged, never a gap ────────
+# Defect caught: runs ended at 2-7x test-to-source (76 tests for 46 LOC) and nothing in the block
+# said so; the skill's "1.5x smell" was read at the end or never.
+R="$TMP/v1"; mkrepo "$R"
+printf 'it("a", () => {});\nit("b", () => {});\nit("c", () => {});\nit("d", () => {});\n' > "$R/src/thing.spec.ts"
+STUB_GATE=pass STUB_COV_PCT=95 vt "$R" --no-install; rc=$?
+grep -qE "volume +STOP +4 test LOC / 1 source LOC .* = 4\.0x, line 1\.5x" "$TMP/out" \
+  && pass "a suite over 1.5x prints volume STOP with both LOC counts" \
+  || bad "volume line wrong: $(grep -E '^  volume' "$TMP/out")"
+[ "$rc" -eq 0 ] && pass "and STOP is information: the verdict and exit code do not change" \
+  || bad "volume STOP changed the exit code ($rc)"
+R="$TMP/v2"; mkrepo "$R"
+STUB_GATE=pass STUB_COV_PCT=95 vt "$R" --no-install
+grep -qE "volume +INFO +1 test LOC / 1 source LOC" "$TMP/out" \
+  && pass "a suite at or under the line prints INFO, not STOP" \
+  || bad "volume INFO wrong: $(grep -E '^  volume' "$TMP/out")"
+
 
 echo
 [ "$fail" -eq 0 ] && { echo "ALL PASS"; exit 0; }

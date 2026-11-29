@@ -151,6 +151,16 @@ again in the final Step 3.5 block. On exit 2 stdout is EMPTY — there is no lin
 to print. On any other exit, print the exit code and its outcome from the table
 below instead.
 
+**Quota coupling (the `agy` pin).** Every panel contains `agy`, so one exhausted `agy` quota degrades
+EVERY file's blind audit at once, and a sequence of files that each spend the lane's calls makes the
+same quota run out mid-queue (live test 2026-11-29: the Gemini lane ran dry after three cases and the
+later ones could not run at all). The panel's own answer is the only evidence: a panel that returns
+fewer than 2 valid answers is `degraded` (exit 3) or falls back (exit 1/2/124), exactly as in the table
+above, and the run says so (`Audit panel: degraded` / `panel=fallback:same-vendor`). Do not retry the
+panel to "wait out" a quota, do not spend a second `agy` call per file to look again, and do not count
+a quota failure as a verdict on the tests. A queue of many files may stop being strict part-way: the
+per-file line records that and the completion block counts `clean:degraded` separately from `clean:strict`.
+
 | Exit | Outcome | `coverage.md` value |
 |------|---------|----------------------|
 | `0` | strict — ≥ 2 valid panel answers | `Audit panel: strict` + verdict → `clean:strict` / `fix:<n>` / `rewrite` |

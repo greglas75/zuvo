@@ -212,7 +212,8 @@ NAMED fields; it BUILDS the canonical 17-column line, self-resolves DATE
 (`date -u`) / PROJECT (`basename` of the git root, ignoring any inherited
 `$PROJECT`) / SHA7, validates every enum, rejects TAB/newline/future-date,
 appends to **both** retros.log and retros.md, and is idempotent per
-skill+project+SHA7. Drift is impossible because the agent never formats the line.
+skill+project+SHA7 *and content* (an identical retry is a no-op; a corrected value or a second run on
+the same commit is appended). Drift is impossible because the agent never formats the line.
 (2026-05-29 fix: hand-built `echo >> retros.log` lines drifted to NF==1 prose /
 `skill=review` key=value, which the `append-runlog` `NF==17 && $2==skill` gate
 could never match → 12 execute runs left zero telemetry; the 2026-05-28
@@ -249,9 +250,26 @@ RETRO_EOF
 rm -f "$RETRO_MD_BLOCK"
 ```
 
-Exit 0 = appended (or idempotent no-op if this run's retro already exists);
+Exit 0 = appended (or idempotent no-op if this exact retro already exists);
 exit 2 = a field failed validation (the per-field error tells you what to fix);
 exit 3 = lock busy (retry). The wrapper handles header creation and markdown coupling — there is nothing else to run for retros. `ran:unknown` (fields 14-15) is accepted for fleet import only; a skill never passes it.
+
+### Order relative to the run's last commit (SHA7 trap, live test 2026-11-29)
+
+The retro's SHA7 is the HEAD at the moment it is written, and `append-runlog` matches the retro to
+the run line by that SHA7 or by timestamp. Two rules keep that from forcing a second retro:
+
+1. **Make the run's last commit FIRST** (the closing backlog commit, the fix commit), then write the
+   retro, then print the run line. A skill that commits after its retro must not write another
+   retro for the same run.
+2. If a commit still lands between retro and run line, `append-runlog` accepts a retro whose SHA7 is
+   an ancestor of HEAD and was written within `ZUVO_RETRO_AFTER_COMMIT_SEC` (default 1800) of that
+   commit. An older retro (an earlier run) fails the time bound and is still refused, so the gate
+   keeps its meaning. Never answer `RETRO_REQUIRED` with `ZUVO_SKIP_RETRO_GATE=1` or by writing a
+   duplicate; run the retro once with the real answers.
+
+A retro written for a different executor on the same commit is not this run's retro: the writer
+appends a second row when the content differs, so each run records its own.
 
 ### Codex / Cursor fallback (append-retro absent)
 

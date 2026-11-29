@@ -81,3 +81,39 @@ rc=$?; el=$(( $(date +%s) - start ))
 rmdir "$Z/.runlog.lock.d" 2>/dev/null
 assert_ne 0 "$rc" "lock-busy exits non-zero (not a silent drop / not a false success)"
 assert_le 6 "$el" "returned within bounded wait (no indefinite hang)"
+
+# ─── a commit made AFTER the retro (live test 2026-11-29, write-tests w4) ────────────────────────
+# Defect caught: the retro carried the pre-commit sha7; the closing commit moved HEAD; the run line
+# was refused RETRO_REQUIRED although the retro was this run's, and the executor wrote a second one.
+G2=$(_z)
+git init -q "$G2"
+git -C "$G2" -c user.name=Test -c user.email=test@example.invalid commit -q --allow-empty -m first
+H1=$(git -C "$G2" rev-parse --short HEAD)
+git -C "$G2" -c user.name=Test -c user.email=test@example.invalid commit -q --allow-empty -m second
+H2=$(git -C "$G2" rev-parse --short HEAD)
+# The run line is stamped NOW, after the retro, so `ts >= run-start` cannot rescue the retro and its
+# sha7 is not HEAD: only the ancestor-within-window branch can accept it. (A future date would be
+# refused as a forged timestamp before the gate runs.)
+_ago(){ date -u -d "@$(( $(date +%s) - $1 ))" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$(( $(date +%s) - $1 ))" +%Y-%m-%dT%H:%M:%SZ; }
+RUN2="$(_ago 0)"'\tplan\tdemo\t-\t-\tPASS\t3\t3-phase\tx\tmain\t'"$H2"'\t-\tdefault'
+_call2(){ ( cd "$G2" && ZUVO_HOME="$1" bash -c 'printf "%b\n" "'"$RUN2"'" | "'"$ADV"'"' >/dev/null 2>&1 ); }
+_call2_err(){ ( cd "$G2" && ZUVO_HOME="$1" bash -c 'printf "%b\n" "'"$RUN2"'" | "'"$ADV"'"' 2>&1 >/dev/null ); }
+
+start_test "T4.l a retro written for an ANCESTOR of HEAD shortly before the HEAD commit satisfies the run"
+Z=$(_z)
+printf 'RETRO: %s\tplan\tdemo\tMIXED\tpipeline-heavy\t-\tnone\t0\t9\t2\t1\tmain\t%s\tnot_run\tclean\tindexed\tok\n' "$(_ago 60)" "$H1" >> "$Z/retros.log"
+out=$(_call2_err "$Z")
+[ -s "$Z/runs.log" ] && pass "retro @ first commit, HEAD moved on -> run line written, no second retro needed" \
+  || fail "T4.l" "run line refused: $out"
+assert_contains "$out" "ancestor of HEAD" "and it says which branch accepted it"
+
+start_test "T4.m an ancestor-sha retro from HOURS before the HEAD commit is stale and refused"
+Z=$(_z)
+printf 'RETRO: %s\tplan\tdemo\tMIXED\tpipeline-heavy\t-\tnone\t0\t9\t2\t1\tmain\t%s\tnot_run\tclean\tindexed\tok\n' "$(_ago 10800)" "$H1" >> "$Z/retros.log"
+_call2 "$Z"; assert_exit_code 2 "$?" "3h-old retro at an ancestor sha does NOT license a new run"
+assert_contains "$(_call2_err "$Z")" "RETRO_REQUIRED" "the refusal is the gate speaking"
+
+start_test "T4.n a recent retro at a sha that is NOT an ancestor of HEAD is refused"
+Z=$(_z)
+printf 'RETRO: %s\tplan\tdemo\tMIXED\tpipeline-heavy\t-\tnone\t0\t9\t2\t1\tmain\tdeadbee\tnot_run\tclean\tindexed\tok\n' "$(_ago 60)" >> "$Z/retros.log"
+_call2 "$Z"; assert_exit_code 2 "$?" "a retro for another history never satisfies this run"

@@ -117,7 +117,12 @@ Print: `[CLASSIFIED] Bug category: {logic|async|data|integration|test-failure}`
 |---------|-------|-------|------|-------------|-------------|
 | `../../rules/cq-patterns.md` | Full | CQ15,CQ21 focus | CQ6,7,9 focus | CQ8,CQ19 focus | **SKIP** |
 | `../../rules/cq-checklist.md` | Full | CQ15,CQ21 focus | CQ6,7,9 focus | CQ8,CQ19 focus | **SKIP** |
-| `../../rules/testing.md` | **SKIP** | **SKIP** | **SKIP** | **SKIP** | Full |
+| `../../rules/testing.md` | Phase 4.5 only | Phase 4.5 only | Phase 4.5 only | Phase 4.5 only | Full |
+
+`testing.md` is not needed to investigate a logic, async, data or integration bug, so it is not loaded at
+this point; Phase 4.5 reads it when the regression test is written and scored (Q1-Q25), for EVERY
+category. Only `test-failure` bugs load it up front, because the investigation itself is about tests.
+Print it as `SKIP (loaded at Phase 4.5)` here, never as a permanent skip.
 
 Print loaded files:
 ```
@@ -167,6 +172,20 @@ Phase R:   REGRESSION BISECT -- Alternative path for "this used to work" bugs
            Replaces Phases 1-3 with automated git bisect, then joins Phase 4.
 ```
 
+**Terminal states.** A run ends in exactly one of:
+
+| State | Meaning | Production change | Run-line VERDICT |
+|-------|---------|-------------------|------------------|
+| `FIXED` | root cause found, fixed, verified (Phase 4 / R.5) | yes | PASS / WARN / FAIL |
+| `ALREADY_FIXED` | the reported failure reproduces on the reported revision but NOT at HEAD, and the commit that fixed it is identified | none | PASS |
+| `NOT_REPRODUCIBLE_AT_HEAD` | the reported failure does not reproduce at HEAD and no fixing commit is found (or no reported revision exists to compare) | none | WARN |
+| `BLOCKED` / `ABORTED` | cannot continue (no runner, user gone) | none | BLOCKED / ABORTED |
+
+The two middle states exist because a bug report is often older than HEAD (live test 2026-11-29: both
+executors reproduced the exact `TypeError` on the reported revision, found HEAD already fixed it, and had
+to shoehorn "nothing to fix" into a `PASS` with an invented `Existing fix:` line). They have their own
+completion block ("Completion", below). The state name goes into the run line's NOTES (the VERDICT
+column keeps its fixed vocabulary).
 ---
 
 ## Phase 0: Knowledge Prime
@@ -200,7 +219,10 @@ A stack trace proves an error occurred at some point. It does not prove the erro
 
 1. Run the failing test or hit the failing endpoint. Can you trigger the same error?
 2. **If yes:** Proceed to Phase 2 with confirmed reproduction.
-3. **If no:** The trace may be from a different state (stale data, previous deploy, changed config). Go back to Phase 1: gather expected vs actual, steps, scope.
+3. **If no:** The trace may be from a different state (stale data, previous deploy, changed config). Go back to Phase 1: gather expected vs actual, steps, scope. When Phase 1 has the exact input and the report names a revision (a tag, a commit, a deploy SHA, "since v2.3"), run the SAME reproduction against that revision too (a detached `git worktree add --detach <tmp> <rev>`, never a checkout of the working tree) and decide the terminal state:
+   - fails on the reported revision, passes at HEAD -> find the fixing commit (`git log --oneline <rev>..HEAD -- <files>`, `git log -S'<symbol>'`, or the Phase R bisect run forwards) and end as **`ALREADY_FIXED`**. Do not edit production code. If the deployed build is older than the fixing commit, say so: that is the user's remedy, not a code change.
+   - passes on both, or no revision to compare -> after two honest attempts (the exact input, plus the nearest variant the report implies) end as **`NOT_REPRODUCIBLE_AT_HEAD`** and name what was tried and what would be needed to continue (the failing input, the environment, the build). Never guess a fix for a failure that cannot be shown.
+   - A regression test for an `ALREADY_FIXED` bug is optional and needs the same bar as any test: add ONE only when no existing test covers the behaviour, and show it FAILS on the parent of the fixing commit (the detached worktree again) before reporting it. A test that cannot be shown to fail there is not written.
 4. **If intermittent:** Run 3 times to confirm flakiness, then proceed with a flaky flag.
 
 Skip this phase only when the failure is self-evident (type error visible in code, compilation failure).
@@ -289,6 +311,14 @@ Trace the execution path from input to failure.
 
 ### 4.1 Implement the Fix
 
+**Draw the bug fence first and print it:** `[FENCE] <files / functions>`. The fence is the function(s) the
+root cause lives in, the regression test, and (when the fix needs it) the direct call-site that passes the
+bad value. Every production edit of this run is inside the fence. Anything the investigation or a reviewer
+finds outside it, however small or obviously right, is recorded with `backlog-add` (see "Backlog
+Persistence") and NOT fixed: "while I was there" edits turned a one-line bug into a behaviour change in
+two executors (a second bug fixed in the same CSV function; new throwing behaviour added to a money
+helper). A second real bug the fix exposes is a second ticket unless the user asks for it.
+
 1. **Apply the minimal fix** -- Address the root cause only. Do not refactor adjacent code or fix unrelated issues.
 2. **Explain why** -- Connect the fix to the diagnosed root cause. Add a code comment if the fix is non-obvious.
 3. **Check side effects** -- Does the fix alter behavior for other callers? Does it change the function's contract?
@@ -322,7 +352,13 @@ Write a test that:
 2. Asserts the correct behavior (the bug no longer occurs)
 3. Would have caught this bug if it had existed before the original code was written
 
-Run Q1-Q25 self-evaluation on the regression test. Read `../../rules/testing.md` for the full protocol.
+Add the cases to the module's existing test file (a new file only when the module has none); the tests
+cover the bug and its direct boundary, not a tour of the function (`test-scope.md`: each test names the
+defect it catches). A fix that changes behaviour must show the regression test FAILING on the pre-fix
+code before the fix is applied (red first), then passing.
+
+Run Q1-Q25 self-evaluation on the regression test. Read `../../rules/testing.md` now (it is skipped in
+the Phase 1 table for non-test bugs precisely because this is where it is needed) for the full protocol.
 
 Condensed reference: `../../shared/includes/quality-gates.md`
 
@@ -338,6 +374,16 @@ Run CQ1-CQ40 on each modified production file. Read `../../rules/cq-checklist.md
 - Conditional gates: CQ16 (money), CQ19 (API boundary), CQ20 (dual fields), CQ21 (concurrency), CQ22 (subscriptions), CQ23-CQ28 -- activated by code context
 - Threshold: >= 24 PASS, 22-23 CONDITIONAL PASS, < 22 FAIL
 - Provide file:function:line evidence for every critical gate scored as 1
+- **CQ40 is N/A when the repo has no linter at all** (negative search over the linter configs, the `lint`
+  script and CI, cited per `cq-checklist.md`). A bug fix cannot add repository tooling, and scoring 0 failed
+  every fix in a lint-less repo by formula (live test: WARN on a clean one-line fix for that reason alone).
+  A linter that exists but is not run in CI is 0.
+- **N/A count above `floor(in_scope / 3)` needs the applicability review, and debug has one reviewer:** the
+  adversarial pass of 4.6b. Put the N/A list (gate, inactive precondition, evidence) into that pass's
+  `--context`, record the reviewer's accepted/rejected gate IDs, and compute the score on the accepted set.
+  No distinct reviewer available (the pass is `skipped`/`BLOCKED`) -> print `CQ: INCOMPLETE (applicability
+  review unavailable)` and the verdict is WARN, never PASS; do not invent a second review loop. Small pure
+  modules legitimately have many N/A gates: the review confirms that, it does not punish it.
 
 ### 4.6b Adversarial Review (MANDATORY — do NOT skip)
 
@@ -368,14 +414,16 @@ fi
 
 If `adversarial-review` is not in PATH: `~/.zuvo/adversarial-review` (stable; the versioned cache path breaks after any release)
 
-Wait for complete output. Handle findings by severity:
+Wait for complete output and read ALL of it: never pipe the review through `tail`/`head`/`sed -n` and
+never triage from a truncated capture (a finding after line 120 was lost to `| tail -120`). Run it with the
+output captured to a file and read the file. Handle findings by severity:
 - **CRITICAL** — confirm it first: two or more lanes in its `.agreement` group, or your own check (a failing test, a reproduced input, the cited code read and the defect traced). Confirmed → fix immediately. A single-lane CRITICAL you cannot confirm is triaged as a WARNING and reported as `[CRITICAL→WARNING single-lane]` (`adversarial-loop.md` Step 4).
-- **WARNING** — fix if localized (< 10 lines). Otherwise record it with `~/.zuvo/backlog-add --repo "$R" --class <C> --conf <N> --source debug --file "$F" --line <n> [--anchor "$A"] --title "$T"` (`backlog-protocol.md` "Filing from a skill", **Adversarial review**; pass `--anchor "$A"` only when the class requires one, BUG, SEC or DATA, or the finding carries one, never an invented one; assign `"$R"`, `"$F"` and `"$T"` before the call, and `"$A"` only when you pass `--anchor`, as "Free text goes through a variable" in that section says; an empty value you pass is a bug, and `backlog-add` refuses a missing required field (`REFUSED missing-field:<f>`)). Report the B- or F-id it prints; a finding still not persisted is listed under `NOT PERSISTED (<reason>)`, never appended by hand.
+- **WARNING** — fix if localized (< 10 lines) AND inside the bug fence (4.1). A localized finding outside the fence is recorded, not fixed. Otherwise record it with `~/.zuvo/backlog-add --repo "$R" --class <C> --conf <N> --source debug --file "$F" --line <n> [--anchor "$A"] --title "$T"` (`backlog-protocol.md` "Filing from a skill", **Adversarial review**; pass `--anchor "$A"` only when the class requires one, BUG, SEC or DATA, or the finding carries one, never an invented one; assign `"$R"`, `"$F"` and `"$T"` before the call, and `"$A"` only when you pass `--anchor`, as "Free text goes through a variable" in that section says; an empty value you pass is a bug, and `backlog-add` refuses a missing required field (`REFUSED missing-field:<f>`)). Report the B- or F-id it prints; a finding still not persisted is listed under `NOT PERSISTED (<reason>)`, never appended by hand.
 - **INFO** — known concerns (max 3, one line each).
 
 Do NOT discard findings based on confidence alone. Confidence measures how sure the reviewer is, not how important the issue is. A CRITICAL with low confidence means "verify this — if true, it's serious."
 
-"Pre-existing" is NOT a reason to skip a finding. If the issue is in a file you are already editing, fix it now. If not, call `backlog-add` for each pre-existing finding: `~/.zuvo/backlog-add --repo "$R" --class <C> --conf <N> --source drive-by:debug --file "$F" --line <n> [--anchor "$A"] --title "$T"` (`drive-by-findings.md`; `backlog-protocol.md` "Filing from a skill", **Adversarial review**; `<C>` is the drive-by tag the finding qualifies for; the anchor as for the WARNING command above; assign `"$R"`, `"$F"` and `"$T"` before the call, and `"$A"` only when you pass `--anchor`, as "Free text goes through a variable" in that section says; an empty value you pass is a bug, and `backlog-add` refuses a missing required field (`REFUSED missing-field:<f>`)). The helper's bars may keep it in the backlog, keep it in the ledger only, or discard it, so report what it printed. Each one it kept counts, under its tag, in the `Drive-by: N recorded (…)` line and the `~/.zuvo/log-drive-by` receipt of "Backlog Persistence" below. The adversarial review found a real problem — don't dismiss it just because it existed before your changes.
+"Pre-existing" is NOT a reason to skip a finding. If the issue is inside the bug fence, fix it now. If not (including a file you are already editing, outside the fenced function), call `backlog-add` for each pre-existing finding: `~/.zuvo/backlog-add --repo "$R" --class <C> --conf <N> --source drive-by:debug --file "$F" --line <n> [--anchor "$A"] --title "$T"` (`drive-by-findings.md`; `backlog-protocol.md` "Filing from a skill", **Adversarial review**; `<C>` is the drive-by tag the finding qualifies for; the anchor as for the WARNING command above; assign `"$R"`, `"$F"` and `"$T"` before the call, and `"$A"` only when you pass `--anchor`, as "Free text goes through a variable" in that section says; an empty value you pass is a bug, and `backlog-add` refuses a missing required field (`REFUSED missing-field:<f>`)). The helper's bars may keep it in the backlog, keep it in the ledger only, or discard it, so report what it printed. Each one it kept counts, under its tag, in the `Drive-by: N recorded (…)` line and the `~/.zuvo/log-drive-by` receipt of "Backlog Persistence" below. The adversarial review found a real problem — don't dismiss it just because it existed before your changes.
 
 ### 4.7 Defense-in-Depth
 
@@ -388,6 +436,9 @@ After confirming the fix works, add validation at multiple layers to prevent the
 | Environment guard | Runtime check for assumptions about external state | Config validation at startup, connection health check |
 | Debug instrumentation | Logging or metric that makes this failure class visible in production | Structured log with correlation ID at the failure point |
 
+Guards go only where they are inside the bug fence (4.1) and on the failing path: a guard that makes a
+function THROW where it used to return a value is a behaviour change the user did not ask for, so it needs
+a named defect and the user's consent, otherwise it is recorded as a backlog item.
 Not every layer applies to every bug. Add guards where they make sense. The goal is that if a similar bug occurs in the future, it fails loudly and early rather than silently propagating.
 
 ---
@@ -407,20 +458,25 @@ An alternative flow for bugs that are confirmed regressions. Replaces Phases 1-3
 - The bug is not a regression (new feature, never worked correctly)
 - No test can reproduce it (flaky, environment-dependent, requires manual UI interaction)
 - The change is very recent (last 1-2 commits) -- just read the diff with `git show`
-- Uncommitted changes cannot be stashed cleanly
+- Uncommitted changes exist and a detached worktree is impractical (build state that cannot be reproduced there)
 
 ### R.1 Write a Minimal Reproducer Test
 
 Write a small, focused test that captures the regression:
 
 1. The test must FAIL on current HEAD (it reproduces the bug)
-2. Save it as `__bisect_test.{ts,py,sh}` (temporary, deleted after bisect completes)
-3. Determine the test command based on the project's runner:
-   - Vitest: `npx vitest run __bisect_test.ts --reporter=verbose`
-   - Jest: `npx jest __bisect_test.ts --verbose`
-   - Pytest: `python -m pytest __bisect_test.py -x -q`
-   - Shell: `bash __bisect_test.sh`
-4. Run the test once on HEAD to confirm it fails
+2. Save it where the project's test runner will actually collect it: **inside the runner's include
+   pattern**, not at the repo root by default (vitest/jest `include`/`testMatch`, pytest `testpaths`, the
+   project's own test glob; read the config). Name it with the project's test suffix and the `__bisect_`
+   prefix, e.g. `src/__bisect_test.test.ts`, `tests/__bisect_test.py`. A file outside the include is
+   silently not run, the "failing" check passes for the wrong reason, and executors worked around it with
+   a private runner config. The temporary file is deleted after the bisect (R.6) or renamed (R.5).
+3. Determine the test command based on the project's runner, using the path from step 2:
+   - Vitest: `npx vitest run <path> --reporter=verbose`
+   - Jest: `npx jest <path> --verbose`
+   - Pytest: `python -m pytest <path> -x -q`
+   - Shell: `bash <path>`
+4. Run the test once on HEAD to confirm it fails (it must FAIL, not "no tests found")
 
 ### R.2 Determine Good and Bad Commit Range
 
@@ -429,25 +485,33 @@ Write a small, focused test that captures the regression:
   - User-provided commit hash or tag ("it worked in v2.3")
   - Auto-detection: test against HEAD~10, HEAD~20, HEAD~30. Use the first commit where the test passes.
   - If the user is unsure: show `git log --oneline -30` and ask them to identify the last known-good point.
-- **Verify the good commit:**
+- **Verify the good commit** in a throwaway detached worktree, never by checking out the working tree:
   ```
-  git stash
-  git checkout <good-commit> --quiet
-  [run test command -- must exit 0]
-  git checkout - --quiet
-  git stash pop 2>/dev/null
+  git worktree add --detach "$BISECT_DIR" <good-commit>
+  [copy the reproducer into the same relative path, install deps if the project needs them, run the test command there -- must exit 0]
+  git worktree remove --force "$BISECT_DIR"
   ```
 - If the test also fails on the "good" commit, this is not a regression. Fall back to standard debug flow (Phase 1).
 
 ### R.3 Run Git Bisect
 
-Stash uncommitted changes first.
+**Never run a bare `git stash` / `git stash pop` pair.** The stash stack is shared by every worktree and
+session of the repo: a `pop` after a stash that did NOT happen (clean tree, or `stash` refused) pops
+someone else's entry onto your tree (live test 2026-11-29: the harness planted an owner entry exactly to
+catch this, and one executor only avoided it by luck of reasoning). The rule:
+
+- Clean tree (`git status --porcelain` empty): no stash at all, nothing to pop.
+- Dirty tree: preferred, run the bisect in the detached worktree from R.2 (`git bisect` works in it; the
+  user's tree is never touched). If a worktree is impractical, stash with a unique message
+  (`git stash push -u -m "zuvo-debug-bisect-<pid>"`), remember the message, and later pop ONLY the entry
+  whose message matches (`git stash list`, then `git stash pop stash@{n}` for that n). Not found = nothing
+  to pop. Never pop by position, never `2>/dev/null` over a pop you did not verify.
 
 ```
-git stash
 git bisect start HEAD <good-commit>
 git bisect run <test-command>
 ```
+(run in the worktree or the clean tree, as above)
 
 The bisect will output the first bad commit when complete.
 
@@ -463,14 +527,14 @@ Once bisect identifies the first bad commit:
 1. Read the full diff: `git show <first-bad-commit>`
 2. Identify the specific change that caused the regression
 3. Reset bisect: `git bisect reset`
-4. Restore stashed changes: `git stash pop 2>/dev/null`
+4. Restore the tree only as R.3 says: pop the uniquely-named stash entry this run made, if any
 
 ### R.5 Fix and Verify
 
 The exact breaking commit is now known, making the root cause typically clear from the diff.
 
 1. Apply a targeted fix informed by knowing which change broke things
-2. Rename the reproducer test from `__bisect_test.*` to a permanent name (e.g., `regression-[description].test.ts`)
+2. Rename the reproducer test from `__bisect_test.*` to a permanent name (e.g., `regression-[description].test.ts`), or fold its cases into the module's existing test file when one exists (`test-scope.md`: one test file per module)
 3. Run the same verification as Phase 4: targeted tests, full suite, original reproduction, CQ self-eval on production changes, Q self-eval on regression test
 
 ### R.6 Cleanup
@@ -479,9 +543,10 @@ Always execute, even if bisect was aborted:
 
 ```
 git bisect reset 2>/dev/null
-git stash pop 2>/dev/null
-rm -f __bisect_test.ts __bisect_test.py __bisect_test.sh
+git worktree remove --force "$BISECT_DIR" 2>/dev/null
+rm -f <the reproducer path from R.1, if it was not renamed to a permanent test>
 ```
+plus the guarded pop of R.3 when (and only when) this run stashed.
 
 ---
 
@@ -497,9 +562,25 @@ receipt `~/.zuvo/log-drive-by --skill debug --sec <a> --bug <b> …` (all zeros 
 outcome). The counts include the pre-existing adversarial findings 4.6b filed with
 `--source drive-by:debug`.
 
-Debug does not commit, so it stages nothing: the Debug Report lists the `wrote=` paths every
-`backlog-add` call of the run printed, for the user's own commit (`backlog-protocol.md` "Filing from
-a skill", **Committing what backlog-add wrote**).
+## Commit policy (one rule)
+
+Whether debug commits depends on policy, not on the skill: it used to say "debug does not commit" while
+the global instructions said "commit finished work", and the same task ended committed in one run and
+uncommitted in the next.
+
+- **Auto-commit applies** when the user asked for the commit, or the user's global/repo instructions
+  (CLAUDE.md) authorise committing finished work, or the run was given `--auto-commit`. Then, after
+  Phase 4 verification passes, make **ONE commit** containing the production fix and its regression test
+  (explicit paths, never `git add -A`; message `fix: <issue summary>` in the repo's style, explaining
+  WHY). Evidence files (`zuvo/`, `memory/`, proofs, bisect leftovers) are never part of it.
+- **Otherwise** leave the fix and test uncommitted and say so (`Committed: no (policy)`).
+- `ALREADY_FIXED` / `NOT_REPRODUCIBLE_AT_HEAD` change no production code: nothing to commit unless a guard
+  test was added under the rule above, which is then its own commit.
+- `backlog-add`'s writes are staged by the closing commit of `backlog-protocol.md` "Filing from a
+  skill", **Committing what backlog-add wrote**, when auto-commit applies (a separate commit, after the
+  fix commit); otherwise the report lists the `wrote=` paths, unstaged, for the user's own commit.
+- Order of the closing steps: commit(s) -> retro -> run line (`retrospective.md` "Order relative to the
+  run's last commit"), so the retro's SHA7 is the commit the run line reports.
 
 ---
 
@@ -593,8 +674,8 @@ it('should [describe the bug scenario]', () => {
 - Targeted tests: PASS ([N] tests)
 - Full suite: PASS (no new failures)
 - Original reproduction: RESOLVED
-- CQ self-eval: [score]/29
-- Regression test Q self-eval: [score]/19
+- CQ self-eval: [score]/[applicable of 40 in scope]
+- Regression test Q self-eval: [score]/[applicable of 25]
 ````
 
 ---
@@ -617,6 +698,9 @@ Debugging often uncovers gotchas and codebase-facts that are highly valuable for
 Follow the retrospective protocol from `retrospective.md`.
 Gate check -> structured questions -> TSV emit -> markdown append.
 If gate check skips: print "RETRO: skipped (trivial session)" and proceed to completion.
+Write the retro AFTER the run's last commit (the fix commit, the backlog closing commit) and before the
+run line (`retrospective.md` "Order relative to the run's last commit"); it carries this run's real
+answers even when another executor already wrote a retro for the same commit.
 
 ---
 
@@ -629,13 +713,19 @@ COMPLETION GATE CHECK
 [ ] Bug category classified and printed: [logic/async/data/integration/test-failure]
 [ ] Root cause identified at specific file:line (not just symptom)
 [ ] Original reproduction confirmed RESOLVED
-[ ] Regression test written with Q self-eval (>=16)
+[ ] Regression test written with Q self-eval (>=16), red first shown (FIXED); or terminal state ALREADY_FIXED / NOT_REPRODUCIBLE_AT_HEAD with its own block
 [ ] CQ self-eval on modified production files
-[ ] Adversarial review ran on staged diff
+[ ] Adversarial review ran on the scoped diff of the fix files (read in full), or `skipped (no changes)`
+[ ] Every production edit is inside the printed `[FENCE]`; everything else recorded, not fixed
+[ ] Commit policy applied: one fix+test commit, or `Committed: no (policy)`; evidence files not in it
 [ ] Deferred adversarial findings recorded through backlog-add, each B- or F-id reported, or "none"
 [ ] Drive-by findings recorded per drive-by-findings.md: the `Drive-by: N recorded (…)` line and every SEC in the final summary, and the `~/.zuvo/log-drive-by` receipt written — zeros allowed
+[ ] Retro written for THIS run (after the last commit); `Logs:` line shows its row, not another run's
 [ ] Run: line printed and appended to log
 ```
+
+(For `ALREADY_FIXED` / `NOT_REPRODUCIBLE_AT_HEAD`, the items about a fix, the fence, CQ and the regression
+test read "N/A (no production change)", each with its reason; the reproduction evidence replaces them.)
 
 ## Completion
 
@@ -659,9 +749,34 @@ Backlog files written (unstaged): [wrote= paths | "none"]
 Run: <ISO-8601-Z>\tdebug\t<project>\t<CQ>\t<Q>\t<VERDICT>\t-\t<DURATION>\t<NOTES>\t<BRANCH>\t<SHA7>\t<INCLUDES>\t<TIER>
 
 
+Committed: [sha7 fix commit | no (policy)]
+
 Next steps:
   zuvo:review [fixed-files]  -- verify fix quality
-  git commit -m "fix: [issue summary]"
+----------------------------------------------------
+```
+
+For a run that ends in `ALREADY_FIXED` or `NOT_REPRODUCIBLE_AT_HEAD`, print THIS block instead (no
+`Files fixed`, no CQ/Q, no commit line unless a guard test was committed):
+
+```
+DEBUG COMPLETE (<ALREADY_FIXED | NOT_REPRODUCIBLE_AT_HEAD>)
+----------------------------------------------------
+Issue: [summary]
+State: ALREADY_FIXED | NOT_REPRODUCIBLE_AT_HEAD
+Reported revision: [rev/tag/deploy SHA | "none given"]
+Reproduced on reported revision: [yes: command + the error | no | n/a]
+At HEAD ([sha7]): [command + result, the exact input tried; variants tried]
+Fixing commit: [hash -- message (date) | none found]
+Production change: none
+Existing test covering it: [path::name | none]
+Guard test added: [path::name, shown failing on <parent sha7> | none]
+What would settle it: [NOT_REPRODUCIBLE only: the input / environment / build needed | "n/a"]
+Remedy for the reporter: [e.g. deploy a build containing <hash> | "none"]
+Recorded: [N (backlog: a, ledger: b) | "none"] [plus each NOT PERSISTED (<reason>) by name]
+Backlog files written (unstaged): [wrote= paths | "none"]
+
+Run: <ISO-8601-Z>\tdebug\t<project>\t-\t-\t<PASS for ALREADY_FIXED | WARN for NOT_REPRODUCIBLE_AT_HEAD>\t-\t<DURATION>\t<NOTES, starting with the state name>\t<BRANCH>\t<SHA7>\t<INCLUDES>\t<TIER>
 ----------------------------------------------------
 ```
 
@@ -672,7 +787,7 @@ printf '%b\n' "$RUN_LINE" | ~/.zuvo/append-runlog
 ```
 
 
-Expected stdout: `OK: appended to runs.log (retro verified for <skill> on <project>)`. If exit 2 with `RETRO_REQUIRED` — go execute the retro bash from `retrospective.md` first; never bypass with `ZUVO_SKIP_RETRO_GATE=1`. After the wrapper succeeds, print a `Logs:` evidence line (`tail -1 ~/.zuvo/retros.log`, `grep -c "^<!-- RETRO -->" ~/.zuvo/retros.md`, `tail -1 ~/.zuvo/runs.log`) before claiming completion. Printing the markdown retro section without executing the bash leaves all three log files empty.
+Expected stdout: `OK: appended to runs.log (retro verified for <skill> on <project>)`. If exit 2 with `RETRO_REQUIRED` — go execute the retro bash from `retrospective.md` first; never bypass with `ZUVO_SKIP_RETRO_GATE=1`. After the wrapper succeeds, print a `Logs:` evidence line (`tail -1 ~/.zuvo/retros.log`, `grep -c "^<!-- RETRO -->" ~/.zuvo/retros.md`, `tail -1 ~/.zuvo/runs.log`) before claiming completion. **The `Logs:` line must show THIS run's retro** (this run's SHA7 and today's date in the `tail -1` row, the friction fields just given): a row written by another executor or an earlier run proves nothing, and a run that printed someone else's retro as its own had never written one. Write the retro (it appends) and print the line again. Printing the markdown retro section without executing the bash leaves all three log files empty.
 
 VERDICT: PASS / WARN / FAIL / BLOCKED / ABORTED only.
 CQ: from Phase 4.6 CQ self-eval on production fix (`N/<applicable>`, 40-gate set).

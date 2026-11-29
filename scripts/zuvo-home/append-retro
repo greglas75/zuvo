@@ -45,8 +45,8 @@
 #              exports $PROJECT=<plan-slug>, which would mis-attribute the row).
 #   SHA7     = --sha7 if given, else git rev-parse --short HEAD
 #
-# Exit: 0 appended (or idempotent no-op if a full retro for skill+project+sha7
-#       already exists) | 2 validation reject (per-field error to stderr) |
+# Exit: 0 appended (or idempotent no-op if an IDENTICAL full retro for skill+project+sha7
+#       already exists; a differing one is appended) | 2 validation reject (per-field error to stderr) |
 #       3 lock busy (nothing written) | 1 usage / env error.
 
 set -eu
@@ -242,12 +242,24 @@ if [ "$acquired" -ne 1 ]; then
   exit 3
 fi
 
-# Idempotency INSIDE the lock: a FULL retro for this skill+project+sha7 already
-# present (canonical predicate) -> no-op, never a duplicate.
+# Idempotency INSIDE the lock: a FULL retro for this skill+project+sha7 whose CONTENT (every
+# field but the date) equals this one already present -> no-op, never a duplicate. A retry of the
+# same run re-sends identical fields and stays a no-op. A row that DIFFERS is appended: two runs of
+# one skill on one commit (a debug session that finds nothing to commit leaves HEAD unchanged) are
+# two runs, and a first row with a wrong value (a mistyped --adversarial) must be correctable --
+# the old rule dropped the second one silently, so the wrong value stood. The run-line gate only
+# needs one matching row to exist, so a second row costs it nothing.
+NEWKEY=$(printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s' \
+  "$SKILL" "$PROJECT" "$CODE_TYPE" "$FRICTION" "$MT" "$CONTEXT_GAP" \
+  "$TURNS" "$TOOLS" "$FREAD" "$FMOD" "$BRANCH" "$SHA7" "$BLIND" "$ADV" "$CODESIFT" "$ROUTING")
+export NEWKEY
 if [ -f "$RETRO_LOG" ] && awk -F'\t' -v s="$SKILL" -v p="$PROJECT" -v sha="$SHA7" '
      /^RETRO:/ && NF==17 {
        if ($2==s && $3==p && $13==sha &&
-           $5!="abandoned" && $5!="context-out" && $5!="partial-recovery") found=1
+           $5!="abandoned" && $5!="context-out" && $5!="partial-recovery") {
+         k=$2; for (i=3;i<=17;i++) k=k "\t" $i
+         if (k==ENVIRON["NEWKEY"]) found=1
+       }
      } END { exit found?0:1 }' "$RETRO_LOG"; then
   # The 17-field ROW stays one per skill+project+sha7 (append-runlog's gate keys on exactly that),
   # but the NARRATIVE is a different run's content: two sessions running one skill on one commit
