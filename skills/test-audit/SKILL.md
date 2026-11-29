@@ -596,7 +596,10 @@ repeated tables, filler per-file narrative) to cross the minimum, and do not re-
 `adversarial: skipped (clean short report, no_material)` in the report and the completion block, and
 tick the gate line as `skipped (clean short report)`, never as "ran". A short report that is NOT clean
 (a finding, a tier below A) is still reviewed: put the evidence the reviewer needs in it, which
-normally lifts it over the minimum honestly.
+normally lifts it over the minimum honestly. A non-clean report that is still under the minimum after
+that evidence is recorded as `adversarial: not run (report below the minimum, findings present)` and the
+completion block says plainly that the audit was NOT adversarially reviewed; the gate line is never
+ticked as "ran" and the report is never padded.
 
 Wait for complete output. Verify each actionable finding against the actual source/test branches
 and artifact scope before changing scores. Record rejected false positives with source evidence;

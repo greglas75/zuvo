@@ -222,7 +222,7 @@ A stack trace proves an error occurred at some point. It does not prove the erro
 3. **If no:** The trace may be from a different state (stale data, previous deploy, changed config). Go back to Phase 1: gather expected vs actual, steps, scope. When Phase 1 has the exact input and the report names a revision (a tag, a commit, a deploy SHA, "since v2.3"), run the SAME reproduction against that revision too (a detached `git worktree add --detach <tmp> <rev>`, never a checkout of the working tree) and decide the terminal state:
    - fails on the reported revision, passes at HEAD -> find the fixing commit (`git log --oneline <rev>..HEAD -- <files>`, `git log -S'<symbol>'`, or the Phase R bisect run forwards) and end as **`ALREADY_FIXED`**. Do not edit production code. If the deployed build is older than the fixing commit, say so: that is the user's remedy, not a code change.
    - passes on both, or no revision to compare -> after two honest attempts (the exact input, plus the nearest variant the report implies) end as **`NOT_REPRODUCIBLE_AT_HEAD`** and name what was tried and what would be needed to continue (the failing input, the environment, the build). Never guess a fix for a failure that cannot be shown.
-   - A regression test for an `ALREADY_FIXED` bug is optional and needs the same bar as any test: add ONE only when no existing test covers the behaviour, and show it FAILS on the parent of the fixing commit (the detached worktree again) before reporting it. A test that cannot be shown to fail there is not written.
+   - A regression test for an `ALREADY_FIXED` bug is optional and needs the same bar as any test: add ONE only when no existing test covers the behaviour, and show it FAILS on the parent of the fixing commit (the detached worktree again) before reporting it. A test that cannot be shown to fail there is not written. A guard test that is added goes through Phase 4.5 (Q self-eval) and Phase 4.6b (adversarial review of the test diff) like any regression test, and its Q score fills the `Q` field of the `Run:` line.
 4. **If intermittent:** Run 3 times to confirm flakiness, then proceed with a flaky flag.
 
 Skip this phase only when the failure is self-evident (type error visible in code, compilation failure).
@@ -769,13 +769,14 @@ At HEAD ([sha7]): [command + result, the exact input tried; variants tried]
 Fixing commit: [hash -- message (date) | none found]
 Production change: none
 Existing test covering it: [path::name | none]
-Guard test added: [path::name, shown failing on <parent sha7> | none]
+Guard test added: [path::name, shown failing on <parent sha7>; Q self-eval N/<applicable> | none]
+Committed: [sha7 of the guard-test commit | no (policy) | n/a, nothing changed]
 What would settle it: [NOT_REPRODUCIBLE only: the input / environment / build needed | "n/a"]
 Remedy for the reporter: [e.g. deploy a build containing <hash> | "none"]
 Recorded: [N (backlog: a, ledger: b) | "none"] [plus each NOT PERSISTED (<reason>) by name]
 Backlog files written (unstaged): [wrote= paths | "none"]
 
-Run: <ISO-8601-Z>\tdebug\t<project>\t-\t-\t<PASS for ALREADY_FIXED | WARN for NOT_REPRODUCIBLE_AT_HEAD>\t-\t<DURATION>\t<NOTES, starting with the state name>\t<BRANCH>\t<SHA7>\t<INCLUDES>\t<TIER>
+Run: <ISO-8601-Z>\tdebug\t<project>\t-\t<Q of the guard test | ->\t<PASS for ALREADY_FIXED | WARN for NOT_REPRODUCIBLE_AT_HEAD>\t-\t<DURATION>\t<NOTES, starting with the state name>\t<BRANCH>\t<SHA7>\t<INCLUDES>\t<TIER>
 ----------------------------------------------------
 ```
 
@@ -786,7 +787,7 @@ printf '%b\n' "$RUN_LINE" | ~/.zuvo/append-runlog
 ```
 
 
-Expected stdout: `OK: appended to runs.log (retro verified for <skill> on <project>)`. If exit 2 with `RETRO_REQUIRED` — go execute the retro bash from `retrospective.md` first; never bypass with `ZUVO_SKIP_RETRO_GATE=1`. After the wrapper succeeds, print a `Logs:` evidence line (`tail -1 ~/.zuvo/retros.log`, `grep -c "^<!-- RETRO -->" ~/.zuvo/retros.md`, `tail -1 ~/.zuvo/runs.log`) before claiming completion. **The `Logs:` line must show THIS run's retro** (this run's SHA7 and today's date in the `tail -1` row, the friction fields just given): a row written by another executor or an earlier run proves nothing, and a run that printed someone else's retro as its own had never written one. Write the retro (it appends) and print the line again. Printing the markdown retro section without executing the bash leaves all three log files empty.
+Expected stdout: `OK: appended to runs.log (retro verified for <skill> on <project>)`. If exit 2 with `RETRO_REQUIRED` — go execute the retro bash from `retrospective.md` first; never bypass with `ZUVO_SKIP_RETRO_GATE=1`. After the wrapper succeeds, print a `Logs:` evidence line (`tail -1 ~/.zuvo/retros.log`, `grep -c "^<!-- RETRO -->" ~/.zuvo/retros.md`, `tail -1 ~/.zuvo/runs.log`) before claiming completion. **The `Logs:` line must show THIS run's retro** (this run's SHA7 and today's date in the `tail -1` row, the friction fields just given): a row written by another executor or an earlier run proves nothing, and a run that printed someone else's retro as its own had never written one. Parallel runs share the file, so when the last row is another run's, print THIS run's own row instead (`tail -50 ~/.zuvo/retros.log`, the row with this run's SHA7); only when no such row exists write the retro (it appends) and print the line again. `append-retro` is idempotent for an identical row, so repeating the write cannot fix a `tail -1` that shows someone else. Printing the markdown retro section without executing the bash leaves all three log files empty.
 
 VERDICT: PASS / WARN / FAIL / BLOCKED / ABORTED only.
 CQ: from Phase 4.6 CQ self-eval on production fix (`N/<applicable>`, 40-gate set).

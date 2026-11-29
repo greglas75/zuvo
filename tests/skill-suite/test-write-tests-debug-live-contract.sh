@@ -48,6 +48,14 @@ has $WT '**The `Logs:` line must show THIS run' \
   'a Logs: line quoting another run retro was accepted as evidence'
 has $WT '7b. **Worth Gate pre-pass (before the preflight and the baseline).**' \
   'reviewer preflight ran before the Worth Gate and was wasted on a queue with nothing to test'
+has $WT 'item is the exception: the audit names the uncovered behaviour' \
+  'a blind-audit FIX item cannot be closed by "recorded, no test": the panel reads only files, so the verdict stays fix:<n> and Step 4 never opens'
+has $WT 'never dropped from the frozen contract' \
+  'a boundary row dropped at the volume step leaves an uncovered owned row that Step 2.5 turns into BLOCKED_INCOMPLETE'
+has $WT 'print THIS run'"'"'s own row instead' \
+  'tail -1 of the shared retros.log shows a concurrent run, and re-appending an identical row is a no-op: the gate had no way to pass'
+lacks $WT 'any count over a handful' \
+  'the scope-failure sentence rejected every valid owned-function run (any count over 5 mutants)'
 lacks $WT 'excluded from the score' \
   'old wording that excluded timeouts from the verdict is gone'
 
@@ -72,6 +80,10 @@ has $DB '**Never stash.**' \
   'a stash/pop pair on the shared stack (or a pop by name) takes another session'"'"'s entry; the bisect uses the detached worktree'
 has $DB 'CQ40 is N/A when the repo has no linter at all' \
   'CQ40 scored 0 for every lint-less repo, so a clean one-line fix was WARN by formula'
+has $DB 'Committed: [sha7 of the guard-test commit' \
+  'the ALREADY_FIXED block had no commit line though a guard test may be committed'
+has skills/test-audit/SKILL.md 'adversarial: not run (report below the minimum, findings present)' \
+  'a short non-clean audit report had no legal completion (exit 5, no padding allowed, gate tick forbidden)'
 has $DB 'debug has one reviewer' \
   'N/A over a third of the gates had a dangling "independent applicability review" with no step to run it'
 has $DB 'never pipe the review through `tail`' \

@@ -689,7 +689,9 @@ survivor chasing. So it is a stop point with a mechanical reading:
    boundary rows from Step 1.6 are obligations on the code, not a quota of tests: a family of
    boundaries (one operator, one table of inputs) is ONE table-driven test (`it.each`), one test per
    behaviour. A plan above the line lists the defect each extra test catches; a row with no nameable
-   defect is dropped from the plan.
+   defect of its own is covered as a table row or an extra assertion in an existing test, never as its
+   own test, and is never dropped from the frozen contract (Step 2.5 still requires every owned row
+   closed).
 2. **After every `verify-tests` block,** read its `volume` line. `volume STOP` (over 1.5x) means: STOP
    adding tests. List every test with the defect it catches, one line each, in the transcript; delete
    each test that has no nameable defect and merge near-duplicates into tables, re-run, print
@@ -699,11 +701,14 @@ survivor chasing. So it is a stop point with a mechanical reading:
    shows `volume STOP` again with the test files UNCHANGED since the justified list is acknowledged
    (`[VOLUME] unchanged, justified`), not re-litigated: re-run only after an edit, and repeat the stop
    procedure only for tests added since.
-3. **After the stop, new tests have exactly one entry ticket: a named defect.** Blind-audit uncovered
-   rows, adversarial findings, mutation survivors and the final test audit's fixes may ADD a test only
-   when the test names the defect it catches; otherwise the item is recorded (`equivalent`,
-   `low-value`, or a backlog finding) and no test is written. Strengthening an existing assertion is
-   preferred to a new test.
+3. **After the stop, new tests have exactly one entry ticket: a named defect.** Adversarial findings,
+   mutation survivors and the final test audit's fixes may ADD a test only when the test names the
+   defect it catches; otherwise the item is recorded (`equivalent`, `low-value`, or a backlog finding)
+   and no test is written. Strengthening an existing assertion is preferred to a new test. A blind-audit
+   `FIX` item is the exception: the audit names the uncovered behaviour, and its next pass reads only
+   the files, so an item it lists is answered IN the files (a row in an existing table or a stronger
+   assertion, a line or two) and never by a recorded disposition, which would leave the verdict at
+   `fix:<n>`.
 4. The pre-write budget and the stop apply to the production source the run owns; a pre-existing
    suite the run did not write is not deleted to meet the line (`Existing view-only tests` in
    `test-scope.md` governs those).
@@ -755,8 +760,8 @@ functions under test), merges their `production_lines`, caps the total at 400 li
   measured set (an early Step 4.5 fix, a stray change "so the diff is non-empty") does not change it,
   and an edit that changes the production hash already invalidates the manifest.
 - Never replace `verify-tests` with `stryker-scoped-config.sh`, `--whole-files` runs or hand-built
-  Stryker configs to get a number; a "1 killed" or any count over a handful of mutants for a file with
-  dozens of branches is a scope failure to report, not a score.
+  Stryker configs to get a number; a "1 killed" or any score out of only a handful of mutants for a file
+  with dozens of branches is a scope failure to report, not a score.
 - Only the native StrykerJS run is scoped to the owned ranges. Infection (PHP) measures the target
   file; the block says so, and the 400-line cap does not apply there.
 - This is the only exception. `zuvo:mutation-test`, `zuvo:ship` and every other caller keep the
@@ -1062,7 +1067,7 @@ Run: <ISO-8601-Z>	write-tests	<project>	-	<Q>	<VERDICT>	<TASKS>	<DURATION>	<NOTE
 printf '%b\n' "$RUN_LINE" | ~/.zuvo/append-runlog
 ```
 
-Expected stdout: `OK: appended to runs.log (retro verified for <skill> on <project>)`. Exit 2 `RETRO_REQUIRED` → execute the retro bash first; never `ZUVO_SKIP_RETRO_GATE=1`. After success print a `Logs:` evidence line (`tail -1 ~/.zuvo/retros.log`, `grep -c "^<!-- RETRO -->" ~/.zuvo/retros.md`, `tail -1 ~/.zuvo/runs.log`). **The `Logs:` line must show THIS run's retro**: the `tail -1` row of `retros.log` carries this run's SHA7 and today's date, and its friction/proposal fields are the ones just given. A row from another executor or an earlier run is not evidence; write this run's retro (it appends) and print the line again.
+Expected stdout: `OK: appended to runs.log (retro verified for <skill> on <project>)`. Exit 2 `RETRO_REQUIRED` → execute the retro bash first; never `ZUVO_SKIP_RETRO_GATE=1`. After success print a `Logs:` evidence line (`tail -1 ~/.zuvo/retros.log`, `grep -c "^<!-- RETRO -->" ~/.zuvo/retros.md`, `tail -1 ~/.zuvo/runs.log`). **The `Logs:` line must show THIS run's retro**: the `tail -1` row of `retros.log` carries this run's SHA7 and today's date, and its friction/proposal fields are the ones just given. A row from another executor or an earlier run is not evidence. Parallel runs share the file, so when the last row is another run's, print THIS run's own row instead (`tail -50 ~/.zuvo/retros.log`, the row with this run's SHA7); only when no such row exists write this run's retro (it appends) and print the line again. `append-retro` is idempotent for an identical row, so repeating the write cannot fix a `tail -1` that shows someone else.
 
 Run one final full-suite validation, or explicitly scope the failure count to touched test files before printing `new in scope: 0`.
 

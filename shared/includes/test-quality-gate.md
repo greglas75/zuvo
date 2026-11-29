@@ -58,7 +58,7 @@ the report the audit skill writes under `zuvo/audits/` (only that skill writes t
    with "report too short", so test-audit ticked "adversarial review ran" over a pass no provider
    performed. It now exits **5** (`no_material`). On 5, record the re-audit as NOT adversarially
    reviewed — either review the FULL report instead of the narrowed one, or state plainly that the
-   second iteration carries no cross-model check. Never tick the gate on a 5.
+   second iteration carries no cross-model check. Never tick the gate as `ran` on a 5.
 
    **A short CLEAN report is allowed.** When the report is short because it found nothing (every
    file tier A, no Q-gate at 0), the pass is skipped, not padded: no filler prose to cross the
