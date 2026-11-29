@@ -193,7 +193,8 @@ if tool == "stryker":
         _t.sleep(float(slp))
     n_surv = int(os.environ.get("STUB_SURVIVORS", "0"))
     mutants = [{"status": "Killed", "mutatorName": "Arithmetic",
-                "location": {"start": {"line": 10}}} for _ in range(9)]
+                "location": {"start": {"line": 10}}}
+               for _ in range(int(os.environ.get("STUB_KILLS", "9")))]
     for i in range(n_surv):
         mutants.append({
             "status": "NoCoverage" if i == 0 else "Survived",
@@ -1439,6 +1440,15 @@ grep -q "2 of the killed timed out: counted as detected" "$TMP/out" \
   && pass "Stryker: the 2 timeouts are named, not hidden" || bad "Stryker timeouts not disclosed"
 grep -q "mutant(s) timed out" "$TMP/out" \
   && bad "Stryker: a timeout still opens a gap" || pass "Stryker: a timeout opens no gap"
+[ "$rc" -eq 0 ] && pass "Stryker: the run exits 0 with timeouts among the kills" \
+  || bad "Stryker timeouts changed the exit code ($rc)"
+# Defect caught: with timeouts counted as kills, a run where NO assertion caught anything (the mutant
+# timeout was just too short for a loaded host) read as 100% and PASS.
+R="$TMP/t1b"; mkrepo "$R" with-stryker
+STUB_GATE=pass STUB_KILLS=0 STUB_TIMEOUTS=3 vt "$R" --force-mutation
+grep -q "every one of the 3 kills is a timeout" "$TMP/out" \
+  && pass "Stryker: a run whose every kill is a timeout is a gap, not a measurement" \
+  || bad "all-timeout run not flagged: $(grep -E '^  mutation' "$TMP/out")"
 
 # ── mutation scope = the target's OWNED functions, never the diff ────────────────────────
 # Defect caught: a changed-lines scope on unchanged code measured one line ("1 killed") and passed.
@@ -1499,6 +1509,12 @@ R="$TMP/t3b"; mkrepo "$R" with-stryker; mkdir -p "$R/.zuvo"; echo '{}' > "$R/.zu
 STUB_GATE=pass STUB_LEAVE_SETUP=1 vt "$R" --force-mutation
 [ -f "$R/.zuvo/keep.json" ] && pass "a .zuvo/ that existed before the run is left alone" \
   || bad "a pre-existing .zuvo/ was deleted"
+# Defect caught: cleanup globbed stryker-setup-*.js and deleted an UNTRACKED file the owner already had.
+R="$TMP/t3c"; mkrepo "$R" with-stryker; echo '// owner' > "$R/stryker-setup-9.js"
+STUB_GATE=pass STUB_LEAVE_SETUP=1 vt "$R" --force-mutation
+[ -f "$R/stryker-setup-9.js" ] && [ ! -e "$R/stryker-setup-3.js" ] \
+  && pass "a stryker-setup file that existed before the run stays; the one the run left is cleared" \
+  || bad "debris cleanup is not limited to files this run created"
 
 
 # ── volume: the 1.5x line is MEASURED and printed, never self-judged, never a gap ────────

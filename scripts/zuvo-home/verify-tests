@@ -1798,8 +1798,8 @@ def mutation_infection(r, prod_file, test_files, root, cap, base, manifest_path)
     #
     # A timeout is counted DETECTED (timeout_note), which is right while timeouts are rare and
     # caused by the mutation itself (an infinite loop). It stops being right under concurrency:
-    # parallel workers contend for the same database and each other's CPU, so timeouts start being caused by the RUN, and every one of them is scored as
-    # a kill. Measured: a 17-thread run hid five survivors that way; the same file re-run
+    # parallel workers contend for the same database and each other's CPU, so timeouts start being
+    # caused by the RUN, and every one of them is scored as a kill. Measured: a 17-thread run hid five survivors that way; the same file re-run
     # single-threaded gave a stable 12/17. The parallel number was higher and wrong.
     #
     # The run is already scoped to one production file by --filter, so the mutant count is small
@@ -1861,6 +1861,7 @@ def mutation_infection(r, prod_file, test_files, root, cap, base, manifest_path)
     r.detail += timeout_note(timeout_n, killed)
     record_survivors(r, survivors, cap, prod_file, base, manifest_path, root, decided=decided,
                      coverage_analysis=INFECTION_COVERAGE)
+    all_timeouts_gap(r, timeout_n, killed)
     return r
 
 
@@ -1874,6 +1875,19 @@ def timeout_note(timeout_n, killed):
     if timeout_n * 2 > killed:
         note += " — most kills are timeouts; check the mutant timeout and the suite's speed"
     return note
+
+
+def all_timeouts_gap(r, timeout_n, killed):
+    """The one case where counting timeouts as detected is not safe: EVERY kill is a timeout.
+
+    Then no assertion noticed any mutant; the "score" is the mutant timeout being too short for the
+    machine (a loaded farm host), not evidence about the tests. That run is not a measurement.
+    """
+    if timeout_n >= 2 and killed == timeout_n:
+        r.status = "FAIL"
+        r.gaps.append("every one of the %d kills is a timeout: no assertion caught a mutant, so this "
+                      "is not a measurement of the tests. Re-run with a longer mutant timeout or on "
+                      "a less loaded host." % timeout_n)
 
 
 # Cap on the production lines one native mutation run measures. The scope is the target file's
@@ -1893,6 +1907,18 @@ def _line_range(text):
     return (a, b) if b >= a >= 1 else None
 
 
+def _owned_ranges(manifest_path):
+    """The `production_lines` ranges of the frozen manifest's OWNED symbols."""
+    man = read_json(manifest_path) if manifest_path else None
+    ranges = []
+    for sym in (man or {}).get("symbols") or []:
+        if isinstance(sym, dict) and sym.get("ownership") == "owned":
+            rng = _line_range(sym.get("production_lines"))
+            if rng:
+                ranges.append(rng)
+    return ranges
+
+
 def mutation_scope(manifest_path, prod_rel):
     """(mutate entries, note) for one production file: the owned symbols' line ranges, merged and
     capped, or the whole file when the manifest names none."""
@@ -1900,14 +1926,9 @@ def mutation_scope(manifest_path, prod_rel):
         cap = int(os.environ.get("ZUVO_VERIFY_MUTATE_MAX_LINES") or MUTATE_LINE_CAP)
     except ValueError:
         cap = MUTATE_LINE_CAP
-    man = read_json(manifest_path) if manifest_path else None
-    ranges = []
-    for sym in (man or {}).get("symbols") or []:
-        if not isinstance(sym, dict) or sym.get("ownership") != "owned":
-            continue
-        rng = _line_range(sym.get("production_lines"))
-        if rng:
-            ranges.append(rng)
+    if cap < 1:
+        cap = MUTATE_LINE_CAP
+    ranges = _owned_ranges(manifest_path)
     if not ranges:
         return [prod_rel], "scope: whole file (manifest names no owned line ranges)"
     ranges.sort()
@@ -1969,13 +1990,7 @@ def check_volume(prod_file, test_files, manifest_path):
     suite over the line must still be able to finish.
     """
     r = Result(CHECK_VOLUME)
-    ranges = []
-    man = read_json(manifest_path) if manifest_path else None
-    for sym in (man or {}).get("symbols") or []:
-        if isinstance(sym, dict) and sym.get("ownership") == "owned":
-            rng = _line_range(sym.get("production_lines"))
-            if rng:
-                ranges.append(rng)
+    ranges = _owned_ranges(manifest_path)
     src = _code_lines(prod_file, ranges or None)
     tst = sum(_code_lines(f) for f in test_files)
     if src <= 0:
@@ -2237,6 +2252,7 @@ def _measure_mutation(runner, prod_file, test_files, root, cap, allow_install, b
             r.detail += " [%s]" % scope_note
         record_survivors(r, survivors, cap, prod_file, base, manifest_path, root,
                          decided=decided, coverage_analysis=coverage_analysis)
+        all_timeouts_gap(r, timeout_n, killed)
         return r
     finally:
         # Unconditional: a timeout or a crash mid-run leaves the real file mutated otherwise.
@@ -2260,18 +2276,31 @@ def _measure_mutation(runner, prod_file, test_files, root, cap, allow_install, b
 
 
 
-def _tracked(root, path):
-    """True only when git says it tracks `path`. Outside a git tree nothing is tracked."""
-    rc, _ = run(["git", "ls-files", "--error-unmatch", "--", path], cwd=root, timeout=20)
-    return rc == 0
+def _untracked(cwd, path):
+    """True only when git positively says `path` is untracked (exit 1) or `cwd` is no git tree at
+    all. Any other git failure keeps the file: a failed lookup is never permission to delete."""
+    rc, _ = run(["git", "ls-files", "--error-unmatch", "--", path], cwd=cwd, timeout=20)
+    if rc == 1:
+        return True
+    if rc == 0:
+        return False
+    rc2, out = run(["git", "rev-parse", "--is-inside-work-tree"], cwd=cwd, timeout=20)
+    return rc2 != 0 or "true" not in (out or "")
 
 
-def zuvo_dirs_present(root, extra_dirs):
-    """The `.zuvo` directories that exist BEFORE this run, so only ones it created are cleared."""
-    return {d for d in set([root] + list(extra_dirs)) if os.path.isdir(os.path.join(d, ".zuvo"))}
+def debris_snapshot(root, extra_dirs):
+    """What the run did NOT create: `.zuvo/` dirs and `stryker-setup-*.js` files present before it,
+    so cleanup removes only what this invocation left behind."""
+    zuvo, setup = set(), set()
+    for d in set([root] + list(extra_dirs)):
+        if os.path.isdir(os.path.join(d, ".zuvo")):
+            zuvo.add(d)
+        setup.update(glob.glob(os.path.join(d, "stryker-setup-*.js")))
+    return zuvo, setup
 
 
-def clear_debris(root, extra_dirs, zuvo_before=frozenset()):
+def clear_debris(root, extra_dirs, before=(frozenset(), frozenset())):
+    zuvo_before, setup_before = before
     removed = []
     for d in set([root] + list(extra_dirs)):
         for name in DEBRIS:
@@ -2281,16 +2310,17 @@ def clear_debris(root, extra_dirs, zuvo_before=frozenset()):
                 removed.append(rel_to(p, root))
         # Stryker's vitest runner copies `stryker-setup-<n>.js` into the project root for an
         # in-place run and leaves it when the run ends abnormally; three live-test sandboxes were
-        # left with one (an untracked file in the owner's tree). Untracked ones only.
+        # left with one (an untracked file in the owner's tree). Only files this run created, and
+        # only untracked ones.
         for p in sorted(glob.glob(os.path.join(d, "stryker-setup-*.js"))):
-            if not _tracked(root, p):
+            if p not in setup_before and _untracked(d, p):
                 with contextlib.suppress(OSError):
                     os.unlink(p)
                     removed.append(rel_to(p, root))
         # `.zuvo/` (a CodeSift profile cache) created DURING this run is run debris; one that was
         # already there belongs to the project and stays.
         z = os.path.join(d, ".zuvo")
-        if d not in zuvo_before and os.path.isdir(z) and not _tracked(root, z):
+        if d not in zuvo_before and os.path.isdir(z) and _untracked(d, z):
             shutil.rmtree(z, ignore_errors=True)
             removed.append(rel_to(z, root))
     return removed
@@ -2705,7 +2735,7 @@ def main():
         return 2
 
     before = sha256(prod)
-    zuvo_before = zuvo_dirs_present(root, [runner["cwd"]])
+    debris_before = debris_snapshot(root, [runner["cwd"]])
     frozen = man.get("production_sha256")
     st = bump_state(manifest_path, a.budget, a.time_budget)
     # Read the STORED budget from here on, never the argument. bump_state clamps the argument
@@ -2881,7 +2911,7 @@ def main():
 
     results.append(guarded(CHECK_VOLUME, lambda: check_volume(prod, tests, manifest_path)))
     after = sha256(prod)
-    debris = clear_debris(root, [runner["cwd"]], zuvo_before)
+    debris = clear_debris(root, [runner["cwd"]], debris_before)
 
     hash_ok = after == before and (frozen is None or after == frozen)
     if not hash_ok:

@@ -117,3 +117,19 @@ start_test "T4.n a recent retro at a sha that is NOT an ancestor of HEAD is refu
 Z=$(_z)
 printf 'RETRO: %s\tplan\tdemo\tMIXED\tpipeline-heavy\t-\tnone\t0\t9\t2\t1\tmain\tdeadbee\tnot_run\tclean\tindexed\tok\n' "$(_ago 60)" >> "$Z/retros.log"
 _call2 "$Z"; assert_exit_code 2 "$?" "a retro for another history never satisfies this run"
+
+start_test "T4.o a retro stays good only while HEAD is recent: a HEAD commit 3h old does not license a run now"
+# Defect caught: the window was anchored on the HEAD commit alone, so a retro written just before an
+# old commit licensed every later run for as long as HEAD did not move.
+G3=$(_z)
+git init -q "$G3"
+OLD="$(( $(date +%s) - 10800 )) +0000"
+GIT_COMMITTER_DATE="$OLD" GIT_AUTHOR_DATE="$OLD" git -C "$G3" -c user.name=Test -c user.email=test@example.invalid commit -q --allow-empty -m first
+H3a=$(git -C "$G3" rev-parse --short HEAD)
+OLD2="$(( $(date +%s) - 10700 )) +0000"
+GIT_COMMITTER_DATE="$OLD2" GIT_AUTHOR_DATE="$OLD2" git -C "$G3" -c user.name=Test -c user.email=test@example.invalid commit -q --allow-empty -m second
+H3b=$(git -C "$G3" rev-parse --short HEAD)
+Z=$(_z)
+printf 'RETRO: %s\tplan\tdemo\tMIXED\tpipeline-heavy\t-\tnone\t0\t9\t2\t1\tmain\t%s\tnot_run\tclean\tindexed\tok\n' "$(_ago 10790)" "$H3a" >> "$Z/retros.log"
+RUN3="$(_ago 0)"'\tplan\tdemo\t-\t-\tPASS\t3\t3-phase\tx\tmain\t'"$H3b"'\t-\tdefault'
+( cd "$G3" && ZUVO_HOME="$Z" bash -c 'printf "%b\n" "'"$RUN3"'" | "'"$ADV"'"' >/dev/null 2>&1 ); assert_exit_code 2 "$?" "a retro from a 3h-old HEAD does not license a run made now"

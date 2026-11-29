@@ -18,6 +18,7 @@ has() {
 }
 # lacks <file> <fixed string> <why the old sentence is a defect>
 lacks() {
+  [ -r "$ROOT/$1" ] || { bad "$3 (cannot read $1)"; return; }
   if grep -qF -- "$2" "$ROOT/$1"; then bad "$3 (still in $1: $2)"; else pass "$3"; fi
 }
 
@@ -67,8 +68,8 @@ has $DB 'AND inside the bug fence (4.1)' \
   '"fix if localized" applies only inside the fence'
 has $DB '**inside the runner'"'"'s include' \
   'bisect reproducer goes inside the runner include: a reproducer at the repo root was never collected'
-has $DB '**Never run a bare `git stash` / `git stash pop` pair.**' \
-  'stash pop on a stash that did not happen pops the owner'"'"'s entry'
+has $DB '**Never stash.**' \
+  'a stash/pop pair on the shared stack (or a pop by name) takes another session'"'"'s entry; the bisect uses the detached worktree'
 has $DB 'CQ40 is N/A when the repo has no linter at all' \
   'CQ40 scored 0 for every lint-less repo, so a clean one-line fix was WARN by formula'
 has $DB 'debug has one reviewer' \

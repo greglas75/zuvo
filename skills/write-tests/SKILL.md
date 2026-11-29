@@ -695,7 +695,10 @@ survivor chasing. So it is a stop point with a mechanical reading:
    each test that has no nameable defect and merge near-duplicates into tables, re-run, print
    `[VOLUME] stop: <ratio>x -> deleted <k>, kept <j> (each with its defect)`, and only then continue.
    A suite that stays over the line after that is allowed only when every remaining test is in that
-   list with a defect; the completion block reports the final ratio.
+   list with a defect; the completion block reports the final ratio. A later `verify-tests` block that
+   shows `volume STOP` again with the test files UNCHANGED since the justified list is acknowledged
+   (`[VOLUME] unchanged, justified`), not re-litigated: re-run only after an edit, and repeat the stop
+   procedure only for tests added since.
 3. **After the stop, new tests have exactly one entry ticket: a named defect.** Blind-audit uncovered
    rows, adversarial findings, mutation survivors and the final test audit's fixes may ADD a test only
    when the test names the defect it catches; otherwise the item is recorded (`equivalent`,
@@ -754,6 +757,8 @@ functions under test), merges their `production_lines`, caps the total at 400 li
 - Never replace `verify-tests` with `stryker-scoped-config.sh`, `--whole-files` runs or hand-built
   Stryker configs to get a number; a "1 killed" or any count over a handful of mutants for a file with
   dozens of branches is a scope failure to report, not a score.
+- Only the native StrykerJS run is scoped to the owned ranges. Infection (PHP) measures the target
+  file; the block says so, and the 400-line cap does not apply there.
 - This is the only exception. `zuvo:mutation-test`, `zuvo:ship` and every other caller keep the
   changed-lines default.
 

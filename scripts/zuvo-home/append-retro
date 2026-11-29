@@ -261,8 +261,8 @@ if [ -f "$RETRO_LOG" ] && awk -F'\t' -v s="$SKILL" -v p="$PROJECT" -v sha="$SHA7
          if (k==ENVIRON["NEWKEY"]) found=1
        }
      } END { exit found?0:1 }' "$RETRO_LOG"; then
-  # The 17-field ROW stays one per skill+project+sha7 (append-runlog's gate keys on exactly that),
-  # but the NARRATIVE is a different run's content: two sessions running one skill on one commit
+  # An IDENTICAL row is not appended twice (a retry); a differing row on the same skill+project+sha7
+  # is a second run and is appended above this branch. Here, the NARRATIVE is a different run's content: two sessions running one skill on one commit
   # (a Kano and a Pairwise method audit, both at 348032f06e — 2026-09-22) are two runs, and this
   # no-op used to drop the second one's retros.md block with the row. Keep the block unless the
   # SAME text is already there — a retry of the same run re-sends identical text and stays a no-op.

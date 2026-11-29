@@ -319,6 +319,10 @@ Persistence") and NOT fixed: "while I was there" edits turned a one-line bug int
 two executors (a second bug fixed in the same CSV function; new throwing behaviour added to a money
 helper). A second real bug the fix exposes is a second ticket unless the user asks for it.
 
+**Red first (when the fix changes behaviour):** write the regression test (the content of 4.5) and run it
+to see it FAIL on the unfixed code BEFORE the first production edit; 4.5 then scores and finishes it. A
+test written after the fix cannot show it would have caught the bug.
+
 1. **Apply the minimal fix** -- Address the root cause only. Do not refactor adjacent code or fix unrelated issues.
 2. **Explain why** -- Connect the fix to the diagnosed root cause. Add a code comment if the fix is non-obvious.
 3. **Check side effects** -- Does the fix alter behavior for other callers? Does it change the function's contract?
@@ -355,7 +359,8 @@ Write a test that:
 Add the cases to the module's existing test file (a new file only when the module has none); the tests
 cover the bug and its direct boundary, not a tour of the function (`test-scope.md`: each test names the
 defect it catches). A fix that changes behaviour must show the regression test FAILING on the pre-fix
-code before the fix is applied (red first), then passing.
+code (red first, the order 4.1 sets: the test is written and seen failing before the production edit),
+then passing.
 
 Run Q1-Q25 self-evaluation on the regression test. Read `../../rules/testing.md` now (it is skipped in
 the Phase 1 table for non-test bugs precisely because this is where it is needed) for the full protocol.
@@ -417,7 +422,7 @@ If `adversarial-review` is not in PATH: `~/.zuvo/adversarial-review` (stable; th
 Wait for complete output and read ALL of it: never pipe the review through `tail`/`head`/`sed -n` and
 never triage from a truncated capture (a finding after line 120 was lost to `| tail -120`). Run it with the
 output captured to a file and read the file. Handle findings by severity:
-- **CRITICAL** — confirm it first: two or more lanes in its `.agreement` group, or your own check (a failing test, a reproduced input, the cited code read and the defect traced). Confirmed → fix immediately. A single-lane CRITICAL you cannot confirm is triaged as a WARNING and reported as `[CRITICAL→WARNING single-lane]` (`adversarial-loop.md` Step 4).
+- **CRITICAL** — confirm it first: two or more lanes in its `.agreement` group, or your own check (a failing test, a reproduced input, the cited code read and the defect traced). Confirmed AND inside the bug fence (4.1) → fix immediately. A confirmed CRITICAL OUTSIDE the fence is not fixed in this run: record it with `backlog-add` and put it first in the report under `Needs the owner's decision` (a fix there is a second ticket, or the user's explicit go-ahead). A single-lane CRITICAL you cannot confirm is triaged as a WARNING and reported as `[CRITICAL→WARNING single-lane]` (`adversarial-loop.md` Step 4).
 - **WARNING** — fix if localized (< 10 lines) AND inside the bug fence (4.1). A localized finding outside the fence is recorded, not fixed. Otherwise record it with `~/.zuvo/backlog-add --repo "$R" --class <C> --conf <N> --source debug --file "$F" --line <n> [--anchor "$A"] --title "$T"` (`backlog-protocol.md` "Filing from a skill", **Adversarial review**; pass `--anchor "$A"` only when the class requires one, BUG, SEC or DATA, or the finding carries one, never an invented one; assign `"$R"`, `"$F"` and `"$T"` before the call, and `"$A"` only when you pass `--anchor`, as "Free text goes through a variable" in that section says; an empty value you pass is a bug, and `backlog-add` refuses a missing required field (`REFUSED missing-field:<f>`)). Report the B- or F-id it prints; a finding still not persisted is listed under `NOT PERSISTED (<reason>)`, never appended by hand.
 - **INFO** — known concerns (max 3, one line each).
 
@@ -458,7 +463,7 @@ An alternative flow for bugs that are confirmed regressions. Replaces Phases 1-3
 - The bug is not a regression (new feature, never worked correctly)
 - No test can reproduce it (flaky, environment-dependent, requires manual UI interaction)
 - The change is very recent (last 1-2 commits) -- just read the diff with `git show`
-- Uncommitted changes exist and a detached worktree is impractical (build state that cannot be reproduced there)
+- The tree is dirty and a detached worktree is impractical (build state that cannot be reproduced there): do not bisect; report `BLOCKED (bisect needs a clean tree or a worktree)` and let the user commit or park their changes (never stash for them)
 
 ### R.1 Write a Minimal Reproducer Test
 
@@ -485,33 +490,28 @@ Write a small, focused test that captures the regression:
   - User-provided commit hash or tag ("it worked in v2.3")
   - Auto-detection: test against HEAD~10, HEAD~20, HEAD~30. Use the first commit where the test passes.
   - If the user is unsure: show `git log --oneline -30` and ask them to identify the last known-good point.
-- **Verify the good commit** in a throwaway detached worktree, never by checking out the working tree:
+- **Capture the bad SHA first** (`BAD=$(git rev-parse HEAD)`), then **verify the good commit** in a throwaway
+  detached worktree, never by checking out the working tree. Keep that worktree for R.3:
   ```
+  BAD=$(git rev-parse HEAD)
   git worktree add --detach "$BISECT_DIR" <good-commit>
   [copy the reproducer into the same relative path, install deps if the project needs them, run the test command there -- must exit 0]
-  git worktree remove --force "$BISECT_DIR"
   ```
 - If the test also fails on the "good" commit, this is not a regression. Fall back to standard debug flow (Phase 1).
 
 ### R.3 Run Git Bisect
 
-**Never run a bare `git stash` / `git stash pop` pair.** The stash stack is shared by every worktree and
-session of the repo: a `pop` after a stash that did NOT happen (clean tree, or `stash` refused) pops
-someone else's entry onto your tree (live test 2026-11-29: the harness planted an owner entry exactly to
-catch this, and one executor only avoided it by luck of reasoning). The rule:
-
-- Clean tree (`git status --porcelain` empty): no stash at all, nothing to pop.
-- Dirty tree: preferred, run the bisect in the detached worktree from R.2 (`git bisect` works in it; the
-  user's tree is never touched). If a worktree is impractical, stash with a unique message
-  (`git stash push -u -m "zuvo-debug-bisect-<pid>"`), remember the message, and later pop ONLY the entry
-  whose message matches (`git stash list`, then `git stash pop stash@{n}` for that n). Not found = nothing
-  to pop. Never pop by position, never `2>/dev/null` over a pop you did not verify.
+**Never stash.** The stash stack is shared by every worktree and session of the repo: a `pop` after a
+stash that did NOT happen pops someone else's entry onto your tree, and a name-matched pop still races
+with another session pushing in between (live test 2026-11-29: the harness planted an owner entry
+exactly to catch this). A stash also removes the untracked reproducer the bisect needs. The bisect runs
+in the detached worktree from R.2, so the user's tree is never touched and nothing is stashed or popped.
 
 ```
-git bisect start HEAD <good-commit>
-git bisect run <test-command>
+git -C "$BISECT_DIR" bisect start "$BAD" <good-commit>
+git -C "$BISECT_DIR" bisect run <test-command>
 ```
-(run in the worktree or the clean tree, as above)
+(the reproducer sits untracked in `$BISECT_DIR`, so it survives every checkout the bisect makes)
 
 The bisect will output the first bad commit when complete.
 
@@ -526,8 +526,8 @@ Once bisect identifies the first bad commit:
 
 1. Read the full diff: `git show <first-bad-commit>`
 2. Identify the specific change that caused the regression
-3. Reset bisect: `git bisect reset`
-4. Restore the tree only as R.3 says: pop the uniquely-named stash entry this run made, if any
+3. Reset bisect: `git -C "$BISECT_DIR" bisect reset`
+4. Nothing to restore: the user's tree was never touched (R.3)
 
 ### R.5 Fix and Verify
 
@@ -542,11 +542,10 @@ The exact breaking commit is now known, making the root cause typically clear fr
 Always execute, even if bisect was aborted:
 
 ```
-git bisect reset 2>/dev/null
+git -C "$BISECT_DIR" bisect reset 2>/dev/null
 git worktree remove --force "$BISECT_DIR" 2>/dev/null
 rm -f <the reproducer path from R.1, if it was not renamed to a permanent test>
 ```
-plus the guarded pop of R.3 when (and only when) this run stashed.
 
 ---
 

@@ -436,8 +436,10 @@ HAVE_RETRO=$(awk -F'\t' -v skill="$SKILL" -v project="$PROJECT" \
 # run line, so its timestamp is older than RUN_START) then matches neither branch above: live test
 # 2026-11-29, a write-tests run that committed once after its retro was told RETRO_REQUIRED and had
 # to write a second, identical retro. Accept a retro whose sha7 is an ANCESTOR of HEAD and that was
-# written no more than ZUVO_RETRO_AFTER_COMMIT_SEC (default 1800) before the HEAD commit: it is
-# this run's retro with commits made after it. An old retro of an earlier run fails the time bound.
+# written no more than ZUVO_RETRO_AFTER_COMMIT_SEC (default 1800) before the HEAD commit, and not
+# after it (a retro dated after HEAD belongs to the sha7==HEAD branch above), with the HEAD commit
+# itself no older than the same window: it is this run's retro with commits made after it. An old
+# retro of an earlier run, or one reused weeks later while HEAD sat still, fails a time bound.
 # ZUVO_MATCH_LOOSE already accepts anything and never gets here.
 _iso_from_epoch() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$1" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null; }
 if [ "$HAVE_RETRO" -eq 0 ] && [ "$HEAD_SHA7" != "-" ]; then
@@ -445,14 +447,17 @@ if [ "$HAVE_RETRO" -eq 0 ] && [ "$HEAD_SHA7" != "-" ]; then
   case "$_head_ct" in ''|*[!0-9]*) _head_ct="" ;; esac
   _win="${ZUVO_RETRO_AFTER_COMMIT_SEC:-1800}"
   case "$_win" in ''|*[!0-9]*) _win=1800 ;; esac
-  if [ -n "$_head_ct" ]; then
+  _win=$((10#$_win))   # base 10: a leading zero ("08") must not read as octal
+  _now=$(date +%s)
+  if [ -n "$_head_ct" ] && [ "$((_now - _head_ct))" -le "$_win" ]; then
     _floor=$(_iso_from_epoch "$((_head_ct - _win))")
-    if [ -n "$_floor" ]; then
-      for _cand in $(awk -F'\t' -v skill="$SKILL" -v project="$PROJECT" -v floor="$_floor" '
+    _ceil=$(_iso_from_epoch "$_head_ct")
+    if [ -n "$_floor" ] && [ -n "$_ceil" ]; then
+      for _cand in $(awk -F'\t' -v skill="$SKILL" -v project="$PROJECT" -v floor="$_floor" -v ceil="$_ceil" '
           /^RETRO:/ && NF==17 && $2==skill && $3==project &&
           $5!="abandoned" && $5!="context-out" && $5!="partial-recovery" {
             ts=$1; sub(/^RETRO: /,"",ts)
-            if (ts>=floor && $13!="" && $13!="-") print $13
+            if (ts>=floor && ts<=ceil && $13 ~ /^[0-9a-f]+$/) print $13
           }' "$RETROS_LOG" | sort -u); do
         if git merge-base --is-ancestor "$_cand" HEAD 2>/dev/null; then
           HAVE_RETRO=1
