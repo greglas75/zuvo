@@ -443,7 +443,7 @@ After confirming the fix works, add validation at multiple layers to prevent the
 
 Guards go only where they are inside the bug fence (4.1) and on the failing path: a guard that makes a
 function THROW where it used to return a value is a behaviour change the user did not ask for, so it needs
-a named defect and the user's consent, otherwise it is recorded as a backlog item.
+a named defect and the user's consent, otherwise it is filed with `backlog-add` (`--source drive-by:debug`).
 Not every layer applies to every bug. Add guards where they make sense. The goal is that if a similar bug occurs in the future, it fails loudly and early rather than silently propagating.
 
 ---
@@ -578,7 +578,7 @@ uncommitted in the next.
 - `backlog-add`'s writes are staged by the closing commit of `backlog-protocol.md` "Filing from a
   skill", **Committing what backlog-add wrote**, when auto-commit applies (a separate commit, after the
   fix commit); otherwise the report lists the `wrote=` paths, unstaged, for the user's own commit.
-- Order of the closing steps: commit(s) -> retro -> run line (`retrospective.md` "Order relative to the
+- Order of the closing steps: commit(s) -> retro -> run line (`run-logger.md` "Order relative to the
   run's last commit"), so the retro's SHA7 is the commit the run line reports.
 
 ---
@@ -698,7 +698,7 @@ Follow the retrospective protocol from `retrospective.md`.
 Gate check -> structured questions -> TSV emit -> markdown append.
 If gate check skips: print "RETRO: skipped (trivial session)" and proceed to completion.
 Write the retro AFTER the run's last commit (the fix commit, the backlog closing commit) and before the
-run line (`retrospective.md` "Order relative to the run's last commit"); it carries this run's real
+run line (`run-logger.md` "Order relative to the run's last commit"); it carries this run's real
 answers even when another executor already wrote a retro for the same commit.
 
 ---

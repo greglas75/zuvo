@@ -102,7 +102,7 @@ has skills/test-audit/SKILL.md 'skipped (clean short report, no_material)' \
   'test-audit records the skipped adversarial pass on a clean short report'
 has shared/includes/test-reviewer-routing.md '**Quota coupling (the `agy` pin).**' \
   'the panel pins agy, so one exhausted quota degraded every later file with no stated behaviour'
-has shared/includes/retrospective.md "Order relative to the run's last commit" \
+has shared/includes/run-logger.md "Order relative to the run's last commit" \
   'the retro SHA7 trap is documented where the retro is written'
 has rules/cq-checklist.md 'A skill with no CQ auditor of its own' \
   'skills without a CQ auditor have a defined applicability reviewer'

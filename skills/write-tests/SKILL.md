@@ -1001,7 +1001,7 @@ Follow `retrospective.md`: gate check → structured questions → TSV emit → 
 
 **Order of the closing steps:** last commit (closing backlog commit, Step 4.5 and test-audit fix
 commits) → retro → run line (the `Run:` line below, through `append-runlog`). The retro's SHA7 is HEAD
-when it is written; `retrospective.md` "Order relative to the run's last commit" says what the gate
+when it is written; `run-logger.md` "Order relative to the run's last commit" says what the gate
 accepts when a commit still lands after it. The retro must be written with this run's real answers
 even when another executor already wrote one for the same commit: `append-retro` appends a second row
 when the content differs, and an identical retry is a no-op. Never `ZUVO_SKIP_RETRO_GATE=1`.
