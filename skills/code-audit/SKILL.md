@@ -433,7 +433,7 @@ CQ36: CONDITIONAL -- Every spawn has an owner that joins/aborts it? Fan-out boun
 CQ37: CONDITIONAL -- Race-free by construction AND proven by -race/TSan? No lock held across await?  [stack: go,rust,jvm,dotnet,python]
 CQ38: CONDITIONAL -- Deterministic release on every exit path? No defer inside an unbounded loop?  [stack: go,rust,jvm,dotnet,python]
 CQ39: CONDITIONAL -- Queues/channels/fan-out bounded? Backpressure honoured on streams?
-CQ40: CONDITIONAL -- Language meta-linter configured, pinned and clean in CI? No config = 0
+CQ40: CONDITIONAL -- Language meta-linter configured, pinned and clean in CI? A repo with no linter at all = N/A (negative search); a linter not pinned or not in CI = 0
 <!-- GATES:END kind=cq-prompt -->
 
 ANTI-PATTERNS (each found = noted, severity attached):
@@ -489,7 +489,7 @@ CONDITIONAL CRITICAL GATE:
 - CQ35 -> critical if the code performs cancellable I/O or long-running work
 - CQ36/CQ37/CQ38 -> critical on go/rust/jvm/dotnet/python (spawn ownership, races, handle release)
 - CQ39 -> critical if a queue/channel/fan-out is sized by external input
-- CQ40 -> critical if the project's language has a standard meta-linter (i.e. always)
+- CQ40 -> critical if the repo uses a linter of the language's standard family (config, lint script or CI step); N/A with a negative-search evidence line when the repo has none
   (This list froze at CQ28 until 2026-08-02, so the whole security wave was invisible here and a
   CQ30=0 or CQ34=0 file still reached Tier A/B. Canonical source is gate-registry.md's
   Criticality column — re-derive rather than extending this copy by hand.)
