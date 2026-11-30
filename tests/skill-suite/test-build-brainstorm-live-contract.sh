@@ -45,7 +45,9 @@ has $B 'Table rows first.' \
   'D3: a new case is a table row, not a new test per branch side'
 has $B 'A Q7/Q11 gap is closed by adding table rows' \
   'D3: the test-audit gate pushed volume up a second time'
-has $B '`CHANGELOG.md` the repo does not have' \
+has $B '**Never create a' \
+  'D4: build must not invent CHANGELOG.md (3 runs did): the prohibition itself'
+has $B '`CHANGELOG.md` the repo does not have**' \
   'D4: build must not invent CHANGELOG.md (3 runs did)'
 has $B 'never end a turn on the plan' \
   'D6: a headless host ended its turn after the plan; no commit'
@@ -104,7 +106,7 @@ lacks $DM 'even the smallest change updates the project'"'"'s CHANGELOG' \
   'D4: the documentation floor must not demand a changelog the repo lacks'
 has $BR '" -- docs/specs/<file>' \
   'D8: the spec commit names its path, so a user-staged file is not swept in'
-has $B 'independence: none (inline)' \
+has $B 'OR the inline pass ran (`independence: none (inline)`) with its score printed' \
   'D6: an inline auditor is not reported as an independent agent'
 
 exit $fail

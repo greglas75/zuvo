@@ -235,7 +235,10 @@ Before any agent dispatch, establish the scope manually:
    - CodeSift: `find_references(repo, symbol_name)` for key exports
    - Fallback: `grep` for import statements referencing the file
 3. **Hotspot detection.** First count the history: `git rev-list --count --no-merges --since="90 days ago" HEAD`. **Below 50 commits the repo is too young to have hotspots: record `hotspot: n/a (history too short)` and do NOT count the signal** — in a repo with one seed commit every file ties for first place, and that promoted LIGHT builds to STANDARD and DEEP in the 2026-11-30 live test (three runs, one timeout). With 50+ commits, a candidate is a hotspot only when it is in the top 10 by commit count over the last 90 days AND has at least 5 commits AND at least 3x the median commit count of the files changed in that window. A bulk-import or initial commit never counts (ignore any commit that touches more than 20 files).
-   - Count commits per file with bulk commits dropped: `git log --no-merges --since="90 days ago" --name-only --format='@%h' | awk '/^@/{if(n<=20)for(f in a)c[f]++;delete a;n=0;next} NF{a[$0]=1;n++} END{if(n<=20)for(f in a)c[f]++;for(f in c)print c[f],f}' | sort -rn | head -20`, then apply the 5-commit and 3x-median conditions
+   - Count commits per file, dropping root and bulk (more than 20 files) commits, take the median over ALL counted files and print the top 10 that clear both conditions (5+ commits and 3x the median); this prints nothing when no file qualifies:
+     ```
+     git log --no-merges --since="90 days ago" --name-only --format='@@@ %P' | awk '/^@@@ /{if(n>0&&n<=20&&par)for(f in a)c[f]++;delete a;n=0;par=($2!="");next} NF{a[$0]=1;n++} END{if(n>0&&n<=20&&par)for(f in a)c[f]++;m=0;for(f in c)v[++m]=c[f];for(i=2;i<=m;i++){x=v[i];j=i-1;while(j>0&&v[j]>x){v[j+1]=v[j];j--}v[j+1]=x};med=(m==0)?0:((m%2)?v[(m+1)/2]:(v[m/2]+v[m/2+1])/2);for(f in c)if(c[f]>=5&&c[f]>=3*med)print c[f],f}' | sort -rn | head -10
+     ```
    - CodeSift `analyze_hotspots(repo, since_days=90)` ranks by churn x complexity and may give no commit counts: use it only as a cross-check, and decide with the git count above
 3b. **Hub check.** For every candidate file that already exists, run `find_references` on its main
    export (fallback: grep for imports of the path). **A file with 5+ importers is a HUB — editing
@@ -363,7 +366,7 @@ Proceed unless the user objects (or `--auto` is set, or the host is non-interact
 
 ### STANDARD and DEEP tiers
 
-If `EnterPlanMode` is available and the host is interactive, use it. Otherwise, present the plan as a markdown block and wait for user confirmation — unless `--auto` was passed, env-compat auto-approves, or the host is non-interactive (Codex, Antigravity, Cursor, async), where you print the plan and continue in the same turn: never end a turn on the plan.
+Decide first whether anyone must approve the plan: with `--auto`, with env-compat auto-approve, or on a non-interactive host (Codex `exec`, Antigravity `agy -p`, Cursor, async) nobody does, so print the plan and continue in the same turn; never end a turn on the plan. Only when approval is required and someone can answer: use `EnterPlanMode` if it is available, otherwise present the plan as a markdown block and wait for confirmation.
 
 Required sections:
 
@@ -501,10 +504,13 @@ Requirements:
 
 `test-scope.md` calls test LOC above 1.5x the source it covers a smell; in the 2026-11-30 live test 9 of 10 finished builds were over it (2x to 12x: 63 test lines for 5 source lines). So it is a stop, not a note. After the tests pass and BEFORE `git add`:
 
-1. Count added source lines (production files, blank and comment lines excluded) and added test lines (`git diff --numstat <BUILD_BASE sha> -- <files>`, the literal SHA printed in 3.1 because a shell variable does not survive to the next call; `wc -l` for a new file; blank and comment lines are excluded on both sides; a rough count is enough). Source `S = 0` (config, docs, a pure refactor): the ratio is `N/A`, print `[TEST-VOLUME] N/A (no source lines added)` and judge by behaviours. Print `[TEST-VOLUME] tests <T> / source <S> = <r>x (line 1.5x)`.
-2. `r` at or below 1.5: continue. A source change under about 20 lines is judged by step 3, not by the ratio: one test per behaviour plus one table.
-3. `r` above 1.5, or a source change under 20 lines with more test blocks than behaviours (a table counts as one): print `[TEST-VOLUME: <r>x]` and STOP. Before the commit: merge tests THIS build added for one behaviour into table rows, delete every test this build added that cannot name the bug it catches (tests that existed before are not touched), re-measure. What remains above the line is allowed only when each remaining test is listed with the one-line bug it catches (in the commit body and the BUILD COMPLETE block). **No commit while a test this build added has no nameable bug.**
-4. After the stop, a test is added only with a named bug (an adversarial finding, a surviving mutation, a test-audit gap). The 4.6b gate is held to the same rule. Tests added in 4.4 (adversarial fixes) or 4.6b count too: print `[TEST-VOLUME]` again immediately before the `git add` of 4.6 and of any later test commit.
+1. Measure with one command per side, on the literal `BUILD_BASE` SHA printed in 3.1 (a shell variable does not survive to the next call); a new file is made visible to the diff first with `git add -N <file>`: `git diff -U0 <sha> -- <files> | awk '/^\+[^+]/ && !/^\+[[:space:]]*(\/\/|#|\*|\/\*)?[[:space:]]*$/{n++} END{print n+0}'` for the production files (`S`) and the same for the test files (`T`). Blank and comment lines are excluded on both sides. Print `[TEST-VOLUME] tests T / source S = r x (line 1.5x)`.
+2. Pick the case by `S`, one outcome each:
+   - `S = 0` (config, docs, a pure refactor): no ratio; print `[TEST-VOLUME] N/A (no source lines added)`; the stop in step 3 applies only if this build adds test blocks beyond the behaviours it changes.
+   - `1 <= S < 20`: no ratio; STOP (step 3) only when this build added more test blocks than behaviours (a table test counts as one behaviour, and one test per behaviour is the allowance).
+   - `S >= 20`: STOP when `r` is above 1.5; otherwise continue.
+3. On a STOP print `[TEST-VOLUME: <r>x]` (or `[TEST-VOLUME: blocks > behaviours]`). Before the commit: merge tests THIS build added for one behaviour into table rows, delete every test this build added that cannot name the bug it catches (tests that existed before are not touched), re-measure. What remains above the line is allowed only when each remaining test is listed with the one-line bug it catches (in the commit body and the BUILD COMPLETE block). **No commit while a test this build added has no nameable bug.**
+4. After the stop, a test is added only with a named bug (an adversarial finding, a surviving mutation, a test-audit gap). The 4.6b gate is held to the same rule. Tests added in 4.4 (adversarial fixes) or 4.6b count too: run this whole decision (steps 1 to 3) again immediately before the `git add` of 4.6 and of any later test commit, and carry the result (WARN under step 5) into the verdict.
 5. More than 3 tests left above the line with only a justification each: the verdict is WARN, not PASS.
 
 **Test exception policy:** Not every piece of code warrants its own test file. The following are exempt from dedicated tests IF already covered by an integration or higher-level test:
@@ -678,10 +684,10 @@ EXECUTION VERIFICATION
 [STD+] [ ] Q FULL: Q1-Q25 self-eval on each test file, PER-FILE scores
 [STD+] [ ] ANTI-TAUTOLOGY: Automated echo pattern check passed
 [ALL] [ ] TEST VOLUME: `[TEST-VOLUME] …` printed (3.4b); over 1.5x → `[TEST-VOLUME: <r>x]` stop done, each remaining test justified by its bug
-[STD+] [ ] TEST AUDITOR: Independent auditor score matches self-eval (±1)
+[STD+] [ ] TEST AUDITOR: auditor score (independent agent, or the inline pass marked `independence: none (inline)`) matches self-eval (±1)
 [DEEP] [ ] LINT: Linter passes (or `N/A`: repo has no linter)
-[DEEP] [ ] CQ AUDITOR: Agent returned, FIX-NOW items applied
-[DEEP] [ ] TEST AUDITOR: Agent returned with PASS
+[DEEP] [ ] CQ AUDITOR: agent returned, OR the inline pass ran (`independence: none (inline)`); its findings and score are printed; FIX-NOW items applied
+[DEEP] [ ] TEST AUDITOR: agent returned with PASS, OR the inline pass ran (`independence: none (inline)`) with its score printed
 ----------------------------------------------------
 ```
 
@@ -731,7 +737,7 @@ If diff touches auth, payment, crypto, PII, or migration files, use `--mode secu
 If `adversarial-review` is not in PATH: `~/.zuvo/adversarial-review` (stable; the versioned cache path breaks after any release)
 
 Wait for complete output. Handle findings by severity:
-- **CRITICAL** — confirm it first: two or more lanes in its `.agreement` group, or your own check (a failing test, a reproduced input, the cited code read and the defect traced). Confirmed and on a line this build changes (or required for the requested behaviour) → fix immediately; a confirmed CRITICAL on an untouched line is not fixed inside this diff: file it as a drive-by (see Pre-existing below), name it in BUILD COMPLETE and make the verdict WARN. A single-lane CRITICAL you cannot confirm is triaged as a WARNING and reported as `[CRITICAL→WARNING single-lane]` (`adversarial-loop.md` Step 4).
+- **CRITICAL** — confirm it first: two or more lanes in its `.agreement` group, or your own check (a failing test, a reproduced input, the cited code read and the defect traced). Confirmed, and on a line this build changes or caused (a guard it weakened), or the requested behaviour cannot be correct without it → fix immediately; any other confirmed CRITICAL is not fixed inside this diff: file it as a drive-by (see Pre-existing below) and name it in BUILD COMPLETE; it does not lower the CQ score or the verdict. A single-lane CRITICAL you cannot confirm is triaged as a WARNING and reported as `[CRITICAL→WARNING single-lane]` (`adversarial-loop.md` Step 4).
 - **WARNING** — fix if localized (< 10 lines). Otherwise record it with `~/.zuvo/backlog-add --repo "$R" --class <C> --conf <N> --source build --file "$F" --line <n> [--anchor "$A"] --title "$T"` (`backlog-protocol.md` "Filing from a skill", **Adversarial review**; pass `--anchor "$A"` only when the class requires one, BUG, SEC or DATA, or the finding carries one, never an invented one; assign `"$R"`, `"$F"` and `"$T"` before the call, and `"$A"` only when you pass `--anchor`, as "Free text goes through a variable" in that section says; an empty value you pass is a bug, and `backlog-add` refuses a missing required field (`REFUSED missing-field:<f>`)). Report the B- or F-id it prints; a finding still not persisted is listed under `NOT PERSISTED (<reason>)`, never appended by hand.
 - **INFO** — known concerns (max 3, one line each).
 
@@ -845,7 +851,7 @@ After verify + acceptance proofs pass (and ONLY then), write the content-keyed r
 artifact `memory/reviews/<base7>..<head7>-<slug>.md` (in a linked worktree with no `memory/`, the main
 checkout's — `review-artifact.md` → Path; never create `memory/` there) carrying the machine-readable
 `range:` / `files:` / **`adversarial:`** header per `../../shared/includes/review-artifact.md`.
-Compute the range base as the `BUILD_BASE` SHA printed in 3.1 (HEAD before the first edit), range `<BUILD_BASE>..HEAD`, never `merge-base HEAD <default-branch>`: on the default branch (or any branch already at the default tip) that merge-base is HEAD itself and the range is empty (four live-test runs each had to invent a base). In a repo with no commit before the build, `BUILD_BASE` is the empty-tree hash and there is no range: skip the artifact and print `[ARTIFACT] n/a (no base commit)`. Compute it worktree-safe (`git -C "$repo_root" …`)
+Compute the range base as the `BUILD_BASE` SHA printed in 3.1 (HEAD before the first edit), range `<BUILD_BASE>..HEAD`, never `merge-base HEAD <default-branch>`: on the default branch (or any branch already at the default tip) that merge-base is HEAD itself and the range is empty (four live-test runs each had to invent a base). In a repo with no commit before the build, `BUILD_BASE` is the empty-tree hash and there is no range: skip the artifact and print `[ARTIFACT] n/a (no base commit)`. The artifact is written only after 4.6 committed the implementation; if it did not (the user declined, `--auto-commit` absent on an interactive host), print `[ARTIFACT] n/a (implementation not committed)` rather than a range that does not contain it. Compute it worktree-safe (`git -C "$repo_root" …`)
 and list the production files this build touched in `files:` (or `*`). Set `adversarial:` to the
 `zuvo/proofs/build-<slug>-adversarial.txt` you saved with `--artifact` in Phase 4.4 — the
 pipeline-entry gate now REQUIRES a real proof (`pg_artifact_proven`: the file must hold ≥2

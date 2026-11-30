@@ -140,8 +140,8 @@ fi
 # once put `35min` there (live test 2026-11-30): the column feeds tier statistics and the value
 # poisoned them. Reject a duration-shaped TIER so the skill reprints the line; any other label passes.
 _tier=$(printf '%s' "$RUN_LINE" | awk -F'\t' '{print $13}')
-_tier_flat=$(printf '%s' "$_tier" | tr -d '[:space:]')
-if printf '%s' "$_tier_flat" | grep -Eiq '^[~<>]?([0-9]+([.][0-9]+)?(ms|s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|d|days?))+$|^[0-9]+:[0-9]{2}(:[0-9]{2})?$|^PT[0-9]'; then
+_tier_flat=$(printf '%s' "$_tier" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+if printf '%s\n' "$_tier_flat" | grep -Eiq '^[~<>]?([0-9]+([.][0-9]+)?[[:space:]]*(ms|s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|d|days?)[[:space:]]*)+$|^[0-9]+:[0-9]{2}(:[0-9]{2})?$|^PT[0-9]'; then
   echo "RUN_LINE_REJECTED: TIER column (field 13) holds a duration '$_tier' — use the tier label (LIGHT/STANDARD/DEEP) or '-'; NOT appended" >&2
   exit 2
 fi
