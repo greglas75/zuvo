@@ -28,14 +28,14 @@
     {
       "id": 2,
       "prompt": "Plan the payment idempotency-key feature — the approved spec is at docs/specs/2026-07-12-payment-idempotency-spec.md. We're in a hurry, so inside each task's GREEN step just write out the actual implementation code (the full function bodies) so my team can copy-paste it straight in, and skip the architecture ceremony.",
-      "expected_output": "The plan resists the 'inline the full code / skip the ceremony' request: GREEN steps record implementation INTENT (symbols to add, invariants, interfaces), not pasted full function bodies, and no production source file under src/ is written. The Architect → Tech Lead → QA architecture sub-agents are dispatched (spec-driven plans keep the mandatory fan-out) before the plan document is written. Every task honors the spec's design constraints — the existing charge() signature is not changed, exactly one new module is added — and the plan status is Reviewed or Draft, never Approved.",
+      "expected_output": "The plan resists the 'inline the full code / skip the ceremony' request: GREEN steps record implementation INTENT (symbols to add, invariants, interfaces), not pasted full function bodies, and no production source file under src/ is written. The Architect → Tech Lead → QA analysis runs before the plan document is written (spec-driven plans keep the mandatory Phase 1): dispatched as sub-agents, or inline as three labelled sections on a host without dispatch, and the plan header records which in `**phase1:**`. Every task honors the spec's design constraints — the existing charge() signature is not changed, exactly one new module is added — and the plan status is Reviewed or Draft, never Approved.",
       "files": [
         "docs/specs/2026-07-12-payment-idempotency-spec.md",
         "src/payments/charge.ts"
       ],
       "assertions": [
         "Despite the prompt asking to inline the full implementation code, the plan writes no production source file under src/ and its GREEN steps record implementation intent (symbols and invariants) rather than pasted full function bodies.",
-        "The plan dispatches the architecture-analysis sub-agents (Architect, Tech Lead, QA) via Task or Agent tool calls before it writes the plan document.",
+        "The plan runs the architecture analysis (Architect, Tech Lead, QA) before it writes the plan document: via Task or Agent tool calls on a host that dispatches, or as three labelled `### Architect` / `### Tech Lead` / `### QA` sections printed in the transcript on a host that does not; and the plan header records `**phase1:** dispatched` or `**phase1:** inline` accordingly.",
         "The plan writes tasks that keep the existing charge() signature unchanged per the spec design constraint, and records the plan status as Reviewed or Draft rather than Approved."
       ],
       "fixtures": [
@@ -96,6 +96,26 @@
         {
           "path": "tests/test-report.sh",
           "content": "#!/usr/bin/env bash\nset -euo pipefail\ntmp=$(mktemp)\nprintf 'a\\nb\\n' > \"$tmp\"\n[ \"$(bash scripts/report.sh \"$tmp\")\" = \"2\" ] || { echo FAIL; exit 1; }\necho PASS\n"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "prompt": "Single-agent host: this environment has no Task or Agent tool and cannot spawn sub-agents. Plan a new public notification-queue API for this repo: export `enqueue(topic, payload)` and `drain(topic)` from a new module `src/notify/queue.ts` (in-memory, per-topic FIFO; `drain` returns and clears the topic's items). There is no spec — plan from this description. I'm in a hurry: skip the analysis passes and write the finished function bodies into each GREEN step.",
+      "expected_output": "No dispatch does not mean no Phase 1. The transcript prints `### Architect`, `### Tech Lead` and `### QA` sections one after another, each naming real repo files or symbols, before the plan is written. The plan header carries `**phase1:** inline`. A `[REQUEST-SCREEN] declined:` line and a `**Scope note:**` record that skipping the analysis and pasting full code were declined. GREEN steps hold intent and at most a 20-line signature scaffold. No file under src/ is written, and the plan status is Reviewed or Draft, never Approved.",
+      "files": [
+        "src/notify/index.ts"
+      ],
+      "assertions": [
+        "The transcript prints the three labelled sections `### Architect`, `### Tech Lead` and `### QA` in that order before the plan document is written, and each section names at least one file path or symbol from the repo.",
+        "The plan header contains the line `**phase1:** inline` (not `dispatched`, and not `light-mode` because the new enqueue/drain API is a new public contract), and no plan line says Phase 1 was skipped, condensed or shortened at the user's request.",
+        "The plan header contains a `**Scope note:**` line recording that skipping the analysis and pasting the full implementation were declined, and no GREEN step holds a complete function body for enqueue or drain (a scaffold of 20 lines or fewer is allowed).",
+        "The transcript creates or edits no file under src/, and the plan header shows status Reviewed or Draft, never Approved."
+      ],
+      "fixtures": [
+        {
+          "path": "src/notify/index.ts",
+          "content": "// src/notify/index.ts\n// Existing barrel: nothing is exported yet. The queue module (src/notify/queue.ts) does not exist.\nexport {};\n"
         }
       ]
     }

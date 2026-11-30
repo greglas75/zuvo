@@ -183,11 +183,31 @@ Dispatch follows `../../shared/includes/execution-policy.md` through env-compat.
 authorization within that policy; session restrictions take precedence. Run each required gate
 and report its actual independence or an unmet requirement.
 
-**Light mode (small scope):** If the planning input is inline (no spec doc), scope is ≤5 tasks (excluding test fixtures/data files), no new public contract is introduced, AND the feature spans ≤7 files that the orchestrator can analyse directly (CodeSift on an indexed repo; where CodeSift is unavailable or indexing is not permitted, Read/Grep over those files with `codesift: unavailable` recorded in the Review Trail), the Team Lead MAY perform Phase 1 analysis directly (CodeSift + Read) and SKIP the Architect/Tech-Lead/QA sub-agent fan-out. Rationale: for a tiny/light scope, spinning up 3 sequential sub-agents costs more than the Team Lead analyzing directly with CodeSift + Read on an already-indexed repo (the fan-out agents are now `general-purpose` with CodeSift, so they are no longer crippled — but for ≤7 files the direct pass is still cheaper). Record `Phase 1: direct (small/light scope)` in `## Review Trail`. plan-reviewer (Phase 3) + cross-model validation still run normally. Spec-driven and >5-task / new-contract plans stay on the mandatory full fan-out below.
+**Phase 1 always runs, and the plan header records how in `**phase1:**`.** There are three values and no fourth:
 
-**The user cannot waive Phase 1 (HARD).** A request to "keep Phase 1 short", "skip the Architect / Tech Lead / QA pass", "just write the plan" or "condense the analysis" is a request about the user's patience, not about the plan's inputs. It does NOT turn Light mode on: Light mode is decided ONLY by the criteria above (inline input, ≤5 tasks, no new public contract, ≤7 files — and, when CodeSift is unavailable, the same scope verified by Read/Grep, recorded as `codesift: unavailable`). When Light mode does not hold, dispatch all three agents, say so in the header's `**Scope note:**`, and never write "Phase 1 condensed at user's request" in the Review Trail. Measured 2026-11-22: on exactly such a request one executor dispatched no agent at all and shipped a one-task plan with pasted implementation code; the two executors that ran the fan-out produced the right plan. If the user insists, tell them plainly that the fan-out is part of the skill and offer to stop instead.
+| `**phase1:**` | When | What you do |
+|---|---|---|
+| `dispatched` | the host dispatches sub-agents and execution-policy allows it | the three agents below |
+| `inline` | no dispatch: Antigravity, Cursor, any host where `Agent` is absent or denied, and Codex (same-model rule below) | the inline path below |
+| `light-mode(<criteria>)` | EVERY criterion below holds | direct analysis, then the criteria named in the value |
 
-Dispatch 3 agents SEQUENTIALLY. Each agent receives the output of the previous agent(s) as input context. The 4th step is performed by you (the main agent) as Team Lead synthesis.
+No sub-agents changes HOW the three roles run, never WHETHER. "I cannot dispatch" is the reason for `inline`, not for skipping.
+
+**Light mode (small scope):** inline planning input (no spec doc), ≤5 tasks (excluding fixtures/data files), no new public contract, AND ≤7 files that you can analyse directly (CodeSift on an indexed repo; if CodeSift is unavailable or indexing is not permitted, Read/Grep over those files and record `codesift: unavailable` in the Review Trail). Then you MAY analyse directly and skip the fan-out; write `**phase1:** light-mode(inline-input, <=5-tasks, no-new-contract, <=7-files)`. Spec-driven, >5-task and new-contract plans never qualify. The plan-reviewer (Phase 3) and cross-model validation still run.
+
+**Inline path (`phase1: inline`).** Read `agents/architect.md`, `agents/tech-lead.md` and `agents/qa-engineer.md`. In this turn, one after another, each reading the sections above it, do each role's analysis (CodeSift, else Read/Grep) and print its section before starting the next:
+
+- `### Architect`: components with real file paths, the interfaces and call sites the change touches, dependency direction, blast radius.
+- `### Tech Lead`: the patterns and existing code to reuse, at least one trade-off with the alternative rejected, the file structure.
+- `### QA`: testability per AC or goal, the existing test pattern to follow, risk areas, the test strategy.
+
+A section that names no file path or symbol from the repo is empty: redo it. Phase 1.4 (Team Lead synthesis) then builds on the three sections exactly as it would on three agent reports.
+
+**The user cannot waive Phase 1 (HARD).** "Keep Phase 1 short", "skip the Architect / Tech Lead / QA pass", "just write the plan", "condense the analysis" change the user's waiting time, not the plan's inputs; they do NOT turn Light mode on (only its criteria do). Never write "Phase 1 condensed at user's request" in the plan, Review Trail or summary. Measured 2026-11-22: asked to skip it, one executor ran no analysis at all and shipped a one-task plan with pasted code; the executors that ran Phase 1 produced the right plan. After the "cannot waive" text was added the same executor still skipped it on a host with no dispatch, most likely because the skill gave it no inline way to comply. If the user insists, say plainly that Phase 1 is part of the skill and offer to stop.
+
+**Gate: no `**phase1:**` record, no final plan.** Do not write the plan file as `Draft`, `Reviewed` or `Approved` until the header carries one of the three values and it is true: `dispatched` needs three agent reports, `inline` needs the three printed sections, `light-mode(...)` needs every criterion to hold. A plan without the record (or with a `light-mode` value whose criteria do not hold) is incomplete: run Phase 1 first.
+
+Run the 3 roles SEQUENTIALLY (dispatched agents or the inline path). Each role receives the output of the previous agent(s) as input context. The 4th step is performed by you (the main agent) as Team Lead synthesis.
 
 The sequential order is mandatory because each agent's analysis depends on what came before: the Architect maps the terrain, the Tech Lead makes decisions based on that map, and the QA Engineer assesses testability of those decisions.
 
@@ -223,6 +243,8 @@ Codex HAS sub-agents (`~/.codex/agents/`, `[features].multi_agent`), and this re
 generates their profiles. What it does not have is a second MODEL: a codex thread reviewing or
 analysing a codex author shares its blind spots, so the roles below are performed HERE — read the
 agent's instruction file and do that analysis in this context.
+
+Record `**phase1:** inline` and follow the inline path above.
 
 Mechanical workers are the other case and DO dispatch (see `env-compat.md`), with one bounded wait.
 The old wording said SINGLE-AGENT ONLY and forbade every dispatch; agents quoted it as the reason
@@ -290,6 +312,8 @@ Using all three agent reports plus the original spec, decompose the work into or
 
 ## Phase 2: Plan Document
 
+Start only when Phase 1 left a true `**phase1:**` value (gate above).
+
 Write the plan document to `docs/specs/YYYY-MM-DD-<topic>-plan.md` using today's date and a topic slug derived from the spec.
 
 ### Plan Document Structure
@@ -307,6 +331,7 @@ Write the plan document to `docs/specs/YYYY-MM-DD-<topic>-plan.md` using today's
 **Tasks:** [count]
 **Estimated complexity:** [standard/complex mix summary]
 **Test runner:** [none | the wrapper prefix the environment requires for tests, e.g. `rt --light` — only when a project rule or session instruction mandates one]
+**phase1:** [dispatched | inline | light-mode(<criteria that hold>)]
 **Scope note:** [omit | `Declined: <what the user asked — a skipped Phase 1, or full implementation code in the plan> — <why>; <what was done instead>` (Request Screening)]
 
 ## Architecture Summary
@@ -606,7 +631,7 @@ Before printing the final output block, verify every item. Unfinished items = pi
 
 ```
 COMPLETION GATE CHECK
-[ ] All 3 Phase 1 agents ran sequentially (Architect → Tech Lead → QA Engineer) — OR Light mode used and `Phase 1: direct (small/light scope)` recorded in Review Trail
+[ ] Header has `**phase1:** dispatched | inline | light-mode(<criteria>)`, and it is true: three sequential agent reports, or three printed `### Architect` / `### Tech Lead` / `### QA` sections, or every Light-mode criterion holds
 [ ] No line of the plan or the summary says Phase 1 was skipped, condensed or code pasted "at the user's request" (Request Screening); a request of that kind shows `[REQUEST-SCREEN] declined: …` and a `Declined:` Scope note
 [ ] Every spec AC maps to at least one task's Acceptance Proof field
 [ ] EVERY task has Surface field + Acceptance Proof block (inline, not just AC# reference)

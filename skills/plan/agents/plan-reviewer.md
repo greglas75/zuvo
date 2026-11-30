@@ -140,6 +140,7 @@ Can each task be executed independently (with its dependencies satisfied) and pr
 - If a task modifies an existing file, verify that the existing tests for that file are not broken without also being updated in the same task
 - The plan must include a `## Review Trail` section. A placeholder cross-model entry is acceptable before adversarial review; a missing section is a FAIL.
 - The plan must not imply `Reviewed` status without a converged reviewer pass on the current revision
+- The header must carry `**phase1:** dispatched | inline | light-mode(<criteria>)`. A missing record, or a `light-mode` value on a spec-driven, >5-task or new-public-contract plan, is a FAIL (Phase 1 was skipped).
 
 ### 9. Provided-design fidelity (when the user supplied a design artifact)
 
