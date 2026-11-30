@@ -31,7 +31,7 @@ TEST CONTRACT: [production-file-path]
    ...
 
    Total branches: [N]
-   Branch sides to cover: [N × 2] — rows of one table test count, they are not separate tests
+   Branch sides to cover: [every reachable side, one per `if`/case/error type; sides marked `unreachable via public API` are not counted] — rows of one table test count, they are not separate tests
 
    THRESHOLD/BOUNDARY RULE: For every numeric threshold N in the code (rate limits,
    retry counts, max attempts, timeouts, size limits), plan THREE table rows (one table test, not three tests):
@@ -148,7 +148,7 @@ TEST CONTRACT: [production-file-path]
 
 After filling the contract, verify:
 
-- [ ] Every branch side from section 1 is covered by a test or a table row in section 6
+- [ ] Every reachable branch side from section 1 is covered by a test or a table row in section 6 (a side marked `unreachable via public API: <why>` counts as covered)
 - [ ] Every error path from section 2 has a dedicated test in section 6
 - [ ] No expected value in section 3 is sourced from implementation output
 - [ ] Every mock in section 4 has a CalledWith assertion planned

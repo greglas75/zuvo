@@ -166,7 +166,7 @@ Before dispatching agents, assess the scope of what the user is asking for:
 - **Multiple subsystems** (e.g., "rebuild the entire backend"): decompose first. Ask the user to pick one subsystem to brainstorm. Each subsystem gets its own spec. Trying to brainstorm everything at once produces vague specs that cannot drive implementation.
 - **Meta-design target** (new SKILL/agent-team, not a code feature in CWD): treat the analogous existing skill dir (e.g., `skills/<similar>/`) as the "codebase" for the Phase 1 Code Explorer, and SKIP CodeSift repo-indexing expectations — do not assume a CWD repo feature.
 
-**Size test (all modes).** One concern is one that a single `zuvo:build` run can implement: 1-5 production files. A concern that needs a new module plus changes in 3 or more existing modules is MULTIPLE subsystems, however it is worded ("a checkout pipeline" is not one concern).
+**Size test (async mode and vague requests).** When you must choose the concern yourself, one concern is one that a single `zuvo:build` run can implement: 1-5 production files. A concern that needs a new module plus changes in 3 or more existing modules is MULTIPLE subsystems, however it is worded ("a checkout pipeline" is not one concern). An interactive request that names its feature is not cut down to this size: a cohesive 6-10 file feature is one concern for `zuvo:plan`.
 
 **Async mode:** If multiple subsystems are detected, or the request is vague ("make X better" with no named behaviour), and you cannot ask the user, pick ONE concern that passes the size test as an `[AUTO-DECISION]`, chosen from code evidence (a real defect or gap you can point to). Explain why it is the highest leverage, list every other concern under `Deferred to v2`, and stop there: do not combine two concerns, and do not grow the design into a new pipeline, new auth or new delivery layer the request never named.
 
@@ -579,10 +579,10 @@ If `adversarial-review` is not in PATH: `~/.zuvo/adversarial-review` (stable; th
 Wait for complete output. Then update the spec's `## Adversarial Review` section and metadata:
 - **No provider / empty output:** set `adversarial_review: skipped-no-provider` and write the exact skip reason in `## Adversarial Review`
 - **CRITICAL** (hallucinated capability, internal contradiction) → fix in spec. **Before re-running adversarial, run a self-consistency sweep:** first `LC_ALL=C grep -nP '[\x00-\x08\x0B\x0C\x0E-\x1F]' <spec>` — any raw C0 control byte is invisible in review and MUST be removed; then grep the spec for every constant/identifier/predicate/status-code/key-name/lock-form you changed this round and confirm a SINGLE consistent value across Design Decisions, Solution Overview, Detailed Design, Integration Points, Edge Cases, Failure Modes, Rollback Strategy, ACs, and Smoke Proofs. When a CRITICAL targets a cross-cutting property (auth, status, locking, a shared key), update ALL referencing sections in ONE pass. Stale cross-references are the dominant source of round-2+ CRITICALs and are cheaper to fix by grep than by another ~600s provider round. Then re-run spec-reviewer, then re-run adversarial review.
-- **WARNING** (missing edge case, vague AC) → append actionable items to `Open Questions` or explicitly resolve them in the spec; set `adversarial_review: warnings`. **A WARNING that asks for behaviour the request did not ask for** (new auth, idempotency, a delivery record, a ledger, a rollback of unrelated state) goes to `Out of Scope` / `Open Questions`, not into the design: the request sets the scope, the provider does not (live test: three specs grew from 3 requested modules to 6 this way).
+- **WARNING** (missing edge case, vague AC) → append actionable items to `Open Questions` or explicitly resolve them in the spec; set `adversarial_review: warnings`. **A WARNING that asks for behaviour the request did not ask for** (new auth, idempotency, a delivery record, a ledger, a rollback of unrelated state) goes to `Out of Scope` / `Open Questions`, not into the design: the request sets the scope, the provider does not (live test: three specs grew from 3 requested modules to 6 this way). A safeguard the requested behaviour cannot meet its acceptance criteria without (a retry feature that would charge twice) is not an extra: keep it in scope.
 - **INFO** → summarize briefly in `## Adversarial Review`
 
-**`adversarial_review` values.** After a round that found CRITICALs or WARNINGs that you then FIXED, the field is `clear` only if the LAST run returned no CRITICAL and no WARNING; otherwise `warnings`. Partial provider coverage is `partial:<n>/<m>` (n answered of m asked), never free text.
+**`adversarial_review` values.** After a round that found CRITICALs or WARNINGs that you then FIXED, the field is `clear` only if the LAST run returned no CRITICAL and no WARNING; otherwise `warnings`. Partial provider coverage is `partial:<n>/<m>` (n answered of m asked), never free text; when coverage is partial AND a warning is open, the field is `partial:<n>/<m>` and the warning is listed in `## Adversarial Review`.
 
 **After the adversarial cap (max 2 cross-model runs per `adversarial-loop-docs.md`):** do NOT loop indefinitely or stop to ask. Classify each RESIDUAL CRITICAL: **(a) true blocker** → fix before approval; **(b) accepted trade-off** → document it in the spec's `## Adversarial Review` section with the rationale and converge; **(c) out-of-scope follow-up** → record in `## Open Questions` as owned by `zuvo:plan`/a follow-up spec, and converge. A 2-run cap does NOT short-circuit when a run surfaces a genuinely NOVEL architectural concern (vs. a re-raise of a prior-round fix) — that earns one more targeted pass; a re-labeled nitpick does not.
 
@@ -616,7 +616,7 @@ The spec MUST NOT transition from `Reviewed` to `Approved` until the `## Adversa
 
 ### Step 3c: Commit the spec
 
-Commit the spec ALONE, unless the user said not to commit: `git add docs/specs/<file>` then `git commit -m "docs(spec): <topic>"` (match the repo's commit style). Stage nothing else — not the other paths in `git status`, not a generated `.zuvo/` or `zuvo/` folder. No push. In an interactive run, commit again after approval changes the status. A spec left uncommitted was seen in 2 of 11 live-test runs; the same executor committed in others.
+Commit the spec ALONE, unless the user said not to commit: `git add docs/specs/<file>` then `git commit -m "docs(spec): <topic>" -- docs/specs/<file>` (the path after `--` commits only that file even when the user has other paths staged; match the repo's commit style). Stage nothing else — not the other paths in `git status`, not a generated `.zuvo/` or `zuvo/` folder. No push. Async: commit here, after Step 3b, so the commit holds the final adversarial result. Interactive: commit here too, and again after Step 4 if approval changes the status (the commit is the skill's own output, not a destructive action). A spec left uncommitted was seen in 2 of 11 live-test runs; the same executor committed in others.
 
 ### Step 4: User Approval
 
@@ -697,7 +697,7 @@ If gate check skips (only valid when literally 1-2 tool calls were made): print 
 ### Append run line via wrapper (REQUIRED)
 
 Run-line vocabulary (the same for every brainstorm run):
-- `<VERDICT>`: `PASS` (spec `Reviewed` or `Approved`), `WARN` (`Reviewed` with unresolved warnings, or partial provider coverage), `BLOCKED` (no spec written).
+- `<VERDICT>`, first match wins: `BLOCKED` (no spec written, or written but the run stopped before it reached `Reviewed`); `WARN` (`Reviewed`/`Approved` with an open warning, or `adversarial_review` is `partial:*`, `single-provider-only`, `skipped-*` or `incomplete-truncated`); `PASS` (otherwise).
 - `<TIER>`: `-` (brainstorm has no tier; never `SPEC`).
 - Field 8 is the constant `3-phase`.
 

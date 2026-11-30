@@ -8,7 +8,7 @@ Live test 2026-11-30 (Sonnet 5.5, Codex Sol, Gemini Hydrogen on a small TypeScri
   A one-commit repo had promoted LIGHT builds to STANDARD and DEEP (one run timed out).
 - **build: pre-existing defects outside the changed lines go to the backlog, not into the diff.** The old
   "fix it now if the file is already open" contradicted the scope fence. CQ scoring covers changed lines
-  only; a repo with no linter scores CQ40 N/A (same text as the sibling write-tests/debug PR).
+  only; a repo with no linter scores CQ40 N/A.
 - **build: test volume is a binding stop** (`[TEST-VOLUME]`, 3.4b): above 1.5x test/source the build merges
   tests into table rows and deletes tests with no nameable bug BEFORE the commit. `test-contract.md` no
   longer asks for a test on each side of every branch. LIGHT builds get one adversarial pass.

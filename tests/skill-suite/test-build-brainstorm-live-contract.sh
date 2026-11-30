@@ -25,6 +25,7 @@ B=skills/build/SKILL.md
 BR=skills/brainstorm/SKILL.md
 DM=shared/includes/documentation-mandate.md
 TC=shared/includes/test-contract.md
+SR=skills/brainstorm/agents/spec-reviewer.md
 EC=shared/includes/env-compat.md
 
 # --- build
@@ -38,13 +39,13 @@ lacks $B 'If the issue is in a file you are already editing, fix it now.' \
   'D2: the old unconditional fix-it rule is gone'
 has $B '#### 3.4b Test volume' \
   'D3: test volume had no binding stop (9 of 10 builds over 1.5x, up to 12x)'
-has $B '**No commit while a test with no nameable bug is still in the suite.**' \
+has $B '**No commit while a test this build added has no nameable bug.**' \
   'D3: the stop must block the commit, not advise'
 has $B 'Table rows first.' \
   'D3: a new case is a table row, not a new test per branch side'
 has $B 'A Q7/Q11 gap is closed by adding table rows' \
   'D3: the test-audit gate pushed volume up a second time'
-has $B 'Never create a' \
+has $B '`CHANGELOG.md` the repo does not have' \
   'D4: build must not invent CHANGELOG.md (3 runs did)'
 has $B 'never end a turn on the plan' \
   'D6: a headless host ended its turn after the plan; no commit'
@@ -96,5 +97,14 @@ has $EC 'Sub-agent spawning is NOT guaranteed' \
   'L8: Antigravity was listed as "no spawning" while agy dispatched in some runs and waited in others'
 has $EC 'A non-interactive turn that ends is a run that ends.' \
   'D6: headless turns ended on "dispatching"'
+
+lacks $SR 'Is there a kill switch mechanism' \
+  'D7: the spec reviewer must not flag the absence of a new kill switch'
+lacks $DM 'even the smallest change updates the project'"'"'s CHANGELOG' \
+  'D4: the documentation floor must not demand a changelog the repo lacks'
+has $BR '" -- docs/specs/<file>' \
+  'D8: the spec commit names its path, so a user-staged file is not swept in'
+has $B 'independence: none (inline)' \
+  'D6: an inline auditor is not reported as an independent agent'
 
 exit $fail

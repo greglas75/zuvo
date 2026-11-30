@@ -74,7 +74,7 @@ Read `../../shared/includes/env-compat.md` for agent dispatch patterns, path res
 
 **Agent dispatch model:** This skill uses **inline prompt dispatch** (see env-compat.md). Agent instructions are embedded in Phase 1b and Phase 4.1 — there are no separate `agents/*.md` files for build — so on Codex, Cursor and Antigravity single-agent mode, where `env-compat.md` says "read the agent's instruction file (e.g. `agents/blast-radius.md`)", use the EMBEDDED prompt block for that stage (Phase 1b blast-radius, Phase 4.1 auditors) instead; there is no file to read and looking for one is the bug.
 
-**Non-interactive hosts (Codex `exec`, Antigravity `agy -p`, Cursor, `--auto`, any run nobody can answer).** A turn that ends is a run that ends. Never end a turn on the plan, on "proceeding to…" or on "dispatching…": print the plan and continue in the same turn, and carry the run to BUILD COMPLETE (or to a printed `BLOCKED` with its reason). Whether a host can spawn sub-agents is not something this skill relies on: when dispatch is unavailable, forbidden or unproven, run each auditor and analysis prompt inline, one after the other, in the same turn (print `performed inline (no sub-agent dispatch)`). The gate is the work, not the dispatch.
+**Non-interactive hosts (Codex `exec`, Antigravity `agy -p`, Cursor, any run nobody can answer; `--auto` removes only the plan approval, never the commit rule of 4.6).** A turn that ends is a run that ends. Never end a turn on the plan, on "proceeding to…" or on "dispatching…": print the plan and continue in the same turn, and carry the run to BUILD COMPLETE (or to a printed `BLOCKED` with its reason). Whether a host can spawn sub-agents is not something this skill relies on: when dispatch is unavailable, forbidden or unproven, run each auditor and analysis prompt inline, one after the other, in the same turn (print `performed inline (no sub-agent dispatch)`, and in the checklist `independence: none (inline)` for each auditor: an inline pass is the same model re-reading its own work, so score it from the code before looking at your self-eval, and never present it as an independent agent). The gate is the work, not the dispatch.
 
 ## CodeSift Integration
 
@@ -235,8 +235,8 @@ Before any agent dispatch, establish the scope manually:
    - CodeSift: `find_references(repo, symbol_name)` for key exports
    - Fallback: `grep` for import statements referencing the file
 3. **Hotspot detection.** First count the history: `git rev-list --count --no-merges --since="90 days ago" HEAD`. **Below 50 commits the repo is too young to have hotspots: record `hotspot: n/a (history too short)` and do NOT count the signal** — in a repo with one seed commit every file ties for first place, and that promoted LIGHT builds to STANDARD and DEEP in the 2026-11-30 live test (three runs, one timeout). With 50+ commits, a candidate is a hotspot only when it is in the top 10 by commit count over the last 90 days AND has at least 5 commits AND at least 3x the median commit count of the files changed in that window. A bulk-import or initial commit never counts (ignore any commit that touches more than 20 files).
-   - CodeSift: `analyze_hotspots(repo, since_days=90)` — only after the history count above passes, then apply the 5-commit and 3x-median conditions to its result
-   - Fallback: `git log --no-merges --name-only --format="" --since="90 days ago" | sort | uniq -c | sort -rn | head -20`, then apply the same conditions
+   - Count commits per file with bulk commits dropped: `git log --no-merges --since="90 days ago" --name-only --format='@%h' | awk '/^@/{if(n<=20)for(f in a)c[f]++;delete a;n=0;next} NF{a[$0]=1;n++} END{if(n<=20)for(f in a)c[f]++;for(f in c)print c[f],f}' | sort -rn | head -20`, then apply the 5-commit and 3x-median conditions
+   - CodeSift `analyze_hotspots(repo, since_days=90)` ranks by churn x complexity and may give no commit counts: use it only as a cross-check, and decide with the git count above
 3b. **Hub check.** For every candidate file that already exists, run `find_references` on its main
    export (fallback: grep for imports of the path). **A file with 5+ importers is a HUB — editing
    it is not a "1-file change"**, whatever the diff size says, because every importer inherits the
@@ -363,7 +363,7 @@ Proceed unless the user objects (or `--auto` is set, or the host is non-interact
 
 ### STANDARD and DEEP tiers
 
-If `EnterPlanMode` is available, use it. Otherwise, present the plan as a markdown block and wait for user confirmation — unless `--auto` was passed, env-compat auto-approves, or the host is non-interactive (Codex, Antigravity, Cursor, async), where you print the plan and continue in the same turn: never end a turn on the plan.
+If `EnterPlanMode` is available and the host is interactive, use it. Otherwise, present the plan as a markdown block and wait for user confirmation — unless `--auto` was passed, env-compat auto-approves, or the host is non-interactive (Codex, Antigravity, Cursor, async), where you print the plan and continue in the same turn: never end a turn on the plan.
 
 Required sections:
 
@@ -466,8 +466,8 @@ Rules:
 - Conditional critical gates: CQ16, CQ19, CQ20, CQ21, CQ22 — activated by code context
 - Provide file:function:line evidence for every critical gate scored as 1
 - If >60% gates are N/A, justify each N/A individually
-- **Score the lines this build adds or changes, not the file's history.** A defect on a line the build does not touch is a drive-by finding (record it, never fix it, never let it lower a gate or the verdict). A gate that fails only because of untouched code is scored on the changed lines and the old defect is filed.
-- **CQ40 in a repo with no linter at all is `N/A`** (negative search over the linter configs, the `lint` script and CI, each cited), not 0 and not a reason for WARN; record it once through `backlog-add` (`CQ40-no-linter`). A linter that exists but is not pinned or not run in the repo's CI is 0.
+- **Score the lines this build adds or changes, not the file's history.** A defect on a line the build does not touch is a drive-by finding (record it, never fix it, never let it lower a gate or the verdict). The exception is a regression the build causes: deleting or weakening a guard (a tenant filter, a validation) changes the behaviour of lines it did not edit, and that is scored against the build. A gate that fails only because of untouched code is scored on the changed lines and the old defect is filed. File-size and structure gates (CQ11) look at the whole file only when this build grows it past the limit.
+- **CQ40 in a repo with no linter at all is `N/A`** (negative search over the linter configs, the `lint` script and CI, each cited), not 0 and not a reason for WARN; name it in the BUILD COMPLETE block (no backlog entry: a repo without a linter is not a finding of this build). A linter that exists but is not pinned or not run in the repo's CI is 0.
 
 Fix all critical gate violations before writing tests.
 
@@ -493,7 +493,7 @@ The contract prevents weak tests at the source: missing branches, tautological o
 Requirements:
 - New functions, components, endpoints, and hooks need tests.
 - Mock only external boundaries (HTTP, database, email, time, randomness).
-- **Table rows first.** One test per behaviour, plus one table (`it.each` / parametrised) for the input family (boundaries, empty/null, invalid values). A new case of an existing behaviour is a new table row, not a new test. Do not add a test for each side of a branch: one row can cover both, and a branch the public API cannot reach gets no test (`unreachable via public API: <why>`).
+- **Table rows first.** One test per behaviour, plus one table (`it.each` / parametrised) for the input family (boundaries, empty/null, invalid values). A new case of an existing behaviour is a new table row, not a new test. Do not add a test for each side of a branch: one row can cover both, and a branch the public API cannot reach gets no test (`unreachable via public API: <why>`, citing the code path; Q11 is scored `N/A` for that branch, not 0).
 - Run the mental mutation check: simulate 5 mutations (negate condition, remove guard, swap operator, change return value, change error type). If a mutation survives, extend an existing test or table row first; a new test only for a new behaviour.
 - Run tests and confirm they pass.
 
@@ -501,10 +501,11 @@ Requirements:
 
 `test-scope.md` calls test LOC above 1.5x the source it covers a smell; in the 2026-11-30 live test 9 of 10 finished builds were over it (2x to 12x: 63 test lines for 5 source lines). So it is a stop, not a note. After the tests pass and BEFORE `git add`:
 
-1. Count added source lines (production files, blank and comment lines excluded) and added test lines (`git diff --numstat "$BUILD_BASE" -- <files>`; `wc -l` for a new file; a rough count is enough). Print `[TEST-VOLUME] tests <T> / source <S> = <r>x (line 1.5x)`.
+1. Count added source lines (production files, blank and comment lines excluded) and added test lines (`git diff --numstat <BUILD_BASE sha> -- <files>`, the literal SHA printed in 3.1 because a shell variable does not survive to the next call; `wc -l` for a new file; blank and comment lines are excluded on both sides; a rough count is enough). Source `S = 0` (config, docs, a pure refactor): the ratio is `N/A`, print `[TEST-VOLUME] N/A (no source lines added)` and judge by behaviours. Print `[TEST-VOLUME] tests <T> / source <S> = <r>x (line 1.5x)`.
 2. `r` at or below 1.5: continue. A source change under about 20 lines is judged by step 3, not by the ratio: one test per behaviour plus one table.
-3. `r` above 1.5, or a source change under 20 lines with more tests than behaviours: print `[TEST-VOLUME: <r>x]` and STOP. Before the commit: merge tests of one behaviour into table rows, delete every test that cannot name the bug it catches, re-measure. What remains above the line is allowed only when each remaining test is listed with the one-line bug it catches (in the commit body and the BUILD COMPLETE block). **No commit while a test with no nameable bug is still in the suite.**
-4. After the stop, a test is added only with a named bug (an adversarial finding, a surviving mutation, a test-audit gap). The 4.6b gate is held to the same rule.
+3. `r` above 1.5, or a source change under 20 lines with more tests than behaviours: print `[TEST-VOLUME: <r>x]` and STOP. Before the commit: merge tests THIS build added for one behaviour into table rows, delete every test this build added that cannot name the bug it catches (tests that existed before are not touched), re-measure. What remains above the line is allowed only when each remaining test is listed with the one-line bug it catches (in the commit body and the BUILD COMPLETE block). **No commit while a test this build added has no nameable bug.**
+4. After the stop, a test is added only with a named bug (an adversarial finding, a surviving mutation, a test-audit gap). The 4.6b gate is held to the same rule. Tests added in 4.4 (adversarial fixes) or 4.6b count too: print `[TEST-VOLUME]` again immediately before the `git add` of 4.6 and of any later test commit.
+5. More than 3 tests left above the line with only a justification each: the verdict is WARN, not PASS.
 
 **Test exception policy:** Not every piece of code warrants its own test file. The following are exempt from dedicated tests IF already covered by an integration or higher-level test:
 - Thin wrappers that delegate entirely to another function
@@ -598,7 +599,7 @@ Run stack-appropriate checks:
 |------|----------------|
 | LIGHT | Tests + types if a type checker exists (`tsc --noEmit` / `mypy` / `pyright`) |
 | STANDARD | Tests + types |
-| DEEP | Tests + types + lint |
+| DEEP | Tests + types + lint (lint is `N/A` in a repo with no linter, CQ40 `N/A`) |
 
 All must pass. If any fails, fix and re-run.
 
@@ -678,7 +679,7 @@ EXECUTION VERIFICATION
 [STD+] [ ] ANTI-TAUTOLOGY: Automated echo pattern check passed
 [ALL] [ ] TEST VOLUME: `[TEST-VOLUME] …` printed (3.4b); over 1.5x → `[TEST-VOLUME: <r>x]` stop done, each remaining test justified by its bug
 [STD+] [ ] TEST AUDITOR: Independent auditor score matches self-eval (±1)
-[DEEP] [ ] LINT: Linter passes
+[DEEP] [ ] LINT: Linter passes (or `N/A`: repo has no linter)
 [DEEP] [ ] CQ AUDITOR: Agent returned, FIX-NOW items applied
 [DEEP] [ ] TEST AUDITOR: Agent returned with PASS
 ----------------------------------------------------
@@ -730,7 +731,7 @@ If diff touches auth, payment, crypto, PII, or migration files, use `--mode secu
 If `adversarial-review` is not in PATH: `~/.zuvo/adversarial-review` (stable; the versioned cache path breaks after any release)
 
 Wait for complete output. Handle findings by severity:
-- **CRITICAL** — confirm it first: two or more lanes in its `.agreement` group, or your own check (a failing test, a reproduced input, the cited code read and the defect traced). Confirmed → fix immediately. A single-lane CRITICAL you cannot confirm is triaged as a WARNING and reported as `[CRITICAL→WARNING single-lane]` (`adversarial-loop.md` Step 4).
+- **CRITICAL** — confirm it first: two or more lanes in its `.agreement` group, or your own check (a failing test, a reproduced input, the cited code read and the defect traced). Confirmed and on a line this build changes (or required for the requested behaviour) → fix immediately; a confirmed CRITICAL on an untouched line is not fixed inside this diff: file it as a drive-by (see Pre-existing below), name it in BUILD COMPLETE and make the verdict WARN. A single-lane CRITICAL you cannot confirm is triaged as a WARNING and reported as `[CRITICAL→WARNING single-lane]` (`adversarial-loop.md` Step 4).
 - **WARNING** — fix if localized (< 10 lines). Otherwise record it with `~/.zuvo/backlog-add --repo "$R" --class <C> --conf <N> --source build --file "$F" --line <n> [--anchor "$A"] --title "$T"` (`backlog-protocol.md` "Filing from a skill", **Adversarial review**; pass `--anchor "$A"` only when the class requires one, BUG, SEC or DATA, or the finding carries one, never an invented one; assign `"$R"`, `"$F"` and `"$T"` before the call, and `"$A"` only when you pass `--anchor`, as "Free text goes through a variable" in that section says; an empty value you pass is a bug, and `backlog-add` refuses a missing required field (`REFUSED missing-field:<f>`)). Report the B- or F-id it prints; a finding still not persisted is listed under `NOT PERSISTED (<reason>)`, never appended by hand.
 - **INFO** — known concerns (max 3, one line each).
 
@@ -738,7 +739,7 @@ Do NOT discard findings based on confidence alone. Confidence measures how sure 
 
 **LIGHT tier: one adversarial pass.** Run a second round only when the first returned a confirmed CRITICAL (a 5-line change does not need two rounds; the 2026-11-30 live test spent 18 findings on 20 lines).
 
-"Pre-existing" is not a reason to discard a finding, and it is not a licence to fix it. **Fix it now only when it is on a line this build changes, or the requested behaviour cannot be correct without it.** Anything else, even in a file you are editing, is outside the scope fence: file it with `backlog-add` as a drive-by, name it in BUILD COMPLETE, and never change existing behaviour the request did not ask about (in the live test, 6 of 8 runs "fixed" unrequested defects: price validation, stock-leak fixes, copy-on-read, an id-generator rewrite; the fence in plan section 2 wins). Likewise a WARNING that asks for behaviour the request did not ask for is deferred, not built. For each such finding call `backlog-add`: `~/.zuvo/backlog-add --repo "$R" --class <C> --conf <N> --source drive-by:build --file "$F" --line <n> [--anchor "$A"] --title "$T"` (`drive-by-findings.md`; `backlog-protocol.md` "Filing from a skill", **Adversarial review**; `<C>` is the drive-by tag the finding qualifies for; the anchor as for the WARNING command above; assign `"$R"`, `"$F"` and `"$T"` before the call, and `"$A"` only when you pass `--anchor`, as "Free text goes through a variable" in that section says; an empty value you pass is a bug, and `backlog-add` refuses a missing required field (`REFUSED missing-field:<f>`)). The helper's bars may keep it in the backlog, keep it in the ledger only, or discard it, so report what it printed. Each one it kept counts, under its tag, in the `Drive-by: N recorded (…)` line and the `~/.zuvo/log-drive-by` receipt of the drive-by step below. The adversarial review found a real problem — don't dismiss it just because it existed before your changes.
+"Pre-existing" is not a reason to discard a finding, and it is not a licence to fix it. **Fix it now only when it is on a line this build changes, or the requested behaviour cannot be correct without it.** Anything else, even in a file you are editing, is outside the scope fence (build narrows the shared "file you are already editing, fix it now" line of `backlog-protocol.md`; the other skills keep it): file it with `backlog-add` as a drive-by, name it in BUILD COMPLETE, and never change existing behaviour the request did not ask about (in the live test, 6 of 8 runs "fixed" unrequested defects: price validation, stock-leak fixes, copy-on-read, an id-generator rewrite; the fence in plan section 2 wins). Likewise a WARNING that asks for behaviour the request did not ask for is deferred, not built. For each such finding call `backlog-add`: `~/.zuvo/backlog-add --repo "$R" --class <C> --conf <N> --source drive-by:build --file "$F" --line <n> [--anchor "$A"] --title "$T"` (`drive-by-findings.md`; `backlog-protocol.md` "Filing from a skill", **Adversarial review**; `<C>` is the drive-by tag the finding qualifies for; the anchor as for the WARNING command above; assign `"$R"`, `"$F"` and `"$T"` before the call, and `"$A"` only when you pass `--anchor`, as "Free text goes through a variable" in that section says; an empty value you pass is a bug, and `backlog-add` refuses a missing required field (`REFUSED missing-field:<f>`)). The helper's bars may keep it in the backlog, keep it in the ledger only, or discard it, so report what it printed. Each one it kept counts, under its tag, in the `Drive-by: N recorded (…)` line and the `~/.zuvo/log-drive-by` receipt of the drive-by step below. The adversarial review found a real problem — don't dismiss it just because it existed before your changes.
 
 ### 4.5 Backlog Persistence
 
@@ -819,7 +820,7 @@ not invent ideas to inflate it). The receipt makes the un-gated step's silence a
 
 ### 4.7 Knowledge Curation
 
-After all work is done (code written, tests passing, CQ/Q scored), run the knowledge curation protocol from `knowledge-curate.md`. **Append only to an existing `knowledge/` directory.** A repo with none gets none: print `[KNOWLEDGE] none-in-repo — not created` and skip (the live test committed `knowledge/decisions.jsonl` into repos that had no knowledge base):
+After all work is done (code written, tests passing, CQ/Q scored), run the knowledge curation protocol from `knowledge-curate.md`. **Append only to an existing `knowledge/` directory** (resolved at the MAIN checkout root, `MAIN_ROOT` per `knowledge-curate.md`, not the worktree). A repo with none gets none: print `[KNOWLEDGE] none-in-repo — not created` and skip (the live test committed `knowledge/decisions.jsonl` into repos that had no knowledge base):
 
 ```
 WORK_TYPE = "implementation"
@@ -844,7 +845,7 @@ After verify + acceptance proofs pass (and ONLY then), write the content-keyed r
 artifact `memory/reviews/<base7>..<head7>-<slug>.md` (in a linked worktree with no `memory/`, the main
 checkout's — `review-artifact.md` → Path; never create `memory/` there) carrying the machine-readable
 `range:` / `files:` / **`adversarial:`** header per `../../shared/includes/review-artifact.md`.
-Compute the range base as the `BUILD_BASE` SHA printed in 3.1 (HEAD before the first edit), range `<BUILD_BASE>..HEAD`, never `merge-base HEAD <default-branch>`: on the default branch (or any branch already at the default tip) that merge-base is HEAD itself and the range is empty (four live-test runs each had to invent a base). Use the merge-base only when it is OLDER than `BUILD_BASE` (`git merge-base --is-ancestor`). Compute it worktree-safe (`git -C "$repo_root" …`)
+Compute the range base as the `BUILD_BASE` SHA printed in 3.1 (HEAD before the first edit), range `<BUILD_BASE>..HEAD`, never `merge-base HEAD <default-branch>`: on the default branch (or any branch already at the default tip) that merge-base is HEAD itself and the range is empty (four live-test runs each had to invent a base). In a repo with no commit before the build, `BUILD_BASE` is the empty-tree hash and there is no range: skip the artifact and print `[ARTIFACT] n/a (no base commit)`. Compute it worktree-safe (`git -C "$repo_root" …`)
 and list the production files this build touched in `files:` (or `*`). Set `adversarial:` to the
 `zuvo/proofs/build-<slug>-adversarial.txt` you saved with `--artifact` in Phase 4.4 — the
 pipeline-entry gate now REQUIRES a real proof (`pg_artifact_proven`: the file must hold ≥2
@@ -927,8 +928,8 @@ VERDICT: PASS / WARN / FAIL / BLOCKED / ABORTED only.
 CQ: LIGHT → `critical-only`, STANDARD+ → `N/<applicable>` (40-gate set).
 Q: LIGHT → `critical-only`, STANDARD+ → `N/<applicable>` (25-gate set).
 TASKS: number of production files created + modified.
-DURATION: `light` / `standard` / `deep` (tier label). Never a wall-clock time (`35min`): that value in the last column (TIER) is rejected by `append-runlog`.
-TIER (last column): `LIGHT` / `STANDARD` / `DEEP`.
+DURATION (field 8): `light` / `standard` / `deep`, the tier label in lowercase, never a wall-clock time.
+TIER (field 13, last column): `LIGHT` / `STANDARD` / `DEEP`, uppercase. Neither field is a time: a duration such as `35min` in the TIER column is rejected by `append-runlog`.
 NOTES: `[TIER] feature description` (max 80 chars).
 
 
