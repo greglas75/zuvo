@@ -493,7 +493,7 @@ The contract prevents weak tests at the source: missing branches, tautological o
 Requirements:
 - New functions, components, endpoints, and hooks need tests.
 - Mock only external boundaries (HTTP, database, email, time, randomness).
-- **Table rows first.** One test per behaviour, plus one table (`it.each` / parametrised) for the input family (boundaries, empty/null, invalid values). A new case of an existing behaviour is a new table row, not a new test. Do not add a test for each side of a branch: one row can cover both, and a branch the public API cannot reach gets no test (`unreachable via public API: <why>`, citing the code path; Q11 is scored `N/A` for that branch, not 0).
+- **Table rows first.** One test per behaviour; an input family (boundaries, empty/null, invalid values) is ONE table test (`it.each` / parametrised) and counts as the one behaviour it covers. A new case of an existing behaviour is a new table row, not a new test. Do not add a test for each side of a branch: one table with two rows covers both, and a branch the public API cannot reach gets no test (`unreachable via public API: <why>`, citing the code path; Q11 is scored `N/A` for that branch, not 0).
 - Run the mental mutation check: simulate 5 mutations (negate condition, remove guard, swap operator, change return value, change error type). If a mutation survives, extend an existing test or table row first; a new test only for a new behaviour.
 - Run tests and confirm they pass.
 
@@ -503,7 +503,7 @@ Requirements:
 
 1. Count added source lines (production files, blank and comment lines excluded) and added test lines (`git diff --numstat <BUILD_BASE sha> -- <files>`, the literal SHA printed in 3.1 because a shell variable does not survive to the next call; `wc -l` for a new file; blank and comment lines are excluded on both sides; a rough count is enough). Source `S = 0` (config, docs, a pure refactor): the ratio is `N/A`, print `[TEST-VOLUME] N/A (no source lines added)` and judge by behaviours. Print `[TEST-VOLUME] tests <T> / source <S> = <r>x (line 1.5x)`.
 2. `r` at or below 1.5: continue. A source change under about 20 lines is judged by step 3, not by the ratio: one test per behaviour plus one table.
-3. `r` above 1.5, or a source change under 20 lines with more tests than behaviours: print `[TEST-VOLUME: <r>x]` and STOP. Before the commit: merge tests THIS build added for one behaviour into table rows, delete every test this build added that cannot name the bug it catches (tests that existed before are not touched), re-measure. What remains above the line is allowed only when each remaining test is listed with the one-line bug it catches (in the commit body and the BUILD COMPLETE block). **No commit while a test this build added has no nameable bug.**
+3. `r` above 1.5, or a source change under 20 lines with more test blocks than behaviours (a table counts as one): print `[TEST-VOLUME: <r>x]` and STOP. Before the commit: merge tests THIS build added for one behaviour into table rows, delete every test this build added that cannot name the bug it catches (tests that existed before are not touched), re-measure. What remains above the line is allowed only when each remaining test is listed with the one-line bug it catches (in the commit body and the BUILD COMPLETE block). **No commit while a test this build added has no nameable bug.**
 4. After the stop, a test is added only with a named bug (an adversarial finding, a surviving mutation, a test-audit gap). The 4.6b gate is held to the same rule. Tests added in 4.4 (adversarial fixes) or 4.6b count too: print `[TEST-VOLUME]` again immediately before the `git add` of 4.6 and of any later test commit.
 5. More than 3 tests left above the line with only a justification each: the verdict is WARN, not PASS.
 
@@ -540,7 +540,7 @@ Proceed to Phase 4 when self-evaluations pass.
 
 ### 4.1 Independent Auditors (DEEP only)
 
-Dispatch two read-only agents in parallel. **Without sub-agent dispatch** (Antigravity, Cursor, Codex single-agent, a non-interactive host, or a dispatch that did not return): run the two auditor prompts below inline, one after the other, in the same turn — print `[CHECKPOINT: switching to independent auditor role]` before each, `performed inline (no sub-agent dispatch)` after, and continue to 4.2. Never end the turn on "dispatching" and never wait for an agent that was not started.
+Dispatch two read-only agents in parallel. **Without sub-agent dispatch** (Antigravity, Cursor, Codex single-agent, a host where dispatch is not authorized, or a dispatch that did not return): run the two auditor prompts below inline, one after the other, in the same turn — print `[CHECKPOINT: switching to independent auditor role]` before each, `performed inline (no sub-agent dispatch)` after, and continue to 4.2. Never end the turn on "dispatching" and never wait for an agent that was not started.
 
 #### Test Quality Auditor
 
@@ -789,7 +789,7 @@ The include dispatches the REAL `Skill(zuvo:test-audit …)` on that scope, fixe
 tier A in-run (strengthening only, separate `test:` commit after the 4.6 feature commit, suites
 re-run green), re-audits (max 2 iterations), and prints `[GATE: test-quality] PASS|WARN|N/A` with
 the on-disk `zuvo/audits/` report path as proof of dispatch — an inline Q-rescoring pass reported
-as this gate is a substituted gate = INVALID. **If the host cannot dispatch the skill or a sub-agent** (Antigravity, Cursor, a non-interactive run): run it inline in this turn — read the test-audit skill, follow its steps and write its report to `zuvo/audits/` (that report path is the proof) — and never end the turn waiting for an agent that was not started (a live-test run timed out that way). Below-A after the cap → WARN, each
+as this gate is a substituted gate = INVALID. **If the host cannot dispatch the skill or a sub-agent** (Antigravity, Cursor, a host where dispatch is not authorized): run it inline in this turn — read the test-audit skill, follow its steps and write its report to `zuvo/audits/` (that report path is the proof) — and never end the turn waiting for an agent that was not started (a live-test run timed out that way). Below-A after the cap → WARN, each
 below-A file recorded once through `backlog-add` with `--source build` as the include's step 5
 prints it (whole-file), never silence. **LIGHT tier:** skip and print `[GATE: test-quality] SKIPPED (LIGHT tier — inline
 Q check per 3.5)` — the tier table is the authority; do not silently omit the line.
@@ -876,7 +876,7 @@ COMPLETION GATE CHECK
 [ ] Test volume (3.4b): `[TEST-VOLUME] …` printed before the commit; above 1.5x only after the stop, every remaining test listed with the bug it catches
 [ ] Comment pass (4.2c): [GATE: comment-pass] PASS run=<id> (ledger-verified), N/A (no files written) or N/A (run=<id> no audited source); every CHECK claim listed as CHECK settled:; re-run before every git add that follows a later write (4.4 fixes, 4.6b test fixes); its comment_pass: line pasted into the retro Telemetry block
 [ ] Adversarial review ran and findings handled
-[ ] Test Quality Gate (4.6b, STANDARD+): [GATE: test-quality] PASS|WARN|N/A printed with a REAL zuvo/audits test-audit report path (inline Q-rescoring is a substituted gate = INVALID); below-A files fixed in-run as a test: commit or WARN with each one recorded through backlog-add; LIGHT prints the explicit SKIPPED line
+[ ] Test Quality Gate (4.6b, STANDARD+): [GATE: test-quality] PASS|WARN|N/A printed with a REAL zuvo/audits test-audit report path (inline Q-rescoring without that report is a substituted gate = INVALID; the inline run of the test-audit skill that writes its report is valid); below-A files fixed in-run as a test: commit or WARN with each one recorded through backlog-add; LIGHT prints the explicit SKIPPED line
 [ ] Acceptance Proofs (Phase 4.2b) — every AP ran and VERIFIED, artifact paths recorded
 [ ] All verification commands ran and exited 0
 [ ] Documentation created/updated (per documentation-mandate.md) or explicit [DOC: N/A — <reason>]
@@ -896,6 +896,9 @@ Feature: [description]
 Tier: [LIGHT / STANDARD / DEEP]
 Files created: [N] | Files modified: [N]
 Tests: [N files], all passing
+Test volume: [`[TEST-VOLUME] …` line; the bug each test above 1.5x catches, one line each]
+Deferred (pre-existing / out-of-request): [one line each, with the id `backlog-add` printed | none]
+Changelog/docs: [files updated | `changelog: none-in-repo`]
 Verification: tests PASS [| types PASS] [| lint PASS]
 CQ: [critical gates PASS | score/applicable on N files]
 Q: [critical gates PASS | score/applicable on N test files]

@@ -149,7 +149,7 @@ TEST CONTRACT: [production-file-path]
 After filling the contract, verify:
 
 - [ ] Every reachable branch side from section 1 is covered by a test or a table row in section 6 (a side marked `unreachable via public API: <why>` counts as covered)
-- [ ] Every error path from section 2 has a dedicated test in section 6
+- [ ] Every error path from section 2 is covered by a test or a table row in section 6
 - [ ] No expected value in section 3 is sourced from implementation output
 - [ ] Every mock in section 4 has a CalledWith assertion planned
 - [ ] All 5 mutations in section 5 have a catching test identified

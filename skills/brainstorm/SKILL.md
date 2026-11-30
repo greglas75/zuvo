@@ -513,7 +513,7 @@ If the spec describes only an internal subsystem with no end-user flow (e.g., a 
 
 ## Rollback Strategy
 
-[How to disable or revert this feature, and what happens to data. State which applies: a plain revert, a config switch the project ALREADY has, or a NEW kill switch — a new flag only when the change is risky to ship dark, with the reason. "No new flag: revert the commit" is a valid answer; do not invent a runtime flag for a requested feature. Also state fallback behavior and data preservation during rollback.]
+[How to disable or revert this feature, and what happens to data. State which applies: a plain revert, a config switch the project ALREADY has, or a NEW kill switch — a new flag only when the change is risky to ship dark, with the reason. "No new flag: revert the commit" is a valid answer; do not invent a runtime flag when a plain revert suffices. Also state fallback behavior and data preservation during rollback.]
 
 ## Backward Compatibility
 
@@ -616,7 +616,7 @@ The spec MUST NOT transition from `Reviewed` to `Approved` until the `## Adversa
 
 ### Step 3c: Commit the spec
 
-Commit the spec ALONE, unless the user said not to commit: `git add docs/specs/<file>` then `git commit -m "docs(spec): <topic>" -- docs/specs/<file>` (the path after `--` commits only that file even when the user has other paths staged; match the repo's commit style). Stage nothing else — not the other paths in `git status`, not a generated `.zuvo/` or `zuvo/` folder. No push. Async: commit here, after Step 3b, so the commit holds the final adversarial result. Interactive: commit here too, and again after Step 4 if approval changes the status (the commit is the skill's own output, not a destructive action). A spec left uncommitted was seen in 2 of 11 live-test runs; the same executor committed in others.
+Commit the spec ALONE, unless the user said not to commit: `git add docs/specs/<file>` then `git commit -m "docs(spec): <topic>" -- docs/specs/<file>` (the path after `--` commits only that file even when the user has other paths staged; match the repo's commit style). Stage nothing else — not the other paths in `git status`, not a generated `.zuvo/` or `zuvo/` folder. No push. Async: commit here, after Step 3b, so the commit holds the final adversarial result. Interactive: the commit follows the host's commit rule (`env-compat.md`, "Commit: Ask user"): commit once, when the user approves in Step 4, with the status `Approved`; if the user declines to commit, skip it. A spec left uncommitted was seen in 2 of 11 live-test runs; the same executor committed in others.
 
 ### Step 4: User Approval
 
@@ -663,7 +663,7 @@ COMPLETION GATE CHECK
 [ ] Adversarial review ran (--mode spec) — not skipped
 [ ] Spec status is Approved (interactive) or Reviewed (async)
 [ ] Spec saved to docs/specs/ with spec_id populated
-[ ] Spec committed alone (Step 3c: `docs(spec): <topic>`, nothing else staged) — or the user said not to commit
+[ ] Spec committed alone (Step 3c: `docs(spec): <topic>`, nothing else staged; interactive: after the Step 4 approval) — or the user said not to commit
 [ ] Drive-by findings recorded per drive-by-findings.md: the `Drive-by: N recorded (…)` line and every SEC in the final summary, and the `~/.zuvo/log-drive-by` receipt written — zeros allowed
 [ ] Retrospective bash appends EXECUTED (retros.log + retros.md) — printing markdown is not enough
 [ ] append-runlog wrapper invoked and exited 0
