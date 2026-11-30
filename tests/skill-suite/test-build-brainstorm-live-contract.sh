@@ -81,7 +81,7 @@ lacks $BR 'Must include: kill switch mechanism' \
   'D7: the forced kill switch is gone'
 has $BR '### Step 3c: Commit the spec' \
   'D8: spec commit was silent (2 of 11 runs left it uncommitted)'
-has $BR '`<VERDICT>`: `PASS`' \
+has $BR '`<VERDICT>`, first match wins: `BLOCKED`' \
   'D10: run-line verdict vocabulary (PASS/WARN/REVIEWED differed for the same outcome)'
 has $BR 'partial:<n>/<m>' \
   'D10: adversarial_review values were free text'
@@ -108,5 +108,12 @@ has $BR '" -- docs/specs/<file>' \
   'D8: the spec commit names its path, so a user-staged file is not swept in'
 has $B 'OR the inline pass ran (`independence: none (inline)`) with its score printed' \
   'D6: an inline auditor is not reported as an independent agent'
+
+has $BR 'items moved to `Out of Scope` because the request did not ask for them do not count' \
+  'D10: a residual CRITICAL or open warning gives WARN; scope-fenced warnings do not penalise scope discipline'
+lacks $SR '- Is fallback behavior specified (what happens when feature is disabled)?' \
+  'D7: the C11 fallback question must not presume a toggle exists'
+has $B 'fix if it is on a line this build changes (or the requested behaviour needs it)' \
+  'D2: a WARNING fix stays inside the scope fence'
 
 exit $fail

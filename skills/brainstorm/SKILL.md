@@ -601,7 +601,7 @@ Wait for complete output. Then update the spec's `## Adversarial Review` section
   artifacts, a document review has no `pg_artifact_proven` backstop, so this table is the only
   thing standing between a truncated review and an approved spec.
 - **`status: "suspended"` (exit 125)** — the host slept mid-run, so nothing was actually attempted. Re-invoke the pass once; only if the retry is also 125 fall back to `adversarial_review: skipped-timeout`. Do not describe this as a provider outage.
-- **`status: "partial"` (exit 0)** — some providers returned, others timed out (`timeout_count > 0`). Set `adversarial_review: partial (N/M providers)` and surface the timeout_count in the spec's `## Adversarial Review` section so reviewers know coverage was reduced.
+- **`status: "partial"` (exit 0)** — some providers returned, others timed out (`timeout_count > 0`). Set `adversarial_review: partial:<n>/<m>` (n answered of m asked) and surface the timeout_count in the spec's `## Adversarial Review` section so reviewers know coverage was reduced.
 - **exit 1 with EMPTY stdout AND empty stderr, and no new line in `~/.zuvo/adversarial.log`** — the
   providers were never dispatched at all. This is not a failed review, it is a review that did not
   happen, and it reads identically to a clean pass if you only check the exit code. The usual cause
@@ -697,7 +697,7 @@ If gate check skips (only valid when literally 1-2 tool calls were made): print 
 ### Append run line via wrapper (REQUIRED)
 
 Run-line vocabulary (the same for every brainstorm run):
-- `<VERDICT>`, first match wins: `BLOCKED` (no spec written, or written but the run stopped before it reached `Reviewed`); `WARN` (`Reviewed`/`Approved` with an open warning, or `adversarial_review` is `partial:*`, `single-provider-only`, `skipped-*` or `incomplete-truncated`); `PASS` (otherwise).
+- `<VERDICT>`, first match wins: `BLOCKED` (no spec written, or written but the run stopped before it reached `Reviewed`); `WARN` (`Reviewed`/`Approved` with an open finding: a CRITICAL accepted as a trade-off or a WARNING left in `Open Questions` that the request itself needs; items moved to `Out of Scope` because the request did not ask for them do not count; or `adversarial_review` is `partial:*`, `single-provider-only`, `skipped-*` or `incomplete-truncated`); `PASS` (otherwise).
 - `<TIER>`: `-` (brainstorm has no tier; never `SPEC`).
 - Field 8 is the constant `3-phase`.
 
