@@ -453,15 +453,15 @@ fi
 # labelled sections, and (5) forbid writing a plan without the record.
 echo "---- phase1 record (D5) ----"
 P1_PHASE="$(awk '/^## Phase 1: Architecture Analysis/{f=1;next} f && /^## /{exit} f{print}' "$FILE")"
-P1_TMPL="$(awk '/^```markdown/{f=1} f && /^## Architecture Summary/{exit} f{print}' "$FILE")"
-for tok in '`dispatched`' '`inline`' '`light-mode(<criteria>)`' '### Architect' '### Tech Lead' '### QA' 'no `**phase1:**` record, no final plan'; do
-  if printf '%s\n' "$P1_PHASE" | grep -qiF -- "$tok"; then
+P1_TMPL="$(awk '/^### Plan Document Structure/{s=1} s && /^```markdown/{f=1;next} f && (/^## Architecture Summary/ || /^```$/){exit} f{print}' "$FILE")"
+for tok in '`dispatched`' '`inline`' '`light-mode(<criteria>)`' '`### Architect`' '`### Tech Lead`' '`### QA`' 'no `**phase1:**` record, no final plan' 'Phase 1: files read'; do
+  if printf '%s\n' "$P1_PHASE" | grep -qF -- "$tok"; then
     pass "(P1-a) Phase 1 section carries [$tok]"
   else
     bad "(P1-a) Phase 1 section is missing [$tok] — a host without dispatch has no inline path"
   fi
 done
-if printf '%s\n' "$P1_TMPL" | grep -qF '**phase1:** '; then
+if printf '%s\n' "$P1_TMPL" | grep -q '^\*\*phase1:\*\* \['; then
   pass "(P1-b) plan header template has a **phase1:** line"
 else
   bad "(P1-b) plan header template has no **phase1:** line"
@@ -470,6 +470,12 @@ if printf '%s\n' "$GATE" | grep -qF '`**phase1:** dispatched | inline | light-mo
   pass "(P1-c) Completion Gate Check requires the **phase1:** record"
 else
   bad "(P1-c) Completion Gate Check does not require the **phase1:** record"
+fi
+
+if grep -qF '`**phase1:** dispatched | inline | light-mode(<criteria>)`' "$ROOT/skills/plan/agents/plan-reviewer.md"; then
+  pass "(P1-d) plan-reviewer fails a plan with no **phase1:** record"
+else
+  bad "(P1-d) plan-reviewer has no **phase1:** check — a skipped Phase 1 reaches Reviewed unchallenged"
 fi
 
 echo "----"
