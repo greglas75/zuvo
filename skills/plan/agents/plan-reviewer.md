@@ -140,7 +140,7 @@ Can each task be executed independently (with its dependencies satisfied) and pr
 - If a task modifies an existing file, verify that the existing tests for that file are not broken without also being updated in the same task
 - The plan must include a `## Review Trail` section. A placeholder cross-model entry is acceptable before adversarial review; a missing section is a FAIL.
 - The plan must not imply `Reviewed` status without a converged reviewer pass on the current revision
-- The header must carry `**phase1:** dispatched | inline | light-mode(<criteria>)`. A missing record, or a `light-mode` value on a spec-driven, >5-task or new-public-contract plan, is a FAIL (Phase 1 was skipped).
+- The header must carry `**phase1:** dispatched | inline | light-mode(<criteria>)`. A missing record is a FAIL (Phase 1 was skipped). A `light-mode` value is a FAIL on a spec-driven plan, more than 5 tasks, a new public contract, more than 7 files in the Task `Files:` lines, or no `Phase 1 files read:` line in the Review Trail. For `dispatched` and `inline`, Architecture Summary, Technical Decisions and Quality Strategy must name real repo file paths or symbols; boilerplate that could describe any repo means Phase 1 did not run: FAIL.
 
 ### 9. Provided-design fidelity (when the user supplied a design artifact)
 

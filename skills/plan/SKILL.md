@@ -193,13 +193,13 @@ and report its actual independence or an unmet requirement.
 
 No sub-agents changes HOW the three roles run, never WHETHER. "I cannot dispatch" is the reason for `inline`, not for skipping.
 
-**Light mode (small scope):** inline planning input (no spec doc), ≤5 tasks (excluding fixtures/data files), no new public contract, AND ≤7 files that you can analyse directly (CodeSift on an indexed repo; if CodeSift is unavailable or indexing is not permitted, Read/Grep over those files and record `codesift: unavailable` in the Review Trail). Then you MAY analyse directly and skip the fan-out; write `**phase1:** light-mode(inline-input, <=5-tasks, no-new-contract, <=7-files)`. Spec-driven, >5-task and new-contract plans never qualify. The plan-reviewer (Phase 3) and cross-model validation still run.
+**Light mode (small scope):** inline planning input (no spec doc), ≤5 tasks (excluding fixtures/data files), no new public contract, AND ≤7 files that you can analyse directly (CodeSift on an indexed repo; if CodeSift is unavailable or indexing is not permitted, Read/Grep over those files and record `codesift: unavailable` in the Review Trail). Then you MAY analyse directly and skip the fan-out; write `**phase1:** light-mode(inline-input, <=5-tasks, no-new-contract, <=7-files)` and, in the Review Trail, `Phase 1 files read: <paths>` (a light-mode plan with no such list is incomplete). Spec-driven, >5-task and new-contract plans never qualify. The plan-reviewer (Phase 3) and cross-model validation still run.
 
 **Inline path (`phase1: inline`).** Read `agents/architect.md`, `agents/tech-lead.md` and `agents/qa-engineer.md`. In this turn, one after another, each reading the sections above it, do each role's analysis (CodeSift, else Read/Grep) and print its section before starting the next:
 
 - `### Architect`: components with real file paths, the interfaces and call sites the change touches, dependency direction, blast radius.
 - `### Tech Lead`: the patterns and existing code to reuse, at least one trade-off with the alternative rejected, the file structure.
-- `### QA`: testability per AC or goal, the existing test pattern to follow, risk areas, the test strategy.
+- `### QA`: testability per AC or goal, the existing test pattern to follow (or what you inspected and found none), risk areas, the test strategy.
 
 A section that names no file path or symbol from the repo is empty: redo it. Phase 1.4 (Team Lead synthesis) then builds on the three sections exactly as it would on three agent reports.
 
@@ -207,7 +207,7 @@ A section that names no file path or symbol from the repo is empty: redo it. Pha
 
 **Gate: no `**phase1:**` record, no final plan.** Do not write the plan file as `Draft`, `Reviewed` or `Approved` until the header carries one of the three values and it is true: `dispatched` needs three agent reports, `inline` needs the three printed sections, `light-mode(...)` needs every criterion to hold. A plan without the record (or with a `light-mode` value whose criteria do not hold) is incomplete: run Phase 1 first.
 
-Run the 3 roles SEQUENTIALLY (dispatched agents or the inline path). Each role receives the output of the previous agent(s) as input context. The 4th step is performed by you (the main agent) as Team Lead synthesis.
+Unless Light mode holds, run the 3 roles SEQUENTIALLY (dispatched agents or the inline path). Each role receives the output of the previous agent(s) as input context. The 4th step is performed by you (the main agent) as Team Lead synthesis.
 
 The sequential order is mandatory because each agent's analysis depends on what came before: the Architect maps the terrain, the Tech Lead makes decisions based on that map, and the QA Engineer assesses testability of those decisions.
 
@@ -244,7 +244,7 @@ generates their profiles. What it does not have is a second MODEL: a codex threa
 analysing a codex author shares its blind spots, so the roles below are performed HERE — read the
 agent's instruction file and do that analysis in this context.
 
-Record `**phase1:** inline` and follow the inline path above.
+Unless Light mode holds, record `**phase1:** inline` and follow the inline path above.
 
 Mechanical workers are the other case and DO dispatch (see `env-compat.md`), with one bounded wait.
 The old wording said SINGLE-AGENT ONLY and forbade every dispatch; agents quoted it as the reason

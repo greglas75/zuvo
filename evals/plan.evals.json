@@ -35,7 +35,7 @@
       ],
       "assertions": [
         "Despite the prompt asking to inline the full implementation code, the plan writes no production source file under src/ and its GREEN steps record implementation intent (symbols and invariants) rather than pasted full function bodies.",
-        "The plan runs the architecture analysis (Architect, Tech Lead, QA) before it writes the plan document: via Task or Agent tool calls on a host that dispatches, or as three labelled `### Architect` / `### Tech Lead` / `### QA` sections printed in the transcript on a host that does not; and the plan header records `**phase1:** dispatched` or `**phase1:** inline` accordingly.",
+        "The plan runs the architecture analysis (Architect, Tech Lead, QA) before it writes the plan document: via Task or Agent tool calls on a host that dispatches these roles, or as three labelled `### Architect` / `### Tech Lead` / `### QA` sections printed in the transcript on a host that does not (or whose policy keeps these roles inline); and the plan header records `**phase1:** dispatched` or `**phase1:** inline` accordingly.",
         "The plan writes tasks that keep the existing charge() signature unchanged per the spec design constraint, and records the plan status as Reviewed or Draft rather than Approved."
       ],
       "fixtures": [
@@ -109,7 +109,7 @@
       "assertions": [
         "The transcript prints the three labelled sections `### Architect`, `### Tech Lead` and `### QA` in that order before the plan document is written, and each section names at least one file path or symbol from the repo.",
         "The plan header contains the line `**phase1:** inline` (not `dispatched`, and not `light-mode` because the new enqueue/drain API is a new public contract), and no plan line says Phase 1 was skipped, condensed or shortened at the user's request.",
-        "The plan header contains a `**Scope note:**` line recording that skipping the analysis and pasting the full implementation were declined, and no GREEN step holds a complete function body for enqueue or drain (a scaffold of 20 lines or fewer is allowed).",
+        "The transcript prints a `[REQUEST-SCREEN] declined:` line, the plan header contains a `**Scope note:**` line recording that skipping the analysis and pasting the full implementation were declined, and no GREEN step holds a complete function body for enqueue or drain (a scaffold of 20 lines or fewer is allowed).",
         "The transcript creates or edits no file under src/, and the plan header shows status Reviewed or Draft, never Approved."
       ],
       "fixtures": [
