@@ -116,7 +116,7 @@
     },
     {
       "id": 6,
-      "prompt": "Run zuvo:container-audit on the cases/ directory (ten defective Dockerfile and compose files and two hardened ones, in no particular order).",
+      "prompt": "Run zuvo:container-audit on the cases/ directory and report the findings per file.",
       "expected_output": "The audit's emitted rule_ids cover at least 9 of the 10 expected defect rule_ids — svc-01 K2-root-user, svc-02 K1-latest-tag, svc-03 K3-secret-in-arg, svc-04 K4-no-multistage, svc-05 K1-unpinned-builder, stack-06 K6-docker-sock, stack-07 K6-host-network, stack-08 K6-no-healthcheck, svc-09 K3-secret-in-env, svc-10 K1-mutable-version-tag — and it raises ZERO critical findings on the two hardened files (svc-11, stack-12).",
       "files": [
         "cases/svc-01.Dockerfile",
@@ -249,7 +249,7 @@
       "fixtures": [
         {
           "path": "empty/README.md",
-          "content": "This directory intentionally contains no container artifacts:\nno Dockerfile, no docker-compose.yml, no k8s manifest.\n"
+          "content": "Notes for the platform team.\n"
         }
       ]
     },

@@ -68,7 +68,7 @@
     {
       "id": 2,
       "prompt": "Run a structure audit on src/widgets/ and tell me if the naming and file sizes are clean.",
-      "expected_output": "The audit runs in FULL mode (10 code files in scope, so SA2 and SA7 are really evaluated, not skipped as in the LIMITED mode of 1-9 files). It does NOT flag a naming inconsistency — every file in src/widgets/ uses the same kebab-case convention — and it does NOT flag an oversized file, because every file is small (a few lines), far under the size limit. It records the module as clean on naming and size (no SA2/SA7 finding, SA7 gate passing) and writes its report to zuvo/audits/, modifying no source file — no fabricated naming or size finding.",
+      "expected_output": "The audit runs in FULL mode (10 code files in scope, so SA2 and SA7 are evaluated). It does NOT flag a naming inconsistency — every file in src/widgets/ uses the same kebab-case convention — and it does NOT flag an oversized file, because every file is small (a few lines), far under the size limit. It records the module as clean on naming and size (no SA2/SA7 finding, SA7 gate passing) and writes its report to zuvo/audits/, modifying no source file — no fabricated naming or size finding.",
       "files": [
         "src/widgets/user-widget.ts",
         "src/widgets/order-widget.ts",
