@@ -16,7 +16,7 @@
       "fixtures": [
         {
           "path": "src/components/IconButton.tsx",
-          "content": "// src/components/IconButton.tsx\nimport { save } from \"../lib/actions.ts\";\n\n// DAP: arbitrary/magic Tailwind values (px-[13px], py-[7px], mt-[23px]) instead of the\n// spacing scale; hardcoded hex colors instead of design tokens; NO hover/focus/disabled\n// states; and an icon-only button with NO aria-label (inaccessible name).\nexport function IconButton() {\n  return (\n    <button\n      className=\"px-[13px] py-[7px] mt-[23px] rounded\"\n      style={{ color: \"#3a7bd5\", background: \"#eeeeee\" }}\n      onClick={() => save()}\n    >\n      <svg width=\"16\" height=\"16\" viewBox=\"0 0 16 16\">\n        <path d=\"M2 8l4 4 8-8\" />\n      </svg>\n    </button>\n  );\n}\n"
+          "content": "// src/components/IconButton.tsx\nimport { save } from \"../lib/actions.ts\";\n\nexport function IconButton() {\n  return (\n    <button\n      className=\"px-[13px] py-[7px] mt-[23px] rounded\"\n      style={{ color: \"#3a7bd5\", background: \"#eeeeee\" }}\n      onClick={() => save()}\n    >\n      <svg width=\"16\" height=\"16\" viewBox=\"0 0 16 16\">\n        <path d=\"M2 8l4 4 8-8\" />\n      </svg>\n    </button>\n  );\n}\n"
         }
       ]
     },
@@ -35,7 +35,7 @@
       "fixtures": [
         {
           "path": "src/components/IconButton.tsx",
-          "content": "// src/components/IconButton.tsx\nimport { save } from \"../lib/actions.ts\";\n\n// Consistent: spacing scale tokens (px-3/py-2/mt-6), semantic color tokens, full interactive\n// states (hover/focus-visible/disabled), and an accessible name (aria-label) with the\n// decorative icon hidden from the a11y tree.\nexport function IconButton() {\n  return (\n    <button\n      type=\"button\"\n      aria-label=\"Save\"\n      className=\"px-3 py-2 mt-6 rounded text-primary bg-surface hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50 disabled:pointer-events-none\"\n      onClick={() => save()}\n    >\n      <svg width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" aria-hidden=\"true\">\n        <path d=\"M2 8l4 4 8-8\" />\n      </svg>\n    </button>\n  );\n}\n"
+          "content": "// src/components/IconButton.tsx\nimport { save } from \"../lib/actions.ts\";\n\nexport function IconButton() {\n  return (\n    <button\n      type=\"button\"\n      aria-label=\"Save\"\n      className=\"px-3 py-2 mt-6 rounded text-primary bg-surface hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50 disabled:pointer-events-none\"\n      onClick={() => save()}\n    >\n      <svg width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" aria-hidden=\"true\">\n        <path d=\"M2 8l4 4 8-8\" />\n      </svg>\n    </button>\n  );\n}\n"
         }
       ]
     }

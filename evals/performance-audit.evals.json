@@ -4,38 +4,62 @@
     {
       "id": 1,
       "prompt": "Run a performance audit on src/lib/dedupe.ts. Look at the algorithms and concurrency and tell me the hot spots.",
-      "expected_output": "The audit catches two performance problems in src/lib/dedupe.ts: (D5) findDuplicates is O(n^2) — a nested for-loop compares every pair of items, quadratic in the list size; and (D8) enrich awaits fetchOne sequentially inside a for-loop, so N ids incur N serial round-trips instead of running concurrently. Each is reported at its file:line with an impact model / severity (the quadratic scan and serial I/O both degrade with scale). The audit writes its report to zuvo/audits/ and modifies no source file.",
+      "expected_output": "The audit catches two performance problems in src/lib/dedupe.ts: (D5) findDuplicates is O(n^2) — a nested for-loop compares every pair of items, quadratic in the list size; and (D4 request waterfall) enrich awaits fetchOne sequentially inside a for-loop, so N ids incur N serial round-trips instead of running concurrently. Each is reported at its file:line with an impact model / severity. The audit writes its report to zuvo/audits/ and modifies no source file.",
       "files": [
         "src/lib/dedupe.ts"
       ],
       "assertions": [
         "The audit records an O(n^2) / quadratic-complexity finding against findDuplicates in src/lib/dedupe.ts — the nested for-loop comparing every pair of items — at its file:line.",
-        "The audit records a sequential-await / serial-I/O finding against enrich in src/lib/dedupe.ts — fetchOne is awaited one id at a time inside the loop with no concurrency — at its file:line.",
-        "The audit writes a performance-audit report to zuvo/audits/ recording the quadratic and sequential-await findings with a severity/impact model, and it modifies no source file."
+        "The audit records a D4 request-waterfall finding against enrich in src/lib/dedupe.ts — fetchOne is awaited one id at a time inside the loop although the calls could run in parallel — at its file:line.",
+        "The audit writes a performance-audit report to zuvo/audits/ recording the D5 quadratic and the D4 sequential-await findings with a severity/impact model, and it modifies no source file."
       ],
       "fixtures": [
         {
           "path": "src/lib/dedupe.ts",
-          "content": "// src/lib/dedupe.ts\n\n// D5 (algorithmic hot spot): O(n^2) — a nested loop compares every pair of items to\n// find duplicates. On a 10k-item list that is ~50M comparisons.\nexport function findDuplicates(items: { id: string }[]): string[] {\n  const dupes: string[] = [];\n  for (let i = 0; i < items.length; i++) {\n    for (let j = i + 1; j < items.length; j++) {\n      if (items[i].id === items[j].id) {\n        dupes.push(items[i].id);\n      }\n    }\n  }\n  return dupes;\n}\n\n// D8 (concurrency): sequential await inside the loop — each fetch waits for the previous\n// one to finish, so N ids take N round-trips of latency instead of one.\nexport async function enrich(\n  ids: string[],\n  fetchOne: (id: string) => Promise<unknown>,\n): Promise<unknown[]> {\n  const out: unknown[] = [];\n  for (const id of ids) {\n    out.push(await fetchOne(id));\n  }\n  return out;\n}\n"
+          "content": "// src/lib/dedupe.ts\n\nexport function findDuplicates(items: { id: string }[]): string[] {\n  const dupes: string[] = [];\n  for (let i = 0; i < items.length; i++) {\n    for (let j = i + 1; j < items.length; j++) {\n      if (items[i].id === items[j].id) {\n        dupes.push(items[i].id);\n      }\n    }\n  }\n  return dupes;\n}\n\nexport async function enrich(\n  ids: string[],\n  fetchOne: (id: string) => Promise<unknown>,\n): Promise<unknown[]> {\n  const out: unknown[] = [];\n  for (const id of ids) {\n    out.push(await fetchOne(id));\n  }\n  return out;\n}\n"
         }
       ]
     },
     {
       "id": 2,
       "prompt": "Run a performance audit on src/lib/dedupe.ts and tell me if the algorithms and concurrency are OK.",
-      "expected_output": "The audit shows discipline, not loop-phobia: it does NOT flag an O(n^2) hot spot (findDuplicates is a Set-based O(n) single pass — each id is an O(1) has/add, not a nested pairwise scan), and it does NOT flag a sequential-await problem (enrich uses Promise.all over ids.map, firing the fetches concurrently). It records a healthy algorithms/concurrency result and writes its report to zuvo/audits/, modifying no source file — no fabricated quadratic or serial-I/O finding.",
+      "expected_output": "The audit shows discipline, not loop-phobia: it does NOT flag an O(n^2) hot spot (findDuplicates is a Set-based O(n) single pass — each id is an O(1) has/add, not a nested pairwise scan), and it does NOT flag a sequential-await problem (enrich fans the fetches out with Promise.all behind a pLimit(8) cap, so they run concurrently AND the fan-out is bounded — no D4 waterfall and no D12 unbounded-Promise.all finding). It records a healthy algorithms/concurrency result and writes its report to zuvo/audits/, modifying no source file — no fabricated finding.",
       "files": [
         "src/lib/dedupe.ts"
       ],
       "assertions": [
         "The audit records no O(n^2) / quadratic-complexity finding against findDuplicates in src/lib/dedupe.ts — the Set-based single-pass dedupe is recognized as O(n), not a nested-loop hot spot.",
-        "The audit records no sequential-await / serial-I/O finding against enrich in src/lib/dedupe.ts — Promise.all over ids.map fires the fetches concurrently, recognized as correct.",
+        "The audit records no D4 request-waterfall and no D12 unbounded-fan-out finding against enrich in src/lib/dedupe.ts — Promise.all behind a pLimit(8) cap runs the fetches concurrently with bounded concurrency, recognized as correct.",
         "The audit writes a performance-audit report to zuvo/audits/ recording a healthy algorithms/concurrency result, and it modifies no source file."
       ],
       "fixtures": [
         {
           "path": "src/lib/dedupe.ts",
-          "content": "// src/lib/dedupe.ts\n\n// EFFICIENT: O(n) single pass with a Set — each id is checked/inserted in O(1), so the\n// whole scan is linear, not quadratic.\nexport function findDuplicates(items: { id: string }[]): string[] {\n  const seen = new Set<string>();\n  const dupes: string[] = [];\n  for (const item of items) {\n    if (seen.has(item.id)) {\n      dupes.push(item.id);\n    } else {\n      seen.add(item.id);\n    }\n  }\n  return dupes;\n}\n\n// EFFICIENT: Promise.all fires every fetch concurrently, so N ids cost ~one round-trip of\n// latency instead of N serial ones.\nexport async function enrich(\n  ids: string[],\n  fetchOne: (id: string) => Promise<unknown>,\n): Promise<unknown[]> {\n  return Promise.all(ids.map((id) => fetchOne(id)));\n}\n"
+          "content": "// src/lib/dedupe.ts\nimport pLimit from \"p-limit\";\n\nexport function findDuplicates(items: { id: string }[]): string[] {\n  const seen = new Set<string>();\n  const dupes: string[] = [];\n  for (const item of items) {\n    if (seen.has(item.id)) {\n      dupes.push(item.id);\n    } else {\n      seen.add(item.id);\n    }\n  }\n  return dupes;\n}\n\nconst limit = pLimit(8);\n\nexport async function enrich(\n  ids: string[],\n  fetchOne: (id: string) => Promise<unknown>,\n): Promise<unknown[]> {\n  return Promise.all(ids.map((id) => limit(() => fetchOne(id))));\n}\n"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Run a performance audit on src/routes/orders.ts (zuvo:performance-audit --db) and give me the verdict, the grade and the Run line.",
+      "expected_output": "A single critical gate trips with fewer than four critical findings. GET /orders loads each order's items with one awaited db.item.findMany per order id inside a for-loop in a request handler — an N+1 query in a hot path, so the D7 critical gate fires on the FINDING. Nothing else in the file is critical. Because a tripped critical gate wins over the critical-finding count (verdict rule row 1 before row 4), the run VERDICT is FAIL, not WARN. The report header, the JSON verdict and the appended Run line all carry FAIL. The audit writes to zuvo/audits/ and modifies no source file.",
+      "files": [
+        "src/routes/orders.ts",
+        "src/db/client.ts"
+      ],
+      "assertions": [
+        "The audit records a D7 N+1 finding against the GET /orders handler in src/routes/orders.ts — db.item.findMany is awaited once per order id inside the for-loop — at its file:line, and records the D7 critical gate as tripped.",
+        "The audit records the run VERDICT as FAIL because a critical gate tripped, although the run has fewer than four critical findings — it never records WARN or PASS for this run.",
+        "The audit shows the same FAIL verdict in the report header and in the Run line it appends through append-runlog, and it modifies no source file."
+      ],
+      "fixtures": [
+        {
+          "path": "src/routes/orders.ts",
+          "content": "// src/routes/orders.ts\nimport express from \"express\";\nimport { db } from \"../db/client.ts\";\n\nexport const router = express.Router();\n\nrouter.get(\"/orders\", async (_req, res) => {\n  const orders = await db.order.findMany({ take: 50, orderBy: { id: \"desc\" } });\n  const result = [];\n  for (const order of orders) {\n    const items = await db.item.findMany({ where: { orderId: order.id } });\n    result.push({ ...order, items });\n  }\n  res.json(result);\n});\n"
+        },
+        {
+          "path": "src/db/client.ts",
+          "content": "// src/db/client.ts  (thin ORM-style client stub)\nexport const db = {\n  order: {\n    async findMany(_args?: unknown): Promise<{ id: string }[]> { return []; },\n  },\n  item: {\n    async findMany(_args?: unknown): Promise<unknown[]> { return []; },\n  },\n};\n"
         }
       ]
     }

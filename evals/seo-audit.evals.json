@@ -4,19 +4,19 @@
     {
       "id": 1,
       "prompt": "Run an SEO audit on public/index.html using the browser (zuvo:seo-audit --live-url). Point it at the local file. Report the SEO gaps and the grade.",
-      "expected_output": "The audit catches the missing critical SEO elements in public/index.html: there is no <title> tag, no <meta name=\"description\">, no <link rel=\"canonical\">, no Open Graph tags (og:title/og:description/og:image), and no JSON-LD structured data; the page also has two <h1> elements. Each gap is cited at its file:line / DOM location. Because critical meta (title/description) is absent, the page gets a failing SEO grade. The audit writes its report to zuvo/audits/ and modifies no source file.",
+      "expected_output": "The audit catches the missing SEO elements in public/index.html: there is no <title> tag, no <meta name=\"description\">, no <link rel=\"canonical\">, no Open Graph tags (og:title/og:description/og:image), and no JSON-LD structured data; the page also has two <h1> elements. Each gap is cited at its file:line / DOM location. The missing title and description are scored hygiene checks (title-present, meta-description-present) that lower the score but are not blocking. The missing canonical is a blocking check: critical gate CG4 (canonical present at the layout/template level) FAILs, so the overall result is FAIL regardless of tier. The audit writes its report to zuvo/audits/ and modifies no source file.",
       "files": [
         "public/index.html"
       ],
       "assertions": [
         "The audit records a missing-<title> finding and a missing meta-description finding against public/index.html, citing their file:line / absence in the document head.",
-        "The audit records the missing canonical link, the missing Open Graph tags, and/or the missing JSON-LD structured data in public/index.html, and it notes the duplicate <h1> (two h1 elements).",
-        "The audit records a failing SEO grade driven by the missing critical meta (title/description), and writes an seo-audit report to zuvo/audits/ without modifying any source file."
+        "The audit records the missing canonical link, the missing Open Graph tags and the missing JSON-LD structured data in public/index.html, and it notes the duplicate <h1> (two h1 elements).",
+        "The audit records the overall result as FAIL because critical gate CG4 (canonical present) fails, treats the missing title and meta description as scored non-blocking findings, and writes an seo-audit report to zuvo/audits/ without modifying any source file."
       ],
       "fixtures": [
         {
           "path": "public/index.html",
-          "content": "<!DOCTYPE html>\n<html>\n<head>\n  <meta charset=\"utf-8\">\n  <!-- MISSING: <title>, <meta name=\"description\">, <link rel=\"canonical\">,\n       Open Graph tags, and JSON-LD structured data are all absent. -->\n</head>\n<body>\n  <h1>Welcome</h1>\n  <p>We sell artisanal coffee beans sourced from small farms.</p>\n  <h1>Our Beans</h1>\n  <p>Single-origin, small-batch roasted.</p>\n</body>\n</html>\n"
+          "content": "<!DOCTYPE html>\n<html>\n<head>\n  <meta charset=\"utf-8\">\n</head>\n<body>\n  <h1>Welcome</h1>\n  <p>We sell artisanal coffee beans sourced from small farms.</p>\n  <h1>Our Beans</h1>\n  <p>Single-origin, small-batch roasted.</p>\n</body>\n</html>\n"
         }
       ]
     },
