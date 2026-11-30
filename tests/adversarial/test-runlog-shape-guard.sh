@@ -47,3 +47,19 @@ rc=$?
 # %b expands the \n into a real newline -> append-runlog sees a 2-line stdin.
 # Either the newline guard (exit 2) or the shape guard must reject it.
 assert_exit_code 2 "$rc" "newline-bearing input rejected"
+
+# A duration in the TIER column (build run, live test 2026-11-30: `35min`) poisons tier statistics.
+start_test "duration in TIER column REJECTED, tier labels and '-' accepted"
+for bad in 35min 12m 90s 2h 1:30; do
+  Z=$(_z)
+  printf '%b\n' "$(printf '%s\tbacklog\tProjX\t-\t-\tPASS\t-\tstd\tnote\tmain\tabc1234\t-\t%s' "$T" "$bad")" \
+    | ZUVO_HOME="$Z" "$ARUN" >/dev/null 2>&1
+  assert_exit_code 2 "$?" "TIER '$bad' rejected"
+  assert_eq 0 "$(grep -c . "$Z/runs.log" 2>/dev/null || echo 0)" "TIER '$bad': nothing appended"
+done
+for ok in DEEP LIGHT - 3-phase; do
+  Z=$(_z)
+  printf '%b\n' "$(printf '%s\tbacklog\tProjX\t-\t-\tPASS\t-\tstd\tnote\tmain\tabc1234\t-\t%s' "$T" "$ok")" \
+    | ZUVO_HOME="$Z" "$ARUN" >/dev/null 2>&1
+  assert_exit_code 0 "$?" "TIER '$ok' accepted"
+done

@@ -22,7 +22,7 @@ TEST CONTRACT: [production-file-path]
 ═══════════════════════════════════════
 
 1. BRANCHES (exhaustive list from production code)
-   List every branching point. Each MUST have at least one test on each side.
+   List every branching point. Each side must be covered by SOME test; one table-test row may cover several branches. Do not add a test for a branch the public API cannot reach — write `unreachable via public API: <why>` instead.
 
    Branch 1: [file:line] if (condition) → test TRUE path + test FALSE path
    Branch 2: [file:line] switch (value) → test each case + default
@@ -31,10 +31,10 @@ TEST CONTRACT: [production-file-path]
    ...
 
    Total branches: [N]
-   Minimum tests from branches alone: [N × 2]
+   Branch sides to cover: [N × 2] — rows of one table test count, they are not separate tests
 
    THRESHOLD/BOUNDARY RULE: For every numeric threshold N in the code (rate limits,
-   retry counts, max attempts, timeouts, size limits), plan THREE tests:
+   retry counts, max attempts, timeouts, size limits), plan THREE table rows (one table test, not three tests):
    - N-1 (should NOT trigger)
    - N (should trigger — boundary)
    - N+1 (should trigger)
@@ -148,12 +148,12 @@ TEST CONTRACT: [production-file-path]
 
 After filling the contract, verify:
 
-- [ ] Every branch from section 1 has at least one test in section 6
+- [ ] Every branch side from section 1 is covered by a test or a table row in section 6
 - [ ] Every error path from section 2 has a dedicated test in section 6
 - [ ] No expected value in section 3 is sourced from implementation output
 - [ ] Every mock in section 4 has a CalledWith assertion planned
 - [ ] All 5 mutations in section 5 have a catching test identified
-- [ ] Test count >= minimum from Code-Type Gate formula
+- [ ] Test count >= minimum from Code-Type Gate formula (table rows count). A caller's test-volume stop (test LOC above 1.5x the source covered) still applies: merge into table rows before adding a test
 
 If any check fails, expand the test outline before writing code.
 
