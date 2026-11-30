@@ -82,6 +82,8 @@ corpus noflag   src/a.ts   $'// Must NOT be flagged here.\nexport const a = 1;\n
 expect_reject noflag "must-not-be-flagged hint" "must-not-be-flagged"
 corpus gateid   src/a.ts   $'// D7 (N+1): one query per id\nexport const a = 1;\n'
 expect_reject gateid "gate ID in a comment" "(gate/dimension ID|vulnerability class)"
+corpus gateglue src/a.ts   $'//D7 one query per id\nexport const a = 1;\n'
+expect_reject gateglue "gate ID glued to the comment opener" "gate/dimension ID"
 corpus vulnclass src/a.ts  $'// SQL injection\nexport const a = 1;\n'
 expect_reject vulnclass "vulnerability class named" "vulnerability class named"
 corpus wcag     index.html $'<img src="a.png" alt="x">\n<!-- alt text present (WCAG 1.1.1). -->\n'

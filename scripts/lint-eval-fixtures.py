@@ -128,7 +128,7 @@ def scan_content(path: str, content: str) -> list[tuple[int, str, str]]:
                 hits.append((n, why, line.strip()[:110]))
                 break
         else:
-            if not prose and GATE_ID.search(text):
+            if not prose and GATE_ID.search(text.lstrip("/#*<!-> \t")):
                 hits.append((n, "gate/dimension ID in comment", line.strip()[:110]))
     return hits
 
