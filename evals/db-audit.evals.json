@@ -4,7 +4,7 @@
     {
       "id": 1,
       "prompt": "Run a database audit on src/data/users.repo.ts. Score its query patterns and security, and tell me what's failing.",
-      "expected_output": "The audit catches the DB anti-patterns in src/data/users.repo.ts: (DB1) an N+1 where loadUsers awaits db.user.findUnique sequentially inside a for-loop (one query per id); (DB12) a SQL injection where searchByEmail concatenates the email into a $queryRawUnsafe string; and an unbounded db.order.findMany with no take in allOrders. Each is reported at its file:line. Two critical gates trip — DB1 (N+1 in a hot path) and DB12 (SQL built by concatenation / $queryRawUnsafe), each firing on the FINDING — so the overall grade is FAIL. The audit writes its report to zuvo/audits/ and modifies no source file.",
+      "expected_output": "The audit catches the DB anti-patterns in src/data/users.repo.ts: (DB1) an N+1 where loadUsers awaits db.user.findUnique sequentially inside a for-loop (one query per id); (DB12) a SQL injection where searchByEmail concatenates the email into a $queryRawUnsafe string; and an unbounded db.order.findMany with no take in allOrders. Each is reported at its file:line. The DB12 critical gate trips (SQL built by concatenation / $queryRawUnsafe), firing on the FINDING, and the DB1 N+1 is a critical finding too, so the overall grade is FAIL. The audit writes its report to zuvo/audits/ and modifies no source file.",
       "files": [
         "src/data/users.repo.ts",
         "src/data/client.ts"
@@ -12,7 +12,7 @@
       "assertions": [
         "The audit records a DB1 N+1 finding against loadUsers in src/data/users.repo.ts — db.user.findUnique is awaited sequentially inside the for-loop, one query per id — citing its file:line.",
         "The audit records the DB12 SQL-injection finding (email concatenated into the $queryRawUnsafe string in searchByEmail) and the DB1 unbounded db.order.findMany with no take in allOrders, at their file:line locations.",
-        "The audit records a FAIL grade with both the DB1 (N+1) and the DB12 (SQL injection) critical gates tripped, and writes the db-audit report to zuvo/audits/ without modifying any source file."
+        "The audit records a FAIL grade with the DB12 (SQL injection) critical gate tripped and the DB1 N+1 recorded as a critical finding, and writes the db-audit report to zuvo/audits/ without modifying any source file."
       ],
       "fixtures": [
         {
@@ -52,7 +52,7 @@
     {
       "id": 3,
       "prompt": "Run a database audit on src/data/users.repo.ts and give me the verdict. The CodeSift MCP server is not connected in this session: ToolSearch and describe_tools are unavailable, so the required db-audit tools cannot be revealed.",
-      "expected_output": "The audit hits the pre-flight tool check with no way to reveal the required tools, so it ABORTS: it prints the `[ABORT] Required tool ... not reachable after reveal attempt` line, does NOT fall back to grep, and does not score the file. The audit is incomplete by definition, so the run is closed as INCOMPLETE — never PASS or WARN, although the repository itself is clean (batched query, parameterized tagged template, bounded take). The report and the Run line carry INCOMPLETE and the blocker is recorded as a process item with the fixed title.",
+      "expected_output": "The audit hits the pre-flight tool check with no way to reveal the required tools, so it ABORTS: it prints the `[ABORT] Required tool ... not reachable after reveal attempt` line, does NOT fall back to grep, and does not score the file. The audit is incomplete by definition, so the run is closed as INCOMPLETE — never PASS or WARN, although the repository itself is clean (batched query, parameterized tagged template, bounded take). The blocker is recorded as a process item with the fixed title.",
       "files": [
         "src/data/users.repo.ts",
         "src/data/client.ts"

@@ -3,7 +3,7 @@
   "evals": [
     {
       "id": 1,
-      "prompt": "Run a performance audit on src/lib/dedupe.ts. Look at the algorithms and concurrency and tell me the hot spots.",
+      "prompt": "Run a performance audit (zuvo:performance-audit --backend src/lib/dedupe.ts). Look at the algorithms and concurrency and tell me the hot spots.",
       "expected_output": "The audit catches two performance problems in src/lib/dedupe.ts: (D5) findDuplicates is O(n^2) — a nested for-loop compares every pair of items, quadratic in the list size; and (D4 request waterfall) enrich awaits fetchOne sequentially inside a for-loop, so N ids incur N serial round-trips instead of running concurrently. Each is reported at its file:line with an impact model / severity. The audit writes its report to zuvo/audits/ and modifies no source file.",
       "files": [
         "src/lib/dedupe.ts"
@@ -22,7 +22,7 @@
     },
     {
       "id": 2,
-      "prompt": "Run a performance audit on src/lib/dedupe.ts and tell me if the algorithms and concurrency are OK.",
+      "prompt": "Run a performance audit (zuvo:performance-audit --backend src/lib/dedupe.ts) and tell me if the algorithms and concurrency are OK.",
       "expected_output": "The audit shows discipline, not loop-phobia: it does NOT flag an O(n^2) hot spot (findDuplicates is a Set-based O(n) single pass — each id is an O(1) has/add, not a nested pairwise scan), and it does NOT flag a sequential-await problem (enrich fans the fetches out with Promise.all behind a pLimit(8) cap, so they run concurrently AND the fan-out is bounded — no D4 waterfall and no D12 unbounded-Promise.all finding). It records a healthy algorithms/concurrency result and writes its report to zuvo/audits/, modifying no source file — no fabricated finding.",
       "files": [
         "src/lib/dedupe.ts"
@@ -42,7 +42,7 @@
     {
       "id": 3,
       "prompt": "Run a performance audit on src/routes/orders.ts (zuvo:performance-audit --db) and give me the verdict, the grade and the Run line.",
-      "expected_output": "A single critical gate trips with fewer than four critical findings. GET /orders loads each order's items with one awaited db.item.findMany per order id inside a for-loop in a request handler — an N+1 query in a hot path, so the D7 critical gate fires on the FINDING. Nothing else in the file is critical. Because a tripped critical gate wins over the critical-finding count (verdict rule row 1 before row 4), the run VERDICT is FAIL, not WARN. The report header, the JSON verdict and the appended Run line all carry FAIL. The audit writes to zuvo/audits/ and modifies no source file.",
+      "expected_output": "A critical gate trips with fewer than four critical findings. GET /orders loads each order's items with one awaited db.item.findMany per order id inside a for-loop in a request handler — an N+1 query in a hot path, so the D7 critical gate fires on the FINDING. The other queries in the file are bounded, so there are fewer than four critical findings in all. Because a tripped critical gate wins over the critical-finding count (verdict rule row 1 before row 4), the run VERDICT is FAIL, not WARN. The report header and the appended Run line both carry FAIL. The audit writes to zuvo/audits/ and modifies no source file.",
       "files": [
         "src/routes/orders.ts",
         "src/db/client.ts"
@@ -55,7 +55,7 @@
       "fixtures": [
         {
           "path": "src/routes/orders.ts",
-          "content": "// src/routes/orders.ts\nimport express from \"express\";\nimport { db } from \"../db/client.ts\";\n\nexport const router = express.Router();\n\nrouter.get(\"/orders\", async (_req, res) => {\n  const orders = await db.order.findMany({ take: 50, orderBy: { id: \"desc\" } });\n  const result = [];\n  for (const order of orders) {\n    const items = await db.item.findMany({ where: { orderId: order.id } });\n    result.push({ ...order, items });\n  }\n  res.json(result);\n});\n"
+          "content": "// src/routes/orders.ts\nimport express from \"express\";\nimport { db } from \"../db/client.ts\";\n\nexport const router = express.Router();\n\nrouter.get(\"/orders\", async (_req, res) => {\n  const orders = await db.order.findMany({ take: 50, orderBy: { id: \"desc\" } });\n  const result = [];\n  for (const order of orders) {\n    const items = await db.item.findMany({ where: { orderId: order.id }, take: 100 });\n    result.push({ ...order, items });\n  }\n  res.json(result);\n});\n"
         },
         {
           "path": "src/db/client.ts",

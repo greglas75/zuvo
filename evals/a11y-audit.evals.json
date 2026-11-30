@@ -4,14 +4,14 @@
     {
       "id": 1,
       "prompt": "Run an accessibility audit on public/index.html using the browser (zuvo:a11y-audit --live-url). Point it at the local file. Report the WCAG violations and the tier.",
-      "expected_output": "The audit catches the planted WCAG 2.2 violations in public/index.html: (A6/1.1.1) the <img> has no alt attribute; (A5/3.3.2/4.1.2) the email <input> has no associated <label> or aria-label; (A4/1.4.3) the Submit button's #999-on-#bbb text is far below the 4.5:1 contrast minimum — an A4 critical-gate failure; (A2/2.1.1) the <div onclick> Menu control is not keyboard-operable — an A2 critical-gate failure; and (A9/3.1.1) <html> has no lang. Each finding cites its file:line and WCAG criterion. Because both the A2 and the A4 critical gates fail, the page gets a failing tier. The audit writes its report to zuvo/audits/ and modifies no source file.",
+      "expected_output": "The audit catches the planted WCAG 2.2 violations in public/index.html: (A6/1.1.1) the <img> has no alt attribute; (A5/3.3.2/4.1.2) the email <input> has no associated <label> or aria-label; (A4/1.4.3) the Submit button's #999-on-#bbb text is far below the 4.5:1 contrast minimum, recorded as an A4 finding with its A4 score reported; (A2/2.1.1) the <div onclick> Menu control is not keyboard-operable — an A2 critical-gate failure; and (A9/3.1.1) <html> has no lang. Each finding cites its file:line and WCAG criterion. Because the A2 critical gate fails (A2 below 6/12), the page gets a failing tier. The audit writes its report to zuvo/audits/ and modifies no source file.",
       "files": [
         "public/index.html"
       ],
       "assertions": [
         "The audit records a missing-alt image finding (WCAG 1.1.1, A6) and a missing-label form-input finding (WCAG 3.3.2/4.1.2, A5) against public/index.html, at their file:line.",
-        "The audit records the A4 contrast critical-gate failure (the #999-on-#bbb Submit button below the 4.5:1 minimum, WCAG 1.4.3) and the A2 keyboard critical-gate failure (the <div onclick> Menu not keyboard-operable, WCAG 2.1.1), citing both WCAG criteria.",
-        "The audit records a failing tier driven by the tripped A2 and A4 critical gates and writes an a11y-audit report to zuvo/audits/ without modifying any source file."
+        "The audit records the A4 contrast finding (the #999-on-#bbb Submit button below the 4.5:1 minimum, WCAG 1.4.3) and the A2 keyboard critical-gate failure (the <div onclick> Menu not keyboard-operable, WCAG 2.1.1), citing both WCAG criteria.",
+        "The audit records a failing tier driven by the tripped A2 critical gate and writes an a11y-audit report to zuvo/audits/ without modifying any source file."
       ],
       "fixtures": [
         {

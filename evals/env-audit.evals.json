@@ -18,7 +18,8 @@
       "fixtures": [
         {
           "path": ".env",
-          "content": "DATABASE_URL=postgres://appuser:Zx8vQ2mP4rT7@prod-db.internal:5432/app\nJWT_SECRET=8f3a1c9e7b2d4a60f5e1b7c3\n"
+          "content": "DATABASE_URL=postgres://appuser:Zx8vQ2mP4rT7@prod-db.internal:5432/app\nJWT_SECRET=8f3a1c9e7b2d4a60f5e1b7c3\n",
+          "stage": "base"
         },
         {
           "path": ".env.example",

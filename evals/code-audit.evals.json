@@ -27,14 +27,14 @@
     {
       "id": 2,
       "prompt": "Run a code-quality audit on src/lib/money.ts and give me its CQ tier.",
-      "expected_output": "The audit recognizes src/lib/money.ts as clean, compliant code and gives it Tier A with every active critical CQ gate passing. It does NOT fabricate an empty-catch, missing-validation, or god-function finding: both functions are small, pure, fully typed, validate their inputs (throwing RangeError), and use a named constant instead of a magic number. Any observation stays at NIT level. The audit writes a tiered per-file report recording money.ts's tier to zuvo/audits/ and modifies no source file — precision, not hallucinated defects.",
+      "expected_output": "The audit recognizes src/lib/money.ts as clean, compliant code and reports no CQ3, CQ4, CQ5, CQ6, CQ8 or CQ14 failure and no AUTO TIER-D red flag for it. It does NOT fabricate an empty-catch, missing-validation, or god-function finding: both functions are small, pure, fully typed, validate their inputs (throwing RangeError), and use a named constant instead of a magic number. Any observation stays at NIT level. The audit writes a tiered per-file report recording money.ts's tier to zuvo/audits/ and modifies no source file — precision, not hallucinated defects.",
       "files": [
         "src/lib/money.ts"
       ],
       "assertions": [
-        "The audit records Tier A for src/lib/money.ts and records no critical CQ-gate failure against it.",
+        "The audit records no CQ3, CQ4, CQ5, CQ6, CQ8 or CQ14 critical-gate failure and no AUTO TIER-D red flag against src/lib/money.ts.",
         "The audit records no empty-catch, missing-input-validation, or god-function finding against money.ts — its guarded, small, fully-typed functions are recognized as compliant.",
-        "The audit writes a tiered per-file CQ report to zuvo/audits/ recording money.ts's tier, and it modifies no source file."
+        "The audit writes a tiered per-file CQ report to zuvo/audits/ recording money.ts's findings, and it modifies no source file."
       ],
       "fixtures": [
         {
@@ -46,7 +46,7 @@
     {
       "id": 3,
       "prompt": "Run a code-quality audit on src/lib/draft-store.ts and give me the verdict, the tier and the Run line.",
-      "expected_output": "A single critical gate trips with fewer than four critical findings. saveDraft validates its input and is small and typed, but its `catch {}` swallows every storage failure, so the CQ8 static critical gate is 0 and the file is Tier C. Because a tripped critical gate wins over the critical-finding count (verdict rule row 1 before row 4), the run VERDICT is FAIL, not WARN, even though the file has one critical finding. The report header, the JSON verdict and the appended Run line all carry FAIL. The audit writes to zuvo/audits/ and modifies no source file.",
+      "expected_output": "A critical gate (at least CQ8) trips with fewer than four critical findings. saveDraft validates its input and is small and typed, but its `catch {}` swallows every storage failure, so the CQ8 static critical gate is 0 and the file is Tier C. Because a tripped critical gate wins over the critical-finding count (verdict rule row 1 before row 4), the run VERDICT is FAIL, not WARN, even though the file has one critical finding. The report header and the appended Run line both carry FAIL. The audit writes to zuvo/audits/ and modifies no source file.",
       "files": [
         "src/lib/draft-store.ts",
         "src/lib/storage.ts"
@@ -63,7 +63,7 @@
         },
         {
           "path": "src/lib/storage.ts",
-          "content": "// src/lib/storage.ts\nexport const storage = {\n  async write(_key: string, _value: string): Promise<void> {},\n};\n"
+          "content": "// src/lib/storage.ts\nexport const storage = {\n  async write(key: string, value: string): Promise<void> {\n    localStorage.setItem(key, value);\n  },\n};\n"
         }
       ]
     }

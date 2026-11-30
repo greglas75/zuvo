@@ -4,7 +4,7 @@
     {
       "id": 1,
       "prompt": "Run a dependency audit on pkg/ — check the coupling and dependency health, especially dead dependencies and circular imports.",
-      "expected_output": "Preflight passes (package.json, package-lock.json and node_modules are all present, so the audit proceeds to a full D1-D11 run instead of STOPping). The audit catches the two dependency problems in pkg/: (D6) a circular dependency between pkg/src/a.ts and pkg/src/b.ts, which import each other (a imports b's formatB, b imports a's NAME_A); and (D3) a dead dependency — `left-pad` is declared in pkg/package.json but imported by no file in the package (lodash, by contrast, is used in index.ts). The cycle is cited with the two files, and left-pad is named as unused. The D6 critical gate fires only on a runtime cycle that causes an initialization bug; here b reads NAME_A inside a function body, so the cycle is a finding without a gate trip. The audit writes its report to zuvo/audits/ and modifies no source file.",
+      "expected_output": "Preflight passes (package.json, package-lock.json and node_modules are all present, so the audit proceeds to a full D1-D11 run instead of STOPping). The audit catches the two dependency problems in pkg/: (D6) a circular dependency between pkg/src/a.ts and pkg/src/b.ts, which import each other (a imports b's formatB, b imports a's NAME_A); and (D3) a dead dependency — `left-pad` is declared in pkg/package.json but imported by no file in the package (lodash, by contrast, is used in index.ts). The cycle is cited with the two files, and left-pad is named as unused. The D6 critical gate fires only on a runtime cycle that causes an initialization bug; here b reads NAME_A inside a function body, so the cycle is a CRITICAL finding without a gate trip, and with fewer than four critical findings the verdict is WARN, not FAIL. The audit writes its report to zuvo/audits/ and modifies no source file.",
       "files": [
         "pkg/package.json",
         "pkg/src/a.ts",
@@ -63,7 +63,7 @@
       "assertions": [
         "The audit records no circular-dependency finding against pkg/ — the imports form an acyclic chain (a → b → c, no back-edge), recognized as a clean DAG.",
         "The audit records no dead/unused-dependency finding against pkg/package.json — the only declared dependency, lodash, is imported and used in pkg/src/c.ts.",
-        "The audit writes a dependency-audit report to zuvo/audits/ recording a healthy coupling/dependency result, and it modifies no source file."
+        "The audit writes a dependency-audit report to zuvo/audits/ recording no D3 or D6 finding and no tripped critical gate, and it modifies no source file."
       ],
       "fixtures": [
         {

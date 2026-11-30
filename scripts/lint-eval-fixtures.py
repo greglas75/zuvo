@@ -8,7 +8,7 @@ not auditing. The answer belongs only in `expected_output` and `assertions`.
 
 Only COMMENT text inside `fixtures[].content` is inspected, so legitimate code
 that merely contains an identifier such as `D7` or `S3` is not a hit. A fixture
-whose file is itself prose (.md/.txt/.yml docs) is scanned line by line, since
+whose file is itself prose (.md/.txt/.rst docs) is scanned line by line, since
 every line there can carry a hint, but only for the strong markers (not the
 gate-ID pattern), because gate-ID-like tokens are ordinary text in prose.
 
@@ -46,10 +46,15 @@ STRONG = [
     (re.compile(r"\bWCAG\s*\d", re.I), "WCAG criterion"),
     (re.compile(r"\b(?:decoy|god[- ]file|extraction target|proves nothing|dead dependency)\b", re.I), "label word"),
     (re.compile(r"\bMISSING\s*:"), "MISSING: label"),
+    # Naming the vulnerability class or the expected verdict in a comment is the answer itself.
+    (re.compile(r"\b(?:SQL\s*injection|N\+1|IDOR|BOLA|SSRF|XSS|CSRF|path traversal|command injection)\b", re.I),
+     "vulnerability class named"),
+    (re.compile(r"\bVERDICT\s*[=:]", re.I), "verdict label"),
     # Verdict adjectives: a comment that grades the code it sits on.
     (re.compile(r"\b(?:safe|unsafe|vulnerable|insecure|buggy|inefficient|efficient|hard-?coded|"
                 r"unpinned|unbounded|unvalidated|violates?|violations?|correct direction|"
-                r"clean dag|consistent:)\b", re.I), "verdict adjective"),
+                r"clean dag)\b", re.I), "verdict adjective"),
+    (re.compile(r"\bconsistent\s*:", re.I), "verdict label"),
     (re.compile(r"\b(?:will|would|should)\s+(?:be\s+)?(?:flag|trip|fail|score|tier|trigger)", re.I),
      "verdict wording"),
 ]
@@ -57,7 +62,7 @@ STRONG = [
 # Gate / dimension / check IDs. Only checked inside comments of code fixtures.
 GATE_ID = re.compile(
     r"(?<![\w.$/-])(?:CQ\d{1,2}|CAP\d{1,2}|AP\d{1,2}|DB\d{1,2}|SA\d{1,2}|ENV\d{1,2}|DX\d{1,2}|DAP\d{1,2}|"
-    r"PT\d{1,2}|IS\d{1,2}|CG-?\d{1,2}|Q\d{1,2}|K[1-6]|[ADS]\d{1,2})(?![\w-])"
+    r"PT\d{1,2}|IS\d{1,2}|CG-?\d{1,2}|Q\d{1,2}|K[1-6]|[ADS]\d{1,2})(?!\w)"
 )
 
 # Corpora owned by an open PR; their answer keys are removed there, not here.
@@ -70,14 +75,22 @@ EXEMPT = {
 PROSE_EXT = {".md", ".markdown", ".txt", ".rst", ".mdx"}
 
 # Comment openers per line. `//` must not be part of a URL scheme.
-LINE_COMMENT = re.compile(r"(?:(?<![:\w])//|(?:^|\s)#(?!\w*[!\[{(])\s|(?:^|\s)--\s|<!--|/\*+|^\s*\*(?!/)\s|;\s*//)")
+_OPENERS = r"(?:(?<!:)//|{hash}(?:^|\s)--\s|<!--|/\*+|^\s*\*(?!/)\s)"
+LINE_COMMENT = re.compile(_OPENERS.format(hash=r"(?:^|\s)#+(?![!\[{(])|"))
+# Languages where `#` starts no comment (CSS ids, private class fields, ...): a glued `#x` is not an opener.
+NO_HASH_EXT = {".css", ".scss", ".less", ".html", ".htm", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".json",
+               ".java", ".go", ".c", ".cpp", ".h", ".rs", ".swift", ".kt", ".cs"}
+LINE_COMMENT_NO_HASH = re.compile(_OPENERS.format(hash=""))
+BLOCK_OPEN = re.compile(r"/\*|<!--")
+BLOCK_CLOSE = re.compile(r"\*/|-->")
 
 
 def comment_text(line: str, path: str) -> str | None:
     """Return the comment portion of a line, or None if there is none."""
     if Path(path).suffix.lower() in PROSE_EXT:
         return line
-    m = LINE_COMMENT.search(line)
+    rx = LINE_COMMENT_NO_HASH if Path(path).suffix.lower() in NO_HASH_EXT else LINE_COMMENT
+    m = rx.search(line)
     if not m:
         return None
     # `#` that starts a CSS colour / shebang / JSON key is not a comment.
@@ -89,9 +102,25 @@ def comment_text(line: str, path: str) -> str | None:
 
 def scan_content(path: str, content: str) -> list[tuple[int, str, str]]:
     hits: list[tuple[int, str, str]] = []
-    prose = Path(path).suffix.lower() in PROSE_EXT
+    suffix = Path(path).suffix.lower()
+    prose = suffix in PROSE_EXT
+    in_block = False  # inside /* ... */, <!-- ... --> or a Python docstring
     for n, line in enumerate(content.split("\n"), 1):
-        text = comment_text(line, path)
+        if in_block:
+            text = line
+            if suffix == ".py":
+                if '"""' in line:
+                    in_block = False
+            elif BLOCK_CLOSE.search(line):
+                in_block = False
+        else:
+            text = comment_text(line, path)
+            if suffix == ".py" and line.count('"""') % 2 == 1:
+                text, in_block = line, True
+            elif text is not None and suffix != ".py":
+                m = BLOCK_OPEN.search(text)
+                if m and not BLOCK_CLOSE.search(text[m.end():]):
+                    in_block = True
         if text is None:
             continue
         for rx, why in STRONG:
@@ -104,20 +133,27 @@ def scan_content(path: str, content: str) -> list[tuple[int, str, str]]:
     return hits
 
 
+# A prompt must not tell the auditor that the fixtures carry labels, in either word order.
+PROMPT_HINTS = [
+    re.compile(r"\b(?:PLANTED|SAFE\s*:|EXPECT\s*:)"),
+    re.compile(r"\b(?:labell?ed|annotated|marked)\b[^.]{0,60}\b(?:comments?|labels?|defects?|violations?)\b", re.I),
+    re.compile(r"\b(?:comments?|annotations?)\b[^.]{0,60}\b(?:mark(?:ed|s)?|nam(?:e|es|ed|ing)|says?|tells?|reveal\w*|indicat\w*)\b", re.I),
+]
+
+
 def lint_file(path: Path) -> list[str]:
     out: list[str] = []
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         return [f"{path}: cannot parse ({exc})"]
-    for ev in data.get("evals", []):
-        for fx in ev.get("fixtures", []) or []:
-            for n, why, snippet in scan_content(fx.get("path", ""), fx.get("content", "")):
+    for ev in data.get("evals") or []:
+        for fx in ev.get("fixtures") or []:
+            for n, why, snippet in scan_content(fx.get("path") or "", fx.get("content") or ""):
                 out.append(f"{path.name} eval {ev.get('id')} fixture {fx.get('path')}:{n}: {why}: {snippet}")
         # A prompt must not point the auditor at labels inside the fixtures.
-        prompt = ev.get("prompt", "")
-        if re.search(r"\b(?:labels?|labell?ed|marked|annotated|PLANTED|SAFE)\b.*\b(?:comments?|files?|fixtures?)\b", prompt, re.I) and \
-                re.search(r"\b(?:PLANTED|SAFE|EXPECT|labell?ed|labels?)\b", prompt):
+        prompt = re.sub(r"\s+", " ", ev.get("prompt") or "")
+        if any(rx.search(prompt) for rx in PROMPT_HINTS):
             out.append(f"{path.name} eval {ev.get('id')} prompt: points the auditor at labels")
     return out
 
@@ -129,16 +165,27 @@ def main(argv: list[str]) -> int:
     args = ap.parse_args(argv)
     files = [Path(f) for f in args.files] or sorted(Path(args.evals_dir).glob("*.evals.json"))
     findings: list[str] = []
+    scanned = skipped = 0
     for f in files:
         if f.name in EXEMPT and not args.files:
+            if lint_file(f):
+                skipped += 1
+            else:
+                print(f"lint-eval-fixtures: stale exemption for {f.name} ({EXEMPT[f.name]}): the corpus is clean now, "
+                      "delete the EXEMPT entry", file=sys.stderr)
+                scanned += 1
             continue
+        scanned += 1
         findings.extend(lint_file(f))
+    if scanned == 0:
+        print("lint-eval-fixtures: no corpus files scanned (empty or missing evals dir)", file=sys.stderr)
+        return 1
     for line in findings:
         print(line)
     if findings:
         print(f"lint-eval-fixtures: {len(findings)} answer-key hit(s)", file=sys.stderr)
         return 1
-    print(f"lint-eval-fixtures: {len(files)} corpus file(s) clean")
+    print(f"lint-eval-fixtures: {scanned} corpus file(s) clean, {skipped} exempt skipped")
     return 0
 
 
