@@ -377,7 +377,7 @@ Required sections:
 ## 2. Scope Fence
 PRODUCTION FILES: [exact list — these count toward the 1-5 limit]
 TEST FILES: [list — excluded from limit]
-FORBIDDEN: files outside these lists, unrelated improvements, opportunistic refactoring, changing existing behaviour the request did not ask about (a pre-existing defect on a line this build does not change is filed with `backlog-add`, not fixed — see 4.4)
+FORBIDDEN: files outside these lists, unrelated improvements, opportunistic refactoring, changing existing behaviour the request did not ask about (a pre-existing defect on a line this build does not change is filed through backlog-add, not fixed — see 4.4)
 
 ## 3. Blast Radius
 [From Blast Radius Mapper, or Phase 1a discovery if STANDARD without agent yet]
@@ -738,7 +738,7 @@ If `adversarial-review` is not in PATH: `~/.zuvo/adversarial-review` (stable; th
 
 Wait for complete output. Handle findings by severity:
 - **CRITICAL** — confirm it first: two or more lanes in its `.agreement` group, or your own check (a failing test, a reproduced input, the cited code read and the defect traced). Confirmed, and on a line this build changes or caused (a guard it weakened), or the requested behaviour cannot be correct without it → fix immediately; any other confirmed CRITICAL is not fixed inside this diff: file it as a drive-by (see Pre-existing below) and name it in BUILD COMPLETE; it does not lower the CQ score or the verdict. A single-lane CRITICAL you cannot confirm is triaged as a WARNING and reported as `[CRITICAL→WARNING single-lane]` (`adversarial-loop.md` Step 4).
-- **WARNING** — fix if it is on a line this build changes (or the requested behaviour needs it) and localized (< 10 lines). Otherwise record it (a pre-existing one with `--source drive-by:build`) with `~/.zuvo/backlog-add --repo "$R" --class <C> --conf <N> --source build --file "$F" --line <n> [--anchor "$A"] --title "$T"` (`backlog-protocol.md` "Filing from a skill", **Adversarial review**; pass `--anchor "$A"` only when the class requires one, BUG, SEC or DATA, or the finding carries one, never an invented one; assign `"$R"`, `"$F"` and `"$T"` before the call, and `"$A"` only when you pass `--anchor`, as "Free text goes through a variable" in that section says; an empty value you pass is a bug, and `backlog-add` refuses a missing required field (`REFUSED missing-field:<f>`)). Report the B- or F-id it prints; a finding still not persisted is listed under `NOT PERSISTED (<reason>)`, never appended by hand.
+- **WARNING** — fix if it is on a line this build changes (or the requested behaviour needs it) and localized (< 10 lines). Otherwise record it (a pre-existing one under the source drive-by:build) with `~/.zuvo/backlog-add --repo "$R" --class <C> --conf <N> --source build --file "$F" --line <n> [--anchor "$A"] --title "$T"` (`backlog-protocol.md` "Filing from a skill", **Adversarial review**; pass `--anchor "$A"` only when the class requires one, BUG, SEC or DATA, or the finding carries one, never an invented one; assign `"$R"`, `"$F"` and `"$T"` before the call, and `"$A"` only when you pass `--anchor`, as "Free text goes through a variable" in that section says; an empty value you pass is a bug, and `backlog-add` refuses a missing required field (`REFUSED missing-field:<f>`)). Report the B- or F-id it prints; a finding still not persisted is listed under `NOT PERSISTED (<reason>)`, never appended by hand.
 - **INFO** — known concerns (max 3, one line each).
 
 Do NOT discard findings based on confidence alone. Confidence measures how sure the reviewer is, not how important the issue is. A CRITICAL with low confidence means "verify this — if true, it's serious."
@@ -903,7 +903,7 @@ Tier: [LIGHT / STANDARD / DEEP]
 Files created: [N] | Files modified: [N]
 Tests: [N files], all passing
 Test volume: [`[TEST-VOLUME] …` line; the bug each test above 1.5x catches, one line each]
-Deferred (pre-existing / out-of-request): [one line each, with the id `backlog-add` printed | none]
+Deferred (pre-existing / out-of-request): [one line each, with the B- or F-id it was filed under | none]
 Changelog/docs: [files updated | `changelog: none-in-repo`]
 Verification: tests PASS [| types PASS] [| lint PASS]
 CQ: [critical gates PASS | score/applicable on N files]
