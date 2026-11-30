@@ -193,7 +193,7 @@ and report its actual independence or an unmet requirement.
 
 No sub-agents changes HOW the three roles run, never WHETHER. "I cannot dispatch" is the reason for `inline`, not for skipping. `inline` is not a shortcut on a host that may dispatch: there, a plan with printed sections and no agent calls is `dispatched`-less and fails the gate.
 
-**Light mode (small scope):** inline planning input (no spec doc), ≤5 tasks (excluding fixtures/data files), no new public contract, AND ≤7 existing files that you read directly (CodeSift on an indexed repo; if CodeSift is unavailable or indexing is not permitted, Read/Grep over those files and record `codesift: unavailable` in the Review Trail). Then you MAY analyse directly and skip the fan-out; write `**phase1:** light-mode(inline-input, <=5-tasks, no-new-contract, <=7-files)` and put `Phase 1: files read <paths>` in the Review Trail (a light-mode plan with no such list is incomplete, and more than 7 paths in it voids light mode). Spec-driven, >5-task and new-contract plans never qualify. The plan-reviewer (Phase 3) and cross-model validation still run.
+**Light mode (small scope):** inline planning input (no spec doc), ≤5 tasks (excluding fixtures/data files), no new public contract, AND ≤7 distinct files in total (existing and new, across all tasks' `Files:` lines), each existing one read directly (CodeSift on an indexed repo; if CodeSift is unavailable or indexing is not permitted, Read/Grep over those files and record `codesift: unavailable` in the Review Trail). Then you MAY analyse directly and skip the fan-out; write `**phase1:** light-mode(inline-input, <=5-tasks, no-new-contract, <=7-files)` and put `Phase 1: files read <paths>` in the Review Trail (a light-mode plan with no such list is incomplete; the reviewer compares it with the tasks' `Files:` lines, and more than 7 distinct files there voids light mode). Spec-driven, >5-task and new-contract plans never qualify. The plan-reviewer (Phase 3) and cross-model validation still run.
 
 **Inline path (`phase1: inline`).** Read `agents/architect.md`, `agents/tech-lead.md` and `agents/qa-engineer.md`. In this turn, one after another, each reading the sections above it, do each role's analysis (CodeSift, else Read/Grep) and print its section before starting the next:
 
@@ -351,7 +351,7 @@ Write the plan document to `docs/specs/YYYY-MM-DD-<topic>-plan.md` using today's
 | AC1 / G1 | [spec AC, deliverable, goal, or constraint] | requirement / deliverable / constraint | Task 2, Task 5 | [context-only note if needed] |
 
 ## Review Trail
-- Phase 1: [Architect <paths/symbols>; Tech Lead <decision, rejected alternative>; QA <test pattern or none found> | light-mode: files read <paths>]
+- Phase 1: [dispatched or inline: Architect <paths/symbols>; Tech Lead <decision, rejected alternative>; QA <test pattern or none found> | light-mode: files read <paths>]
 - Plan reviewer: revision 1 -> APPROVED | ISSUES FOUND ([short summary])
 - Cross-model validation: executed -> clean | findings fixed | skipped ([script reason])
 - Status gate: Draft | Reviewed | Approved
@@ -521,7 +521,7 @@ Read `agents/plan-reviewer.md` for full instructions.
 |-------|-------|
 | Model | Opus (strongest — planning is reasoning-critical; `--model` overrides) |
 | Type | general-purpose (read-only: Read + CodeSift only, no Edit/Write) |
-| Input | The planning input (spec or user description) AND the plan document |
+| Input | The planning input (spec or user description), the plan document, AND (unless `light-mode`) the three Phase 1 reports or printed sections |
 
 **Expected output:** Review verdict — either APPROVED or ISSUES FOUND with specific items.
 

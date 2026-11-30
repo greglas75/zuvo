@@ -472,7 +472,7 @@ else
   bad "(P1-c) Completion Gate Check does not require the **phase1:** record"
 fi
 
-if grep -qF '`**phase1:** dispatched | inline | light-mode(<criteria>)`' "$ROOT/skills/plan/agents/plan-reviewer.md"; then
+if grep -qF 'a missing record is a FAIL (Phase 1 was skipped)' "$ROOT/skills/plan/agents/plan-reviewer.md"; then
   pass "(P1-d) plan-reviewer fails a plan with no **phase1:** record"
 else
   bad "(P1-d) plan-reviewer has no **phase1:** check — a skipped Phase 1 reaches Reviewed unchallenged"
