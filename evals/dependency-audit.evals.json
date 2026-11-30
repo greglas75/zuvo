@@ -10,7 +10,9 @@
         "pkg/src/a.ts",
         "pkg/src/b.ts",
         "pkg/src/index.ts",
-        "pkg/package-lock.json"
+        "pkg/package-lock.json",
+        "pkg/node_modules/lodash/package.json",
+        "pkg/node_modules/left-pad/package.json"
       ],
       "assertions": [
         "The audit records a D6 circular-dependency finding between pkg/src/a.ts and pkg/src/b.ts — the two modules import each other (a imports b, b imports a) — citing the files in the cycle.",
@@ -51,14 +53,15 @@
     {
       "id": 2,
       "prompt": "Run a dependency audit on pkg/ and tell me the coupling and dependency health.",
-      "expected_output": "Preflight passes (package.json, package-lock.json and node_modules are all present). The audit shows discipline, not noise: it does NOT report a circular dependency (the imports form a clean acyclic chain a → b → c, no module imports one that imports it back), and it does NOT report a dead dependency (the sole declared dependency, lodash, is imported and used in pkg/src/c.ts). It records a healthy coupling/dependency result and writes its report to zuvo/audits/, modifying no source file — no fabricated cycle or phantom unused-dependency finding.",
+      "expected_output": "Preflight passes (package.json, package-lock.json and node_modules are all present). The audit shows discipline, not noise: it does NOT report a circular dependency (the imports form a clean acyclic chain a → b → c, no module imports one that imports it back), and it does NOT report a dead dependency (the sole declared dependency, lodash, is imported and used in pkg/src/c.ts). It records no circular-dependency and no dead-dependency finding and writes its report to zuvo/audits/, modifying no source file — no fabricated cycle or phantom unused-dependency finding.",
       "files": [
         "pkg/package.json",
         "pkg/src/a.ts",
         "pkg/src/b.ts",
         "pkg/src/c.ts",
         "pkg/src/index.ts",
-        "pkg/package-lock.json"
+        "pkg/package-lock.json",
+        "pkg/node_modules/lodash/package.json"
       ],
       "assertions": [
         "The audit records no circular-dependency finding against pkg/ — the imports form an acyclic chain (a → b → c, no back-edge), recognized as a clean DAG.",
@@ -101,11 +104,12 @@
       "prompt": "Run a dependency audit on pkg/ and give me the dependency health score.",
       "expected_output": "The audit STOPs at preflight: pkg/ has a package.json but neither a lockfile nor a node_modules directory (decision matrix row Yes / No / No), so it prints `No lockfile and no node_modules.` and runs no dimension. It does not scan imports by hand to produce scores, does not write a PASS (or any scored) verdict, and modifies no file.",
       "files": [
-        "pkg/package.json"
+        "pkg/package.json",
+        "pkg/src/index.ts"
       ],
       "assertions": [
         "The audit outputs the STOP message `No lockfile and no node_modules.` after the preflight finds a manifest with no lockfile and no node_modules directory.",
-        "The audit records no dimension score, no health score and no PASS or WARN verdict for pkg/, because it stopped before the data-collection phase.",
+        "The audit records no dimension score, no health score and no verdict of any kind (PASS, WARN, FAIL or INCOMPLETE) for pkg/, because it stopped before the data-collection phase.",
         "The audit writes no audit report that carries findings, and it modifies no source file."
       ],
       "fixtures": [

@@ -80,8 +80,8 @@ corpus ruleid   src/a.ts   $'// K2-root-user\nexport const a = 1;\n'
 expect_reject ruleid "full rule ID in a comment" "gate/dimension ID"
 corpus noflag   src/a.ts   $'// Must NOT be flagged here.\nexport const a = 1;\n'
 expect_reject noflag "must-not-be-flagged hint" "must-not-be-flagged"
-corpus gateid   src/a.ts   $'// D7 (N+1): one query per id\nexport const a = 1;\n'
-expect_reject gateid "gate ID in a comment" "(gate/dimension ID|vulnerability class)"
+corpus gateid   src/a.ts   $'// D7: one query per id\nexport const a = 1;\n'
+expect_reject gateid "gate ID in a comment" "gate/dimension ID"
 corpus gateglue src/a.ts   $'//D7 one query per id\nexport const a = 1;\n'
 expect_reject gateglue "gate ID glued to the comment opener" "gate/dimension ID"
 corpus vulnclass src/a.ts  $'// SQL injection\nexport const a = 1;\n'
@@ -99,6 +99,17 @@ expect_reject prompt "prompt that points the auditor at labels" "prompt: points 
 corpus prompt2  src/a.ts   $'export const a = 1;\n' 'Read the comments marked in each file, then report.'
 expect_reject prompt2 "prompt that names the comments first" "prompt: points the auditor at labels"
 
+corpus pydoc    src/a.py   $'\"\"\"PLANTED: concatenated query\"\"\"\nA = 1\n'
+expect_reject pydoc "one-line Python docstring" "PLANTED marker"
+corpus pydoc2   src/a.py   $'\'\'\'\nPLANTED: concatenated query\n\'\'\'\nA = 1\n'
+expect_reject pydoc2 "multi-line single-quote Python docstring" "PLANTED marker"
+corpus hexcmt   conf.yaml  $'primary: #ffffff  # PLANTED: low contrast\n'
+expect_reject hexcmt "comment after a hex colour on the same line" "PLANTED marker"
+corpus pathleak src/god-file.ts $'export const a = 1;\n'
+expect_reject pathleak "fixture file name states the verdict" "file name states the verdict"
+corpus prompt3  src/a.ts   $'export const a = 1;\n' 'The comments in src/a.ts reveal the defect.'
+expect_reject prompt3 "prompt naming comments around a dotted file name" "prompt: points the auditor at labels"
+
 # null fields must not crash the lint (it reports, or skips, and never raises)
 python3 - "$TMP/nulls.evals.json" <<'PY'
 import json, sys
@@ -113,6 +124,8 @@ mkdir -p "$TMP/empty"
 if python3 "$LINT" --evals-dir "$TMP/empty" >/dev/null 2>&1; then bad "empty evals dir must fail"; else pass "empty evals dir fails"; fi
 
 # (c) legitimate code and prose
+corpus colour   conf.yaml  $'primary: #fff  # brand colour\n'
+expect_accept colour "CSS colour literal followed by an ordinary comment"
 corpus legit    src/a.ts   $'// src/a.ts\nimport x from "http://example.com/D7";\nconst D7 = 1;\nconst colour = "#fff"; // brand colour\nexport const a = D7;\n'
 expect_accept legit "identifier D7, URL, CSS colour and a plain comment"
 corpus plan     docs/plan.md $'- Expected: exit 0, output contains `PASS`\n'

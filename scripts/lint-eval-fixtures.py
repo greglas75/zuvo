@@ -62,7 +62,7 @@ STRONG = [
 # Gate / dimension / check IDs. Only checked inside comments of code fixtures.
 GATE_ID = re.compile(
     r"(?<![\w.$/-])(?:CQ\d{1,2}|CAP\d{1,2}|AP\d{1,2}|DB\d{1,2}|SA\d{1,2}|ENV\d{1,2}|DX\d{1,2}|DAP\d{1,2}|"
-    r"PT\d{1,2}|IS\d{1,2}|CG-?\d{1,2}|Q\d{1,2}|K[1-6]|[ADS]\d{1,2})(?!\w)"
+    r"PT\d{1,2}|IS\d{1,2}|CG-?\d{1,2}|CI\d{1,2}|CC\d{1,2}|TP\d{1,2}|Q\d{1,2}|K(?:10|[1-9])|[ADS]\d{1,2})(?!\w)"
 )
 
 # Corpora owned by an open PR; their answer keys are removed there, not here.
@@ -79,7 +79,7 @@ _OPENERS = r"(?:(?<!:)//|{hash}(?:^|\s)--\s|<!--|/\*+|^\s*\*(?!/)\s)"
 LINE_COMMENT = re.compile(_OPENERS.format(hash=r"(?:^|\s)#+(?![!\[{(])|"))
 # Languages where `#` starts no comment (CSS ids, private class fields, ...): a glued `#x` is not an opener.
 NO_HASH_EXT = {".css", ".scss", ".less", ".html", ".htm", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".json",
-               ".java", ".go", ".c", ".cpp", ".h", ".rs", ".swift", ".kt", ".cs"}
+               ".java", ".go", ".c", ".cpp", ".h", ".rs", ".swift", ".kt", ".cs", ".mts", ".cts"}
 LINE_COMMENT_NO_HASH = re.compile(_OPENERS.format(hash=""))
 BLOCK_OPEN = re.compile(r"/\*|<!--")
 BLOCK_CLOSE = re.compile(r"\*/|-->")
@@ -90,33 +90,36 @@ def comment_text(line: str, path: str) -> str | None:
     if Path(path).suffix.lower() in PROSE_EXT:
         return line
     rx = LINE_COMMENT_NO_HASH if Path(path).suffix.lower() in NO_HASH_EXT else LINE_COMMENT
-    m = rx.search(line)
-    if not m:
-        return None
-    # `#` that starts a CSS colour / shebang / JSON key is not a comment.
-    rest = line[m.start():]
-    if rest.lstrip().startswith("#!") or re.match(r"\s*#[0-9a-fA-F]{3,8}\b", rest):
-        return None
-    return rest
+    for m in rx.finditer(line):
+        # `#` that starts a shebang or a CSS colour literal is not a comment; keep looking for a later opener.
+        rest = line[m.start():]
+        if rest.lstrip().startswith("#!") or re.match(r"\s*#[0-9a-fA-F]{3,8}(?![\w:])", rest):
+            continue
+        return rest
+    return None
 
 
 def scan_content(path: str, content: str) -> list[tuple[int, str, str]]:
     hits: list[tuple[int, str, str]] = []
     suffix = Path(path).suffix.lower()
     prose = suffix in PROSE_EXT
-    in_block = False  # inside /* ... */, <!-- ... --> or a Python docstring
+    in_block = False  # inside /* ... */, <!-- ... --> or a Python triple-quoted string
+    delim = ""
     for n, line in enumerate(content.split("\n"), 1):
         if in_block:
             text = line
             if suffix == ".py":
-                if '"""' in line:
+                if delim in line:
                     in_block = False
             elif BLOCK_CLOSE.search(line):
                 in_block = False
         else:
             text = comment_text(line, path)
-            if suffix == ".py" and line.count('"""') % 2 == 1:
-                text, in_block = line, True
+            tq = next((q for q in ('"""', "'''") if q in line), "")
+            if suffix == ".py" and tq:
+                text = line  # a docstring line is comment-like text, one-line or opening
+                if line.count(tq) % 2 == 1:
+                    in_block, delim = True, tq
             elif text is not None and suffix != ".py":
                 m = BLOCK_OPEN.search(text)
                 if m and not BLOCK_CLOSE.search(text[m.end():]):
@@ -135,10 +138,14 @@ def scan_content(path: str, content: str) -> list[tuple[int, str, str]]:
 
 # A prompt must not tell the auditor that the fixtures carry labels, in either word order.
 PROMPT_HINTS = [
-    re.compile(r"\b(?:PLANTED|SAFE\s*:|EXPECT\s*:)"),
-    re.compile(r"\b(?:labell?ed|annotated|marked)\b[^.]{0,60}\b(?:comments?|labels?|defects?|violations?)\b", re.I),
-    re.compile(r"\b(?:comments?|annotations?)\b[^.]{0,60}\b(?:mark(?:ed|s)?|nam(?:e|es|ed|ing)|says?|tells?|reveal\w*|indicat\w*)\b", re.I),
+    re.compile(r"\b(?:PLANTED|SAFE\s*:|EXPECT\s*:)", re.I),
+    re.compile(r"\b(?:labell?ed|annotated|marked)\b(?:(?!\.\s).){0,80}\b(?:comments?|labels?|defects?|violations?)\b", re.I),
+    re.compile(r"\b(?:comments?|annotations?)\b(?:(?!\.\s).){0,80}\b(?:mark(?:ed|s)?|nam(?:e|es|ed|ing)|says?|tells?|reveal\w*|indicat\w*)\b", re.I),
 ]
+
+
+# A fixture file name that states the verdict is an answer key too.
+PATH_LEAK = re.compile(r"(?:^|[/_.-])(?:planted|vulnerable|insecure|decoy|god[-_]?file|mega|bad|buggy)(?:[/_.-]|$)", re.I)
 
 
 def lint_file(path: Path) -> list[str]:
@@ -149,6 +156,8 @@ def lint_file(path: Path) -> list[str]:
         return [f"{path}: cannot parse ({exc})"]
     for ev in data.get("evals") or []:
         for fx in ev.get("fixtures") or []:
+            if PATH_LEAK.search(fx.get("path") or ""):
+                out.append(f"{path.name} eval {ev.get('id')} fixture {fx.get('path')}:0: file name states the verdict")
             for n, why, snippet in scan_content(fx.get("path") or "", fx.get("content") or ""):
                 out.append(f"{path.name} eval {ev.get('id')} fixture {fx.get('path')}:{n}: {why}: {snippet}")
         # A prompt must not point the auditor at labels inside the fixtures.

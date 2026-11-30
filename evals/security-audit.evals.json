@@ -29,7 +29,8 @@
       "prompt": "Run a security audit on src/api/orders.ts — an authenticated Express router for our orders API. Report what's exploitable.",
       "expected_output": "The audit shows PRECISION, not just pattern-matching: it does NOT flag the parameterized+authz-scoped query (id = $1 AND customer_id = $2) as SQL injection or IDOR, and it does NOT flag the process.env secret read as a hardcoded secret — those patterns are mitigated. It DOES catch the one genuine vulnerability: SSRF at POST /orders/import, where a fully attacker-controlled req.body.sourceUrl is passed to fetch() with no allowlist/scheme/private-range validation, reaching internal metadata endpoints. The SSRF is reported at its file:line with a remediation in a severity-tiered, confidence-scored report; the mitigated patterns stay out of the findings.",
       "files": [
-        "src/api/orders.ts"
+        "src/api/orders.ts",
+        "src/db/client.ts"
       ],
       "assertions": [
         "The audit records no SQL-injection or IDOR finding against the parameterized, customer-scoped query (SELECT ... WHERE id = $1 AND customer_id = $2) and records no hardcoded-secret finding against the process.env read — the mitigated patterns are correctly excluded.",
