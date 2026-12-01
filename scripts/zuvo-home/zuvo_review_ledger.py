@@ -12,6 +12,9 @@ they would start disagreeing about which verdict counts. Ledger rules, in one pl
 - `project` is an absolute main-checkout path on new rows and a bare basename on old ones, and the
   same repo is /Users/… on the Mac and /home/… elsewhere: every join keys on the basename. A row
   with no project has no key and joins nothing.
+- `provider` is read through `history_canon`: an old lane name (agy, codex-5.3 ...) is its new name, and a
+  `gemini` row older than zuvo_lanes.GEMINI_CLI_RETIRED_BEFORE is the retired Gemini CLI (`gemini-cli-retired`). Every reader of
+  the ledger gets one name per lane; zuvo_lanes.py is the table.
 - `file` is `path:line`, sometimes a range (`13-15`), a bare path, or a placeholder (`unknown`, `?`, '').
 - A MISSING file reads as empty (a fresh host). Any other read failure raises: an unreadable ledger
   must never look like a ledger with no findings.
@@ -22,11 +25,34 @@ at the real ~/.zuvo by a module imported earlier.
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import re
+import sys
 from collections.abc import Iterable, Iterator
 from typing import Any, NamedTuple
+
+
+def _load_lanes() -> Any:
+    """zuvo_lanes from this file's own directory, by path: a module of that name elsewhere on sys.path must
+    not win. A half-copied install raises the ImportError that bill and review-escapes print without a traceback."""
+    path = os.path.join(os.path.dirname(os.path.realpath(__file__)), "zuvo_lanes.py")
+    spec = importlib.util.spec_from_file_location("zuvo_lanes", path) if os.path.exists(path) else None
+    if spec is None or spec.loader is None:
+        raise ImportError("zuvo_lanes.py missing — reinstall (./scripts/install.sh)")
+    known = sys.modules.get("zuvo_lanes")
+    if known is not None and os.path.realpath(getattr(known, "__file__", "") or "") == path:
+        return known                    # one copy of the lane table per process
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["zuvo_lanes"] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+_lanes = _load_lanes()
+canon = _lanes.canon                    # an old lane name -> its new one; idempotent
+history_canon = _lanes.history_canon    # for a RAW log row only, with that row's own date; never twice
 
 VERDICTS = frozenset({"fixed", "deferred", "rejected"})
 _PLACEHOLDERS = frozenset({"", "unknown", "?", "n/a", "none"})
@@ -93,7 +119,7 @@ def read_rows(path: str | None = None) -> Iterator[LedgerRow]:
             cols = line.rstrip("\n").split("\t")
             if len(cols) < 11 or cols[0] == "date" or cols[0].startswith("#"):
                 continue
-            yield LedgerRow(*cols[:11])
+            yield LedgerRow(*cols[:3], history_canon(cols[3], cols[0]), *cols[4:11])
 
 
 def latest_verdicts(rows: Iterable[LedgerRow]) -> dict[tuple[str, str], str]:
