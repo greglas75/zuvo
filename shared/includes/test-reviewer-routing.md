@@ -61,14 +61,14 @@ How the preflight picks and checks candidates:
   come from the blind-audit panel driver's own listing
   (`adversarial-review(.sh) --list-providers --mode blind-audit`; missing driver
   fails preflight CLOSED to `no-provider` — never a private fallback list), one
-  client per vendor (`codex-5.3` / `codex-5.4` collapse to one `codex` canary).
+  client per vendor (`gpt-terra` / `gpt-luna`, and their old names `codex-5.3` / `codex-5.4`, collapse to one `codex` canary).
   The driver has already applied vendor host exclusion (`claude` dropped under
-  Claude Code; `codex-5.3`/`codex-5.4` on a Codex host — any ONE of
+  Claude Code; every lane that can run the host's model on a Codex host (`gpt-terra`, `gpt-luna`, `openai-api`) — any ONE of
   `CODEX_SANDBOX`, `CODEX_SHELL=1`, `__CFBundleIdentifier=com.openai.codex`,
-  `CODEX_INTERNAL_ORIGINATOR_OVERRIDE="Codex Desktop"`; `agy` under Antigravity;
+  `CODEX_INTERNAL_ORIGINATOR_OVERRIDE="Codex Desktop"`; `gemini` under Antigravity;
   `cursor-agent` under Cursor) and the isolation allowlist that decides which
   lanes a blind audit may EVER run — a lane not on that allowlist (`cursor-agent`,
-  `gemini`, `muse`) is never a candidate here, whatever the host is. Kept only
+  `muse`, `openai-api`) is never a candidate here, whatever the host is. Kept only
   when the shared runner can start it (`zms_client_available`: `ZUVO_CODEX_BIN` /
   `ZUVO_CLAUDE_BIN` when set, and a set value is final; then PATH; then the
   Codex.app fallback).
@@ -80,8 +80,8 @@ How the preflight picks and checks candidates:
   `142` or `The answer is 42` do not count). The prompt never contains the answer, so a
   client that echoes its input fails.
 - **Isolated:** codex/claude run through the shared runner with no tools, no MCP servers
-  and a neutral cwd; agy / cursor-agent / kimi / gemini run from an empty temp dir
-  (never the repository) with stdin from `/dev/null` (gemini: the prompt), under GNU
+  and a neutral cwd; the agy CLI (lane `gemini`) / cursor-agent / kimi run from an empty temp dir
+  (never the repository) with stdin from `/dev/null`, under GNU
   timeout. Without `timeout`/`gtimeout` on PATH no canary runs at all.
 
 `canary-failed` therefore means every detected candidate failed THIS run, and stderr
@@ -95,16 +95,16 @@ BLOCKED_INFRA** — a client the stderr shows as timed out or not run, or one in
 where the driver does not look. Canary it exactly as the preflight does:
 
 ```bash
-# agy = Antigravity CLI; the same for cursor-agent / kimi. From an EMPTY temp dir, never
+# agy CLI = the Antigravity binary behind the `gemini` lane; the same for cursor-agent / kimi. From an EMPTY temp dir, never
 # the repository; stdin closed; bounded (GNU timeout — `gtimeout` if that is its name here).
 d="$(mktemp -d)"
 ( cd "$d" && timeout -k 5 60 agy -p "Reply with the product of 6 and 7, digits only." \
     < /dev/null > "$d/out" 2> "$d/err" ); rc=$?
 # Pass = exit 0 AND a stdout line reading 42 — never "the reply contains 42".
 if [ "$rc" -eq 0 ] && tr -d '\r' < "$d/out" | sed -E 's/^[[:space:]*_`]+//; s/[[:space:]*_`.]+$//' | grep -qx '42'; then
-  echo "agy answers"
+  echo "agy CLI answers"
 else
-  echo "agy canary failed (exit $rc)"
+  echo "agy CLI canary failed (exit $rc)"
 fi
 rm -rf "$d"
 ```
@@ -143,7 +143,7 @@ strictness comes from the merged output's own `Audit panel:` line, never from
 # installed alternative, same argv: ~/.zuvo/adversarial-review --mode blind-audit ...
 ```
 
-Dispatches an isolated 3-provider panel (`agy` pinned + 2 random, cross-vendor
+Dispatches an isolated 3-provider panel (`gemini` pinned, except on an Antigravity host, where it is excluded; the rest random; cross-vendor
 excluded) over the WHOLE production/test file pair — no chunking, no truncation.
 On exit 0/3 print the merged block's second line (`Audit panel: strict|degraded
 valid=<k>/<m> providers=<a,b,c> verdicts=...`) immediately after the run AND

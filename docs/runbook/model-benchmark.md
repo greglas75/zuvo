@@ -17,7 +17,7 @@ The old copies in `~/.zuvo/bench/*.sh` are superseded by the repo scripts; do no
 |---|---|
 | `scripts/bench/bench-model.sh or\|cli …` | The whole pipeline: run → judge → evaluate. Every stage resumes |
 | `scripts/bench/bench-or.py --models …` | OpenRouter runner: `[label=]vendor/model[@effort]`, `--plan` without network |
-| `scripts/bench/run-lane.sh <label> <provider> [ENV=v …]` | Any driver lane (cursor, codex, kimi, qwen, byteplus, claude, agy, muse) |
+| `scripts/bench/run-lane.sh <label> <provider> [ENV=v …]` | Any driver lane (cursor-agent, gpt-terra, kimi, qwen, byteplus, claude, gemini, muse; old lane names work as aliases) |
 | `scripts/bench/judge.sh <label> --source or\|cli` | Judge (`--judge-model`, default Opus 5): each finding → `REAL` / `FALSE_POSITIVE` + defect slug |
 | `scripts/bench/evaluate-model.py <label> [ref]` | Precision, missed reviews and **marginal coverage** over the rest of the set |
 | `scripts/bench/measure-tokens.sh <label> <cli> <model> [effort]` | Token usage of a SUBSCRIPTION config (claude, codex, cursor, agy, kimi, muse) on 5 corpus diffs, with the driver's exact prompt → `subs/usage-<label>.tsv`; the model-bench page prices it at the API list price as `~$` (an estimate of what the subscription spends, not a bill) |
@@ -55,10 +55,10 @@ python3 $B/bench-or.py --models 'xiaomi/mimo-v2.6-flash~r2=xiaomi/mimo-v2.6-flas
 
 # A driver lane — the label names model AND effort
 bash $B/bench-model.sh cli cursor-grok-4.7-high cursor-agent ZUVO_CURSOR_MODEL=grok-4.7-high
-bash $B/bench-model.sh cli sol-light codex-5.3 ZUVO_MODEL_CODEX_53=gpt-6-sol ZUVO_CODEX_EFFORT_PRIMARY=none
-# (a driver older than v1.6.116 reads the codex-5.3 model from ZUVO_MODEL_CODEX_PRIMARY instead)
+bash $B/bench-model.sh cli sol-light gpt-terra ZUVO_MODEL_CODEX_53=gpt-6-sol ZUVO_CODEX_EFFORT_PRIMARY=none
+# (a driver older than v1.6.116 reads the gpt-terra lane's model (old name codex-5.3) from ZUVO_MODEL_CODEX_PRIMARY instead)
 bash $B/bench-model.sh cli tp-qwen3.8-max qwen ZUVO_ADV_QWEN=1 ZUVO_QWEN_MODEL=qwen3.8-max
-bash $B/bench-model.sh cli "gemini-3.8-flash-medium" agy "ZUVO_MODEL_AGY=Gemini 3.8 Flash (Medium)" \
+bash $B/bench-model.sh cli "gemini-3.8-flash-medium" gemini "ZUVO_MODEL_AGY=Gemini 3.8 Flash (Medium)" \
   ZUVO_AGY_FALLBACK_MODEL= ZUVO_AGY_SILENT_COOLDOWN=0
 # Claude effort goes through the shim (the driver passes none): PATH=~/.zuvo/bench/shim-effort:$PATH BENCH_EFFORT=medium
 
@@ -74,10 +74,10 @@ How each lane sets effort:
 
 | Lane | How effort is set |
 |---|---|
-| `agy` | In the display name: `Gemini 3.8 Flash (Low/Medium/High)` |
+| `gemini` | In the display name: `Gemini 3.8 Flash (Low/Medium/High)` |
 | `claude` | `BENCH_EFFORT=` → `shim-effort/claude` adds `--effort` (the judge does NOT go through the shim) |
 | `kimi` | `KIMI_MODEL_THINKING_EFFORT` env (`subs/run-kimi-effort.sh`); verify it in `wire.jsonl` `llm.request` |
-| `codex` | `ZUVO_CODEX_EFFORT_{PRIMARY,ALT}` |
+| `gpt-terra`, `gpt-luna` | `ZUVO_CODEX_EFFORT_{PRIMARY,ALT}` |
 
 Before the full run, send ONE diff through the lane and check that the adversarial log's model
 column shows what you asked for. A wrong display name fails silently.

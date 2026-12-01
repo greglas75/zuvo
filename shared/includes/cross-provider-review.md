@@ -10,21 +10,34 @@ The same model family shares systematic blind spots. Code written by Claude and 
 
 The script `adversarial-review` auto-detects the best available provider and runs a hostile review:
 
-1. **codex-5.3** (OpenAI) — GPT-based (default `gpt-6.1-terra` at reasoning effort `low`), needs ChatGPT subscription or API key
-2. **agy** (Antigravity CLI) — Google's Gemini 3.x via the paid Antigravity subscription. This is the
-   sanctioned Gemini channel; the free `gemini` CLI is DEAD for individuals (Google returns
-   `IneligibleTierError: UNSUPPORTED_CLIENT` → "migrate to Antigravity"). Install:
-   `curl -fsSL https://antigravity.google/cli/install.sh | bash`, then sign in via the Antigravity app.
-3. **cursor-agent** (Cursor) — needs `cursor-agent login` or `CURSOR_API_KEY`
-4. **kimi** (Moonshot) — Kimi K3 via the `kimi` CLI (OAuth subscription; **no API key needed** — sign in
-   with `kimi login`). Distinct vendor from every host we run under, so it is NEVER excluded by the
-   self-review guard. Fallback `kimi-api` (curl, needs `MOONSHOT_API_KEY`) only when the CLI is absent.
-5. **claude** (Anthropic) — kept as a cross-model reviewer (flips Opus↔Sonnet on a Claude host)
-6. **gemini-api** (curl) — only with a billing-enabled `GEMINI_API_KEY` (fallback where agy is absent)
+Lanes are named after the model family they run where one exists (`gemini`, `gpt-terra`, `gpt-luna`, `deepseek`, `glm`, `mimo`, `ling`); a family lane may switch models inside its family (`gemini` draws Hydrogen or Neon). Lanes named after their client (`cursor-agent`, `muse`, `claude`, `kimi`) or an account slot (`byteplus`, `openrouter-4`, ...) keep their names. Default roster, in priority order:
 
-A genuine cross-model pass needs ≥2 DIFFERENT vendors. Working headless set as of 2026-07-19:
-**codex-5.3 (OpenAI) + agy (Google) + cursor-agent (Cursor) + kimi (Moonshot) + claude (Anthropic)** — 5 vendors,
-all verified WORKING via `~/.zuvo/adversarial-review --doctor`. Kimi's default model is `kimi-code/k3-256k` at effort `high`.
+1. **cursor-agent** (Cursor) — needs `cursor-agent login` or `CURSOR_API_KEY`
+2. **gemini** (Google) — Gemini 4 Hydrogen or Neon (Medium), drawn at random per run (`ZUVO_MODEL_AGY` pins one), run through the Antigravity CLI (the agy binary) on the paid Antigravity subscription. This is the
+   only Gemini channel: the free `gemini` CLI is DEAD for individuals (Google returns
+   `IneligibleTierError: UNSUPPORTED_CLIENT` → "migrate to Antigravity") and `gemini-api` is refused. Install:
+   `curl -fsSL https://antigravity.google/cli/install.sh | bash`, then sign in via the Antigravity app.
+3. **claude** (Anthropic) — kept as a cross-model reviewer (flips Opus↔Sonnet on a Claude host)
+4. **muse** (Muse Code CLI), when `muse` is on PATH
+5. **kimi** (Moonshot) — Kimi K3 via the `kimi` CLI (OAuth subscription; **no API key needed** — sign in
+   with `kimi login`). Distinct vendor from every other host we run under; only a Kimi Code host excludes it (and `kimi-api`). Fallback `kimi-api` (curl, needs `MOONSHOT_API_KEY`) only when the CLI is absent.
+
+Lanes switched on by an explicit flag, never by a key on disk: `mimo` and `ling` (`ZUVO_ADV_OPENROUTER=1`), `deepseek`
+(`ZUVO_ADV_BYTEPLUS=1`), `glm` (`ZUVO_ADV_ZAI=1`), `openai-api` (gpt-6.2-sol, `ZUVO_ADV_OPENAI_API=1`),
+`anthropic-api` (`ZUVO_ADV_ANTHROPIC_API=1`), `qwen` (`ZUVO_ADV_QWEN=1`).
+
+**gpt-terra** (`gpt-6.1-terra` at effort `low`) and **gpt-luna** (`gpt-6-luna` at `medium`) run through the `codex` CLI. Neither is in the
+default review roster; reach them with `--provider gpt-terra` / `--provider gpt-luna`. Blind audit adds gpt-terra as its OpenAI reviewer.
+
+Old lane names (`agy`, `codex-5.3`, `codex-5.4`, `byteplus-alt`, `zai`, `openrouter-alt`, `openrouter-3`) are accepted everywhere as aliases;
+the table is in `docs/adversarial-providers.md`.
+
+A genuine cross-model pass needs ≥2 DIFFERENT vendors. The default headless set is
+**cursor-agent (Cursor) + gemini (Google) + claude (Anthropic) + kimi (Moonshot)**, plus **muse** when installed and **openai-api (OpenAI)** when its flag is set —
+check what answers on this machine with `~/.zuvo/adversarial-review --doctor`. Kimi's default model is `kimi-code/k3-256k` at effort `high`.
+
+On a Codex host the driver drops every lane that can run the host's own model, on any route (the codex lanes, `openai-api`, OpenRouter `openai/*`
+models). When the host model is unknown, it drops every OpenAI lane.
 
 The script outputs structured findings with severity, file:line, and suggested fixes.
 
@@ -180,14 +193,14 @@ dispositioned rather than dropping them silently — the point is to stop re-lit
 ## Installation (for users)
 
 ```bash
-# Recommended: Codex CLI (fastest, needs ChatGPT sub)
+# Codex CLI (gpt-terra / gpt-luna lanes, blind audit; needs ChatGPT sub)
 npm install -g @openai/codex
 codex    # first run: login with ChatGPT
 
-# Google Gemini: agy (Antigravity CLI) — the paid, WORKING channel.
+# Google Gemini: the `gemini` lane runs through the agy CLI (Antigravity) — the paid, WORKING channel.
 # The free @google/gemini-cli is dead for individuals (IneligibleTierError: UNSUPPORTED_CLIENT),
 # so do NOT rely on it — Google forces the Antigravity suite.
-curl -fsSL https://antigravity.google/cli/install.sh | bash   # installs ~/.local/bin/agy
+curl -fsSL https://antigravity.google/cli/install.sh | bash   # installs ~/.local/bin/agy (the agy binary)
 # then sign in via the Antigravity app; verify: agy -p "reply OK" --dangerously-skip-permissions
 
 # Claude CLI (comes with Claude Code) — already installed if you use Claude Code.
@@ -196,9 +209,6 @@ curl -fsSL https://antigravity.google/cli/install.sh | bash   # installs ~/.loca
 curl https://cursor.com/install -fsS | bash
 cursor-agent login          # or: export CURSOR_API_KEY=<key>
 
-# Fallback: Gemini API (curl) — needs a billing-enabled key (free tier may hit IneligibleTier on 3.x-pro)
-export GEMINI_API_KEY=<key from aistudio.google.com>
-# export ZUVO_GEMINI_API_MODEL=gemini-2.0-flash   # if the pro-preview model is tier-blocked
 ```
 
 ## JSON Status Enum (2026-05-17 — adversarial-robustness A1+A2)
@@ -228,9 +238,8 @@ For cross-call rotation (extracting last-used provider for `--exclude-last`), us
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `ZUVO_REVIEW_PROVIDER` | (auto-detect) | Force: `codex-fast`, `gemini`, `claude`, `gemini-api`, `codex-mcp` |
-| `ZUVO_CODEX_MODEL` | (default) | Codex model override |
-| `ZUVO_GEMINI_MODEL` | `gemini-3.1-pro-preview` | Gemini CLI model |
-| `ZUVO_GEMINI_API_MODEL` | `gemini-3.1-pro-preview` | Gemini API model |
-| `GEMINI_API_KEY` | — | Required for gemini-api provider |
+| `ZUVO_REVIEW_PROVIDER` | (auto-detect) | Force one lane by its name (`gemini`, `claude`, `gpt-terra`, ...); an old name works too. Ignored in `--mode blind-audit` |
+| `ZUVO_MODEL_AGY` | (random Hydrogen/Neon Medium) | Pin the `gemini` lane to one model |
+| `ZUVO_MODEL_CODEX_53` | `gpt-6.1-terra` | Model of the `gpt-terra` lane |
+| `ZUVO_MODEL_CODEX_ALT` | `gpt-6-luna` | Model of the `gpt-luna` lane |
 | `CLAUDE_MODEL` | — | Used for opposite-model detection |

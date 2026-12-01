@@ -12,7 +12,7 @@
 | Install root | `~/.claude/plugins/cache/zuvo-marketplace/zuvo/*/` | `~/.kimi-code/` | `~/.codex/` | `~/.gemini/antigravity/` | `~/.cursor/` |
 | Scripts path | `<install-root>/scripts/` | `~/.kimi-code/scripts/` | `~/.codex/scripts/` | `~/.gemini/antigravity/scripts/` | `~/.cursor/scripts/` |
 | Project config file | `CLAUDE.md` | `AGENTS.md` | `AGENTS.md` | `GEMINI.md` | (build does not rewrite it) |
-| Adversarial self-exclude | `claude` | `kimi` | `codex-5.3` | `gemini` | `cursor-agent` |
+| Adversarial self-exclude | `claude` (kept: it flips Opus↔Sonnet; excluded only in blind audit) | `kimi`, `kimi-api` | every lane that can run the host's model (`gpt-terra`, `gpt-luna`, `openai-api`, OpenRouter `openai/*` lanes) | `gemini` | `cursor-agent` |
 
 ## Resolving plugin scripts & resources in bash
 
@@ -296,11 +296,11 @@ Google Antigravity is an agent-first IDE (VS Code fork, released Nov 2025 with G
 
 **Model mapping:** sonnet → gemini-3.1-pro-low, opus → gemini-3.1-pro-high, haiku → gemini-3-flash
 
-**CLI:** `agy` (command-line launcher)
+**CLI:** the agy CLI (command-line launcher)
 
 **Env detection:** `VSCODE_GIT_ASKPASS_MAIN` contains `Antigravity` or `ANTIGRAVITY_SESSION_ID` is set
 
-**Adversarial review:** Host auto-excluded (`gemini` provider skipped). Cross-review uses codex, claude, codestral, or cursor-agent. Script at `~/.gemini/antigravity/scripts/adversarial-review.sh`.
+**Adversarial review:** Host auto-excluded (the `gemini` lane skipped). Cross-review uses the other default lanes (`cursor-agent`, `claude`, `kimi`, `muse`) or `gpt-terra` / `gpt-luna` / `codestral` by `--provider`. Script at `~/.gemini/antigravity/scripts/adversarial-review.sh`.
 
 When a skill references an agent:
 1. Read the agent's instruction file (e.g., `agents/blast-radius.md`)
@@ -346,8 +346,8 @@ downgrade.
 **Env detection:** `KIMI_CODE_HOME` is set, or `~/.kimi-code/` exists with the running binary at
 `~/.kimi-code/bin/kimi`.
 
-**Adversarial review:** host auto-excluded — cross-review with `claude`, `codex`, `agy`, or
-`cursor-agent`. Script at `~/.kimi-code/scripts/adversarial-review.sh`.
+**Adversarial review:** host auto-excluded (`kimi` and `kimi-api`) — cross-review with `claude`, `gemini`, `cursor-agent`, or
+`gpt-terra` / `gpt-luna` (the codex lanes). Script at `~/.kimi-code/scripts/adversarial-review.sh`.
 <!-- /PLATFORM:KIMI -->
 
 ## Progress Tracking
@@ -465,7 +465,7 @@ Routing contract:
   top-level `model =` of `${CODEX_HOME:-~/.codex}/config.toml` → `unknown`. A variable holding the literal
   `unknown` is neither a writer nor a host signal. Cursor, Antigravity and Kimi keep their own writer sources.
 - Cursor, and Kimi without `MOONSHOT_API_KEY`, name as reviewer the first client on PATH, probed in one fixed
-  order — `agy`, then `codex`, then `claude`; the first one found wins (looked up with `command -v`, never run),
+  order — the agy CLI (reported as `agy`), then `codex`, then `claude`; the first one found wins (looked up with `command -v`, never run),
   and with none the host's row is `same-model-fallback`. With `MOONSHOT_API_KEY`, Kimi's own opposite lane comes
   first, whatever is installed.
 - WRITER id shape, one check for every source on a Claude/Codex host (`--writer-model`, `CLAUDE_MODEL`,
@@ -550,7 +550,7 @@ Machine contract for `scripts/reviewer-model-route.sh`:
 - the same-model guard runs last, on every host, and overrides every decision-table row whose status is `ok`,
   `in-family-fallback` or `cross-vendor-unavailable`: such a row is valid only when `reviewer_model !=
   writer_model`, compared without a trailing context suffix — `claude-opus-5-5[1m]` reviewed by
-  `claude-opus-5-5`, or `agy` reviewing an `agy` writer on Cursor, is the same model, reported as
+  `claude-opus-5-5`, or the agy CLI reviewing an `agy` writer on Cursor, is the same model, reported as
   `same-model-fallback` (lane and status). Rows that already say `same-model-fallback` or `unknown-writer-model`
   are left as they are
 - REVIEWER ids on a Claude/Codex host are READ from the registry `shared/includes/model-registry.sh`
@@ -601,7 +601,7 @@ values, and the six-key non-empty rule does not apply to it:
 | `codex` | `$ZUVO_MODEL_CODEX_ALT`, `$ZUVO_MODEL_CODEX_REVIEW_ALT`, `$ZUVO_MODEL_CODEX_SMALL`, or the older `gpt-5.5`, `gpt-5.4-mini` | any | yes | `review-primary` | `$ZUVO_MODEL_CODEX_PRIMARY` | `in-family-fallback` |
 | `codex` | `unknown`, or an id no other `codex` row names (assumed the registry primary) | missing | no | `review-alt` | `$ZUVO_MODEL_CODEX_REVIEW_ALT` | `unknown-writer-model` |
 | `codex` | `unknown`, or an id no other `codex` row names (assumed the registry primary) | any | yes | `review-alt` | `$ZUVO_MODEL_CODEX_REVIEW_ALT` | `unknown-writer-model` |
-| `cursor`; `kimi` without `MOONSHOT_API_KEY` | any | installed (`agy`, `codex` or `claude` on PATH) | ignored | `review-alt` | the first of `agy`, `codex`, `claude` on PATH | `ok` |
+| `cursor`; `kimi` without `MOONSHOT_API_KEY` | any | installed (the agy CLI, `codex` or `claude` on PATH) | ignored | `review-alt` | the first of `agy`, `codex`, `claude` on PATH (router tokens: binary names, not lane names) | `ok` |
 | `cursor`; `kimi` without `MOONSHOT_API_KEY` | any | missing (none of those on PATH) | ignored | `same-model-fallback` | the writer | `same-model-fallback` |
 | `kimi` with `MOONSHOT_API_KEY` | `kimi-k2.<n>` | any | ignored | `review-alt` | `kimi-code` | `ok` |
 | `kimi` with `MOONSHOT_API_KEY` | an id no other `kimi` row names | any | ignored | `review-alt` | `kimi-k2.6` | `ok` |
