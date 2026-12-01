@@ -465,7 +465,7 @@ Routing contract:
   top-level `model =` of `${CODEX_HOME:-~/.codex}/config.toml` → `unknown`. A variable holding the literal
   `unknown` is neither a writer nor a host signal. Cursor, Antigravity and Kimi keep their own writer sources.
 - Cursor, and Kimi without `MOONSHOT_API_KEY`, name as reviewer the first client on PATH, probed in one fixed
-  order — the agy CLI (reported as `agy`), then `codex`, then `claude`; the first one found wins (looked up with `command -v`, never run),
+  order — `agy`, then `codex`, then `claude` (binary names: `agy` is the CLI behind the `gemini` lane); the first one found wins (looked up with `command -v`, never run),
   and with none the host's row is `same-model-fallback`. With `MOONSHOT_API_KEY`, Kimi's own opposite lane comes
   first, whatever is installed.
 - WRITER id shape, one check for every source on a Claude/Codex host (`--writer-model`, `CLAUDE_MODEL`,

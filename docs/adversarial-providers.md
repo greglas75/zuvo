@@ -376,6 +376,7 @@ prints them; a hand-made table must too. `CRIT` is what a model *reported*, not 
 | Cursor | `cursor-agent` | https://cursor.com/dashboard?tab=usage |
 | Mistral | `codestral` | https://console.mistral.ai/usage |
 | Google Antigravity | `gemini` | no usage page recorded |
+| Google Gemini API (retired CLI) | `gemini-cli-retired` (a raw `gemini` row before 2026-08-05 00:00 UTC) | no usage page recorded |
 | Moonshot Kimi Code | `kimi` | no usage page recorded |
 | Moonshot API (per token) | `kimi-api` | no usage page recorded |
 | Muse | `muse` | no usage page recorded |
