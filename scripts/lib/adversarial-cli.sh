@@ -304,7 +304,9 @@ Environment variables:
   ZUVO_AGY_MODEL           agy (Antigravity CLI) model — the sanctioned paid Gemini channel, and the
                            only Gemini lane this script supports (Google killed the free `gemini` CLI
                            for individuals — IneligibleTierError).
-                           Display name from 'agy models' (default: "Gemini 4 Hydrogen (Medium)").
+                           Display name from 'agy models'. Setting it (or ZUVO_MODEL_AGY) pins ONE model;
+                           unset, each run draws at random from ZUVO_MODEL_AGY_POOL ('|'-separated,
+                           default "Gemini 4 Hydrogen (Medium)|Gemini 4 Neon (Medium)").
                            3.1 Pro is NOT a deeper alternative here: measured 7/20 answered
                            vs 20/20 for Flash, at 3.5x the latency. See model-registry.sh.
   ZUVO_AGY_FALLBACK_MODEL  Model this lane switches to when the primary is out of quota — Antigravity
@@ -400,7 +402,7 @@ Environment variables:
                            Each call is priced from its usage at the OpenAI list price (cost column of the run log);
                            a key whose balance is spent (429 insufficient_quota) is passed over until the next UTC
                            day, and the lane stops when all are.
-  ZUVO_OPENAI_MODEL        openai-api model (default gpt-6.1-sol); ZUVO_OPENAI_REASONING=low|medium|high
+  ZUVO_OPENAI_MODEL        openai-api model (default gpt-6.2-sol); ZUVO_OPENAI_REASONING=low|medium|high
                            (default medium); ZUVO_OPENAI_PRICE="in,cached,out" USD/1M for a model the price table lacks
   ZUVO_OPENAI_DAILY_USD    openai-api spend cap per host per UTC day (default 100; off = none)
   ZUVO_ADV_ANTHROPIC_API=1 Opt IN to the `anthropic-api` lane: the Claude API paid from prepaid Anthropic credits

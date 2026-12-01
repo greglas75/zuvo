@@ -65,14 +65,14 @@ lane_row() { awk -F'\t' '$14 == "openai-api"' "$OTMP/$1/adv.log" 2>/dev/null | c
 # ─── 1. the request: OpenAI only, the lane's own key, no temperature ─────
 # Bugs caught: the key sent to another host or the generic OPENAI_API_KEY used (some other org's bill); a temperature
 # field, which OpenAI's reasoning models reject with HTTP 400 on every call.
-start_test "openai.1 one request to api.openai.com with the lane's key file, gpt-6.1-sol, effort medium, no temperature"
+start_test "openai.1 one request to api.openai.com with the lane's key file, gpt-6.2-sol, effort medium, no temperature"
 OPENAI_API_KEY=sk-other-org-must-not-leak run_openai c1 >/dev/null
 assert_eq "$API_URL" "$(cat "$OTMP/c1/curl.urls" 2>/dev/null)" "exactly one request, to OpenAI"
 assert_eq "0" "$(cat "$OTMP/c1/rc")" "the review completes (exit 0)"
 cfg="$(cat "$OTMP/c1/curl.cfg" 2>/dev/null)"
 assert_contains "$cfg" "sk-proj-openai-secret-for-test" "the key file's key is the one sent"
 case "$cfg" in *sk-other-org-must-not-leak*) fail "the generic OPENAI_API_KEY was sent" ;; *) pass "the generic OPENAI_API_KEY is never used" ;; esac
-assert_eq "gpt-6.1-sol medium null" "$(jq -r '"\(.model) \(.reasoning_effort) \(.temperature)"' "$OTMP/c1/payload.json" 2>/dev/null)" \
+assert_eq "gpt-6.2-sol medium null" "$(jq -r '"\(.model) \(.reasoning_effort) \(.temperature)"' "$OTMP/c1/payload.json" 2>/dev/null)" \
   "default model, effort sent, no temperature"
 
 # ─── 2. exact accounting ─────────────────────────────────────────────────

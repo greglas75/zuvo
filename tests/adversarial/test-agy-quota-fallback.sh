@@ -376,3 +376,80 @@ out=$(ZUVO_AGY_TOKEN_FILE="$AGYHOME/tok-live" MOCK_AGY_FLAG="$AGYHOME/flag13" ZU
   run_adv quota-primary)
 assert_eq "Gemini 3.8 Flash (High)|Gemini 3.8 Flash (High)" "$(tr '\n' '|' < "$CALLS" | sed 's/|$//')" "the primary twice: spent, then on the new account — never the fallback"
 assert_contains "$out" "mock finding from Gemini 3.8 Flash (High)" "the review is the primary's"
+
+# ─── 14. unpinned, each run calls ONE pool model, and the row names that one ──
+# Bugs caught: the draw not reaching the
+# CLI (lane_model's first entry every time), and the log row naming a model other than the one asked for.
+# HOME is the test's own: the driver sources ~/.zuvo/model-registry.sh FIRST, and an installed pre-rotation
+# registry pins ZUVO_MODEL_AGY — that would test the machine, not this checkout.
+start_test "agy.14 unpinned: the drawn pool model is the one called and the one logged"
+agy_run_unpinned() { # agy_run_unpinned <pick index> <log> — no pin anywhere, the default pool, a fixed draw
+  env -u ZUVO_AGY_MODEL -u ZUVO_MODEL_AGY -u ZUVO_MODEL_AGY_POOL \
+    MOCK_AGY_MODE=ok MOCK_AGY_CALLS="$CALLS" PATH="$BIN:$PATH" HOME="$AGYHOME" ZUVO_HOME="$AGYHOME" ZUVO_ADVERSARIAL_LOG_FILE="$2" \
+    ZUVO_PROVIDER_BENCH=0 ZUVO_REVIEW_TIMEOUT=20 ZUVO_AGY_FALLBACK_MODEL="" ZUVO_TEST_AGY_PICK="$1" \
+    bash "$ADV" --provider agy --mode code --files "$EMPTY" 2>/dev/null
+}
+reset_calls; LOGF="$AGYHOME/adv14a.log"; : > "$LOGF"
+out=$(agy_run_unpinned 0 "$LOGF")
+assert_eq "Gemini 4 Hydrogen (Medium)" "$(cat "$CALLS")" "draw 0 calls Hydrogen, once"
+assert_eq "Gemini 4 Hydrogen (Medium)|medium" "$(agy_effort_row "$LOGF")" "…and the row names Hydrogen"
+reset_calls; LOGF="$AGYHOME/adv14b.log"; : > "$LOGF"
+out=$(agy_run_unpinned 1 "$LOGF")
+assert_eq "Gemini 4 Neon (Medium)" "$(cat "$CALLS")" "draw 1 calls Neon, once"
+assert_eq "Gemini 4 Neon (Medium)|medium" "$(agy_effort_row "$LOGF")" "…and the row names Neon"
+assert_contains "$out" "mock finding from Gemini 4 Neon (Medium)" "the review is Neon's"
+
+# ─── 15. a pin turns the rotation off ───────────────────────────────────────
+# Bug caught: a bench label measuring one model while the lane silently rotated to the other.
+start_test "agy.15 ZUVO_MODEL_AGY pins one model whatever the draw"
+reset_calls
+for pick in 0 1; do
+  env -u ZUVO_AGY_MODEL MOCK_AGY_MODE=ok MOCK_AGY_CALLS="$CALLS" PATH="$BIN:$PATH" HOME="$AGYHOME" ZUVO_HOME="$AGYHOME" \
+    ZUVO_PROVIDER_BENCH=0 ZUVO_REVIEW_TIMEOUT=20 ZUVO_AGY_FALLBACK_MODEL="" ZUVO_TEST_AGY_PICK="$pick" \
+    ZUVO_MODEL_AGY="Gemini 4 Neon (Low)" bash "$ADV" --provider agy --mode code --files "$EMPTY" >/dev/null 2>&1
+done
+assert_eq "Gemini 4 Neon (Low)|Gemini 4 Neon (Low)" "$(tr '\n' '|' < "$CALLS" | sed 's/|$//')" "both draws call the pinned model"
+
+# ─── 16. without the test seam, every draw stays inside the pool, and both arms come up ─
+# Bugs caught: a blank or untrimmed entry reaching the CLI, and a rotation collapsed to the first entry
+# (only the seam was otherwise tested). 16 unseeded runs at p=1/2: both arms miss together with p=2^-15.
+start_test "agy.16 unseeded draws are pool models, and both pool models get drawn"
+reset_calls
+for _ in $(seq 1 16); do
+  env -u ZUVO_AGY_MODEL -u ZUVO_MODEL_AGY -u ZUVO_TEST_AGY_PICK MOCK_AGY_MODE=ok MOCK_AGY_CALLS="$CALLS" PATH="$BIN:$PATH" \
+    HOME="$AGYHOME" ZUVO_HOME="$AGYHOME" ZUVO_PROVIDER_BENCH=0 ZUVO_REVIEW_TIMEOUT=20 ZUVO_AGY_FALLBACK_MODEL="" \
+    ZUVO_MODEL_AGY_POOL="Mock A (Medium)| Mock B (Medium) |" bash "$ADV" --provider agy --mode code --files "$EMPTY" >/dev/null 2>&1
+done
+assert_eq "16" "$(grep -c . "$CALLS")" "sixteen calls"
+assert_eq "0" "$(grep -cvxE 'Mock A \(Medium\)|Mock B \(Medium\)' "$CALLS")" "every call asked for a pool entry, trimmed, never a blank one"
+if grep -qx 'Mock A (Medium)' "$CALLS" && grep -qx 'Mock B (Medium)' "$CALLS"; then pass "both pool entries were drawn"
+else fail "the rotation never drew one of the two pool entries"; fi
+
+# ─── 17. a drawn model on quota cooldown gives way to the other pool model ─────
+# Through the driver, so ar_draw_agy_model sees the lanes module's stops: Neon is filtered out of the draw and
+# pick 1 lands on what is left.
+# Bug caught: a spent Neon still drawn on half the runs — an account switch or a skipped lane
+# while Hydrogen had quota. The row must name the model that ran.
+start_test "agy.17 unpinned: a drawn model on cooldown runs the other pool model instead"
+reset_calls; LOGF="$AGYHOME/adv17.log"; : > "$LOGF"
+slug=$(printf '%s' "Gemini 4 Neon (Medium)" | tr 'A-Z ()' 'a-z---' | tr -cd 'a-z0-9.-')
+printf '%s\n' "$(( $(date +%s) + 3600 ))" > "$AGYHOME/agy-cooldown-$slug"
+out=$(ZUVO_AGY_ROTATE=0 agy_run_unpinned 1 "$LOGF")
+rm -f "$AGYHOME/agy-cooldown-$slug"
+assert_eq "Gemini 4 Hydrogen (Medium)" "$(cat "$CALLS")" "draw 1 (Neon, cooling) calls Hydrogen, once"
+assert_eq "Gemini 4 Hydrogen (Medium)|medium" "$(agy_effort_row "$LOGF")" "…and the row names Hydrogen"
+
+# ─── 18. the health bench asks about the model this run drew ───────────────────
+# Bug caught: a per-call draw recorded Neon's failures as agy@Neon while the bench, asking
+# before the run, looked up agy@Hydrogen — a failing Neon was never benched. One draw per run, read by all.
+start_test "agy.18 lane_model, ledger_model and the call agree on one draw"
+for pick in 0 1; do
+  got=$(env -u ZUVO_AGY_MODEL -u ZUVO_MODEL_AGY -u ZUVO_MODEL_AGY_POOL HOME="$AGYHOME" ZUVO_ADVERSARIAL_TEST_HARNESS=1 \
+    ZUVO_TEST_AGY_PICK="$pick" bash -c 'set -euo pipefail; . "$1/lib/adversarial-providers.sh"
+      printf "%s|%s|%s" "$(lane_model agy)" "$(ledger_model agy)" "$(agy_pick_model)"' _ "$(dirname "$ADV")" 2>/dev/null)
+  m=$([[ $pick == 0 ]] && echo "Gemini 4 Hydrogen (Medium)" || echo "Gemini 4 Neon (Medium)")
+  assert_eq "$m|$m|$m" "$got" "draw $pick: one model everywhere"
+done
+got=$(env -u ZUVO_AGY_MODEL -u ZUVO_MODEL_AGY HOME="$AGYHOME" ZUVO_MODEL_AGY_POOL=$'\nMock A (Medium)\nMock B (Medium)|' \
+  bash -c '. "$1/lib/adversarial-providers.sh"; agy_model_pool | tr "\n" "/"' _ "$(dirname "$ADV")" 2>/dev/null)
+assert_eq "Mock A (Medium)/Mock B (Medium)/" "$got" "a newline in the pool separates entries — none lost to the default"

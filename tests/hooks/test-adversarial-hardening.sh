@@ -1469,7 +1469,7 @@ LIB33="$(dirname "$AR")/lib"
 f33_agy() {
   bash -c '. "$1/adversarial-lanes.sh" || exit 9; eval "$2"; eval "$3"' _ "$LIB33" "$1" "$2" 2>&1
 }
-F33_STUBS='JSON_TMPDIR="$(mktemp -d)"; lane_model() { echo primary-model; }; _ar_quote_line() { head -1; }
+F33_STUBS='JSON_TMPDIR="$(mktemp -d)"; lane_model() { echo primary-model; }; agy_pick_model() { echo primary-model; }; _ar_quote_line() { head -1; }
 _ar_lane_budget() { return 1; }; ZUVO_AGY_FALLBACK_MODEL=fallback-model; ZUVO_HOME="$JSON_TMPDIR/home"'
 # The first attempt's budget had no floor: with the lane's time gone before agy started, it was `timeout 0`
 # — no limit at all.

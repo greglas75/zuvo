@@ -201,8 +201,21 @@ ZUVO_MODEL_CODEX_REVIEW_ALT="${ZUVO_MODEL_CODEX_REVIEW_ALT:-$ZUVO_MODEL_CODEX_AL
 # is a cost call: High was +4 and +3 precision points, inside the noise, for 2.3x the time and 1.8x the tokens.
 # Hydrogen Low said "no issues" on 9/20 diffs. $ = tokens x the
 # OpenRouter list price — agy runs on the Antigravity subscription, so it is quota spent, not a bill.
-ZUVO_MODEL_AGY="${ZUVO_MODEL_AGY:-Gemini 4 Hydrogen (Medium)}"
-# Same value as the default. High is not deeper in what the set gains (+4 over Medium, inside the noise) and costs
+#
+# Hydrogen (Medium) AND Neon (Medium) since 2026-12-01 (owner's decision) — each driver run draws one of the two
+# at random (_AGY_DRAW in adversarial-providers.sh: one per run, so the health bench and the log agree on it).
+# Same 20 diffs, same Opus judge, reference set 215, run 2026-11-30:
+#                         unique over others(215)  precision  REAL/FP  "no issues"  avg/diff
+#   Neon Low                       17                  94%      49/3       4/20        46s
+#   Neon Medium                    25                  94%      81/5       3/20       102s
+#   Hydrogen Medium (11-15)        20                  89%      56/7       3/20        36s
+# Neon Medium over Hydrogen Medium is +5, inside the ~±10 run-to-run noise, so neither replaces the other; the
+# rotation keeps both in production, where the per-model rows of adversarial.log measure them on real diffs.
+# ZUVO_MODEL_AGY (or ZUVO_AGY_MODEL) pins one model and turns the rotation off — the bench relies on that.
+# Empty here on purpose: a default would read as a pin.
+ZUVO_MODEL_AGY="${ZUVO_MODEL_AGY-}"
+ZUVO_MODEL_AGY_POOL="${ZUVO_MODEL_AGY_POOL:-Gemini 4 Hydrogen (Medium)|Gemini 4 Neon (Medium)}"
+# Fixed to Hydrogen Medium, NOT the rotation (it was the lane's default when this was written). High is not deeper in what the set gains (+4 over Medium, inside the noise) and costs
 # 2.3x the time, so pointing the DEEP lane at it buys latency, not coverage.
 ZUVO_MODEL_AGY_DEEP="${ZUVO_MODEL_AGY_DEEP:-Gemini 4 Hydrogen (Medium)}"
 # FALLBACK, used only when the primary model above is out of quota. Antigravity meters each

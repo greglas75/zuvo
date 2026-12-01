@@ -402,7 +402,9 @@ detect_providers() {
       # OpenRouter endpoints, and leaves dola-seed out. glm (`byteplus`) is no longer a default lane: the owner has its own
       # Z.ai account for glm-5.3-flash (lane `zai`), and on the plan it timed out 87 of 94 calls (2026-10-26).
       # ZUVO_ADV_BYTEPLUS_LANES="byteplus byteplus-alt byteplus-3" brings it back.
-      providers="${providers:+$providers }${ZUVO_ADV_BYTEPLUS_LANES:-byteplus-alt byteplus-3}"
+      # byteplus-3 (dola-seed-2.0-code) is out of the default too: about every second finding it raises is false
+      # (model-registry.sh has the bench). --provider byteplus-3 or the variable above still run it.
+      providers="${providers:+$providers }${ZUVO_ADV_BYTEPLUS_LANES:-byteplus-alt}"
     else
       echo "  NOTE: ZUVO_ADV_BYTEPLUS=1 but no key (~/.zuvo/byteplus.key) — lane skipped" >&2
     fi
@@ -640,6 +642,57 @@ review_access_name() {
   case "${ZUVO_REVIEW_ACCESS:-agent}" in agent|none|read) echo "${ZUVO_REVIEW_ACCESS:-agent}" ;; *) echo read ;; esac
 }
 
+# agy_pinned_model — the one model a caller pinned the agy lane to (ZUVO_AGY_MODEL, else ZUVO_MODEL_AGY), or nothing.
+# A pin turns the rotation below off: the model bench measures one model per label and sets one of these.
+agy_pinned_model() { printf '%s' "${ZUVO_AGY_MODEL:-${ZUVO_MODEL_AGY:-}}"; }
+
+# agy_model_pool — the models the agy lane rotates between when nothing pins it, one per line, from the
+# '|'-separated ZUVO_MODEL_AGY_POOL (model-registry.sh says why these two). Entries are trimmed, blank ones
+# dropped; split by `read -a`, never an unquoted expansion, so an entry with * ? or [ stays literal. A pool
+# with no entry left yields the one default, so every caller sees the same model (status always 0).
+agy_model_pool() {
+  local pool="${ZUVO_MODEL_AGY_POOL:-Gemini 4 Hydrogen (Medium)|Gemini 4 Neon (Medium)}" m n=0
+  local -a parts=()
+  pool="${pool//$'\n'/|}"   # read reads ONE line: a newline in the value separates entries too
+  IFS='|' read -r -a parts <<< "$pool" || true
+  for m in ${parts[@]+"${parts[@]}"}; do
+    m="${m#"${m%%[![:space:]]*}"}"; m="${m%"${m##*[![:space:]]}"}"
+    [[ -n "$m" ]] || continue
+    printf '%s\n' "$m"; n=$((n + 1))
+  done
+  [[ "$n" -gt 0 ]] || printf '%s\n' "Gemini 4 Hydrogen (Medium)"
+  return 0
+}
+
+# _agy_draw_pool — a random pool entry not on quota cooldown (all cooling -> any). ZUVO_TEST_AGY_PICK fixes it in tests.
+_agy_draw_pool() {
+  local -a pool=() live=()
+  local m i
+  while IFS= read -r m; do pool+=("$m"); done < <(agy_model_pool)
+  if declare -F _agy_on_cooldown >/dev/null; then
+    for m in "${pool[@]}"; do _agy_on_cooldown "$m" 2>/dev/null || live+=("$m"); done
+    [[ ${#live[@]} -eq 0 ]] || pool=("${live[@]}")
+  fi
+  i=$(( RANDOM % ${#pool[@]} ))
+  if [[ "${ZUVO_ADVERSARIAL_TEST_HARNESS:-}" == "1" && "${ZUVO_TEST_AGY_PICK:-}" =~ ^[0-9]+$ ]]; then
+    i=$(( ZUVO_TEST_AGY_PICK % ${#pool[@]} ))
+  fi
+  printf '%s\n' "${pool[$i]}"
+}
+
+# ar_draw_agy_model — this run's ONE draw, taken in the main shell once every module is loaded (the quota stops
+# live in the lanes module). One per run, not per call: the health bench keys the (lane, model) pair through
+# ledger_model before the run, so it must ask about the model the run then records.
+ar_draw_agy_model() { _AGY_DRAW="$(_agy_draw_pool)"; }
+
+# agy_pick_model — the pin (read at call time), else this run's draw; outside the driver a fresh draw.
+agy_pick_model() {
+  local pin
+  pin="$(agy_pinned_model)"
+  if [[ -n "$pin" ]]; then printf '%s\n' "$pin"; return 0; fi
+  if [[ -n "${_AGY_DRAW:-}" ]]; then printf '%s\n' "$_AGY_DRAW"; else _agy_draw_pool; fi
+}
+
 # lane_model <lane> — the model a lane is CONFIGURED to run: its env variable, which model-registry.sh sets to
 # the measured default (and says why), else the fallback written here for a run whose registry did not load.
 # The lanes, the router and provider_model all read it.
@@ -647,7 +700,7 @@ lane_model() {
   case "$1" in
     codex-5.4)    echo "${ZUVO_MODEL_CODEX_ALT:-gpt-6-luna}" ;;
     codex-5.3)    echo "${ZUVO_MODEL_CODEX_53:-gpt-6.1-terra}" ;;
-    agy)          echo "${ZUVO_AGY_MODEL:-${ZUVO_MODEL_AGY:-Gemini 4 Hydrogen (Medium)}}" ;;
+    agy)          agy_pick_model ;;
     openrouter)   echo "${ZUVO_OPENROUTER_MODEL:-${ZUVO_MODEL_OPENROUTER:-z-ai/glm-5.3-flashx}}" ;;
     openrouter-alt) echo "${ZUVO_MODEL_OPENROUTER_ALT:-xiaomi/mimo-v2.6-flash}" ;;
     openrouter-3) echo "${ZUVO_MODEL_OPENROUTER_3:-inclusionai/ling-3.1-flash}" ;;
@@ -658,7 +711,7 @@ lane_model() {
     byteplus-alt) echo "${ZUVO_MODEL_BYTEPLUS_ALT:-deepseek-v4-1-flash-260910}" ;;
     byteplus-3)   echo "${ZUVO_MODEL_BYTEPLUS_3:-dola-seed-2.0-code}" ;;
     zai)          echo "${ZUVO_ZAI_MODEL:-${ZUVO_MODEL_ZAI:-glm-5.3-flash}}" ;;
-    openai-api)   echo "${ZUVO_OPENAI_MODEL:-${ZUVO_MODEL_OPENAI_API:-gpt-6.1-sol}}" ;;
+    openai-api)   echo "${ZUVO_OPENAI_MODEL:-${ZUVO_MODEL_OPENAI_API:-gpt-6.2-sol}}" ;;
     anthropic-api) if [[ -n "${ZUVO_ANTHROPIC_MODEL:-}" ]]; then echo "$ZUVO_ANTHROPIC_MODEL"; else claude_reviewer_model; fi ;;
     muse)        echo "${ZUVO_MUSE_MODEL:-${ZUVO_MODEL_MUSE:-muse-spark-1.3}}" ;;
     qwen)         echo "${ZUVO_QWEN_MODEL:-${ZUVO_MODEL_QWEN:-qwen3.8-flash}}" ;;

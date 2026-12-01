@@ -138,8 +138,9 @@ bp_listed() { # bp_listed <ZUVO_ADV_BYTEPLUS value> -> the byteplus lanes detect
     ZUVO_ADV_BYTEPLUS="$1" bash "$ADV" --list-providers 2>/dev/null | awk '/^byteplus/' | tr '\n' ' ' | sed 's/ $//'
 }
 assert_eq "" "$(bp_listed 0)" "without ZUVO_ADV_BYTEPLUS=1 the lane is not detected"
-# Bug caught: glm on the plan (`byteplus`) back in the default set while the owner runs it on its own Z.ai account.
-assert_eq "byteplus-alt byteplus-3" "$(bp_listed 1)" "anchor: with it (and the key), the two default lanes are"
+# Bugs caught: glm on the plan (`byteplus`) back in the default set while the owner runs it on its own Z.ai account;
+# dola-seed (`byteplus-3`) back in it after the owner dropped it.
+assert_eq "byteplus-alt" "$(bp_listed 1)" "anchor: with it (and the key), the one default lane is"
 
 # ─── 7. the plan's own key, never the OpenRouter one ──────────────────────
 # run_byteplus reuses the OpenRouter client, which reads OPENROUTER_API_KEY FIRST. A BytePlus lane must
@@ -189,7 +190,7 @@ case "$out" in *refusing*) fail "/api/coding was refused by the billing guard" "
 sent_to c11 "https://ark.ap-southeast.bytepluses.com/api/coding"
 
 # ─── 12. the third lane goes through the same client, guard and key ───────
-# byteplus-3 is in the default lane set (bp.6) but was never dispatched by a case: its arm of
+# byteplus-3 (out of the default set, still reachable by --provider) was once never dispatched by a case: its arm of
 # _dispatch_provider_inner (adversarial-dispatch.sh) routes it through run_byteplus like the other two, with
 # its own model.
 start_test "bp.12 byteplus-3 is dispatched through run_byteplus, to the plan, with its own model"
