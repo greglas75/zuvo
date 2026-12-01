@@ -138,7 +138,7 @@ reset_calls
 out=$(run_adv transient-then-ok)
 assert_eq "Gemini 3.8 Flash (High)|Gemini 3.8 Flash (High)" "$(tr '\n' '|' < "$CALLS" | sed 's/|$//')" \
   "both calls asked for the primary model"
-if [[ "$out" == *"[agy] fallback model:"* ]]; then fail "the review is not announced as a fallback's" "$out"
+if [[ "$out" == *"[gemini] fallback model:"* ]]; then fail "the review is not announced as a fallback's" "$out"
 else pass "the review is not announced as a fallback's"; fi
 
 # ─── 2c. --output-format json: the reply is .response; an error object is no review ───
@@ -248,14 +248,14 @@ ZUVO_PROVIDER_BENCH=0 ZUVO_REVIEW_TIMEOUT=20 \
 ZUVO_AGY_MODEL="Gemini 3.8 Flash (High)" \
 ZUVO_AGY_FALLBACK_MODEL="Mock Fallback (Test)" \
   bash "$ADV" --provider agy --mode code --files "$EMPTY" >/dev/null 2>&1
-logged=$(awk -F'\t' '$14=="agy"{print $4; exit}' "$LOGF" 2>/dev/null)
-assert_eq "Mock Fallback (Test)" "${logged:-<no agy row>}" "logged model is the fallback"
+logged=$(awk -F'\t' '$14=="gemini"{print $4; exit}' "$LOGF" 2>/dev/null)
+assert_eq "Mock Fallback (Test)" "${logged:-<no gemini row>}" "logged model is the fallback"
 
 # ─── 5c. …and the reader of the review can see it happened ────────────────
 start_test "agy.5c a fallback is announced in the review body, not only in captured stderr"
 reset_calls
 out=$(run_adv quota-primary)
-assert_contains "$out" "[agy] fallback model: Mock Fallback (Test)" "the body names the model that wrote it"
+assert_contains "$out" "[gemini] fallback model: Mock Fallback (Test)" "the body names the model that wrote it"
 
 # ─── 6. SILENT exhaustion (empty body + 'interrupted') is treated as quota ─
 start_test "agy.6 silent exhaustion (empty + 'interrupted') falls back and cools down"
@@ -307,9 +307,9 @@ assert_eq "Gemini 3.8 Flash (High)" "$(sort -u "$CALLS" | tr '\n' '|' | sed 's/|
 # agy has no effort switch: the level is part of the model's display name. The row names the model that
 # answered (agy.5b), and its effort must be read from that same name — never from the primary's.
 start_test "agy.10 the effort column is the level in the name of the model that answered"
-agy_effort_row() { # agy_effort_row <log> -> "<model>|<effort>" of the agy row, columns found by name
+agy_effort_row() { # agy_effort_row <log> -> "<model>|<effort>" of the gemini lane's row, columns found by name
   awk -F'\t' 'NR == 1 { for (i = 1; i <= NF; i++) { if ($i == "effort") e = i; if ($i == "provider") p = i; if ($i == "model") m = i }; next }
-              e && $p == "agy" { r = $m "|" $e } END { print r }' "$1" 2>/dev/null
+              e && $p == "gemini" { r = $m "|" $e } END { print r }' "$1" 2>/dev/null
 }
 reset_calls
 LOGF="$AGYHOME/adv10.log"; : > "$LOGF"

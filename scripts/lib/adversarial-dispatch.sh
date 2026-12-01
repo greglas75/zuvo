@@ -154,10 +154,11 @@ run_byteplus() {
 # named endpoints (unpinned, OpenRouter may pick any endpoint and price). Keyed on the MODEL; dola-seed is BytePlus-only.
 
 # byteplus_fallback_model <lane> <model> — step 2's Token Plan model; empty = none. ZUVO_BYTEPLUS_FALLBACK_<LANE>
-# (BYTEPLUS, BYTEPLUS_ALT, BYTEPLUS_3) overrides it, set but empty turning it off. The plan sells glm-5.3, not flash.
+# (BYTEPLUS, BYTEPLUS_ALT for deepseek, BYTEPLUS_3: lane_env_suffix keeps the old names) overrides it, set but empty
+# turning it off. The plan sells glm-5.3, not flash.
 byteplus_fallback_model() {
   local var
-  var="ZUVO_BYTEPLUS_FALLBACK_$(printf '%s' "$1" | tr 'a-z-' 'A-Z_')"
+  var="ZUVO_BYTEPLUS_FALLBACK_$(lane_env_suffix "$1")"
   if [[ -n "${!var+x}" ]]; then printf '%s\n' "${!var}"; return 0; fi
   case "$2" in
     glm-5.3-flash)        echo "glm-5.3" ;;
@@ -244,10 +245,10 @@ _dispatch_provider_inner() {
   local provider="$1"
   case "$provider" in
     mock-*)        run_mock "$provider" ;;
-    codex-5.4)     run_codex_54 ;;
-    codex-5.3)     run_codex_53 ;;
+    gpt-luna)      run_codex_54 ;;
+    gpt-terra)     run_codex_53 ;;
     cursor-agent)  run_cursor_agent ;;
-    agy)           run_agy ;;
+    gemini)        run_agy ;;
     openrouter)    run_openrouter ;;
     openai-api)    run_openai_api ;;
     anthropic-api) run_anthropic_api ;;
@@ -257,8 +258,8 @@ _dispatch_provider_inner() {
     muse)          run_muse ;;
     qwen)          run_qwen ;;
     codestral)     run_codestral ;;
-    # The HTTP lanes that share one client go by transport, so every spelling of a lane (byteplus-alt or deepseek)
-    # reaches the same client, guard and key. An unknown lane routes to its own name, which matches no arm here, so
+    # The HTTP lanes that share one client go by transport (deepseek, glm, mimo, ling and the rest of their route),
+    # so each reaches its route's client, guard and key. An unknown lane routes to its own name, which matches no arm here, so
     # no client and no plan key is chosen for it: status 1. Model lookups keep the lane's own name.
     *)
       case "$(lane_route "$provider")" in
@@ -305,8 +306,11 @@ is_auth_failure_output() {
 # the future (the clock was set back) or with no time counts as expired: either would otherwise never expire.
 _ar_auth_cached_lanes() {
   [[ -s "$PROVIDER_FAIL_CACHE" ]] || return 0
-  awk -F'\t' -v now="$(date +%s)" -v ttl="$(ar_env_int ZUVO_AUTH_CACHE_TTL 21600)" \
-    'NF >= 2 && $2 ~ /^[0-9]+$/ && $2 <= now && now - $2 < ttl { print $1 }' "$PROVIDER_FAIL_CACHE" 2>/dev/null | sort -u
+  # An entry an older driver wrote under an old lane name counts for the lane's canonical name.
+  awk -F'\t' -v now="$(date +%s)" -v ttl="$(ar_env_int ZUVO_AUTH_CACHE_TTL 21600)" -v aliases="$LANE_ALIASES" '
+    BEGIN { n = split(aliases, a, " "); for (i = 1; i <= n; i++) { split(a[i], kv, "="); A[kv[1]] = kv[2] } }
+    NF >= 2 && $2 ~ /^[0-9]+$/ && $2 <= now && now - $2 < ttl { print (($1 in A) ? A[$1] : $1) }' \
+    "$PROVIDER_FAIL_CACHE" 2>/dev/null | sort -u
 }
 
 exclude_auth_stub() {

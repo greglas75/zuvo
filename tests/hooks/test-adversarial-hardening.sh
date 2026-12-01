@@ -1501,7 +1501,7 @@ chmod +x "$T/f33-curl/curl"; : > "$T/f33-curl.log"
 rc="$(LANES="openrouter-3 openrouter-4" drive f33-or PATH="$T/f33-curl:$BIN:$PATH" OPENROUTER_API_KEY=sk-test \
   ZUVO_MODEL_OPENROUTER_3=vendor/same-model ZUVO_MODEL_OPENROUTER_4=vendor/same-model -- --multi)"
 same "F33 premise: both openrouter lanes answer HTTP 401: no review (exit 2)" "2" "$rc"
-has "F33 openrouter-3's failure is told under its own name" "openrouter-3 returned error" "$(err f33-or)"
+has "F33 ling (openrouter-3)'s failure is told under its own name" "ling returned error" "$(err f33-or)"
 has "F33 …and openrouter-4's" "openrouter-4 returned error" "$(err f33-or)"
 same "F33 two lanes with one model id use two curl configs" "2" "$(awk '$1 == "cfg" { print $2 }' "$T/f33-curl.log" | sort -u | wc -l | tr -d ' ')"
 same "F33 …and two payload files" "2" "$(awk '$1 == "data" { print $2 }' "$T/f33-curl.log" | sort -u | wc -l | tr -d ' ')"

@@ -70,6 +70,17 @@ lane_route() {
   _lane_kv "$LANE_ROUTES" "$c" || printf '%s' "$c"
 }
 
+# lane_env_suffix <lane> — the <LANE> of ZUVO_OR_SORT_<LANE> etc.: the lane's alias if any (deepseek -> BYTEPLUS_ALT).
+lane_env_suffix() {
+  local c w old="" noglob=0 IFS=$' \t\n'
+  c="$(lane_canon "$1")"
+  case $- in *f*) noglob=1 ;; esac
+  set -f
+  for w in $LANE_ALIASES; do [ "${w#*=}" = "$c" ] && { old="${w%%=*}"; break; }; done
+  [[ "$noglob" -eq 1 ]] || set +f
+  printf '%s' "${old:-$c}" | tr 'a-z.-' 'A-Z__'
+}
+
 # _lane_before_cutoff <date> — true for a full ASCII YYYY-MM-DD (then end, `T` or a space) before the cutoff.
 _lane_before_cutoff() {
   local LC_ALL=C nocase=0 re='^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])($|[T ])' rc=1
@@ -164,20 +175,19 @@ detect_host_platform() {
   # Codex CLI / Codex Desktop — any of the four host signals (zms_is_codex_host). Without the shared
   # runner the codex lanes cannot run at all, so there is nothing to exclude.
   if [[ -n "$ZMS_LOADED" ]] && zms_is_codex_host; then
-    # Like claude, codex has multiple models (gpt-5.4 "codex-5.4" vs gpt-5.5
-    # "codex-5.3"). Exclude only the SAME model as the host so a DIFFERENT codex model still
+    # Like claude, codex has multiple models (gpt-luna vs gpt-terra). Exclude only the SAME model as the host so a DIFFERENT codex model still
     # reviews cross-model, instead of dropping codex wholesale. The host model is CODEX_MODEL or
     # the TOP-LEVEL model= of config.toml (zms_codex_host_model — a `[profiles.*]` model= is not
-    # the active one); default to the newer model when unknown, so the spark reviewer (codex-5.3,
+    # the active one); default to the newer model when unknown, so the spark reviewer (gpt-terra,
     # in the auto-list) stays.
     local hm=""
     hm="$(zms_codex_host_model)" || hm=""
     case "$hm" in
-      *spark*|*5.3*) echo "codex-5.3" && return ;;   # host = spark -> exclude spark
+      *spark*|*5.3*) echo "gpt-terra" && return ;;   # host = spark -> exclude spark
       "") # unknown host model -> default to newer (keep spark as reviewer), but do NOT be SILENT
-          echo "  NOTE: codex host model unknown (no CODEX_MODEL / no top-level model= in config.toml) — assuming gpt-5.4, reviewing with spark codex-5.3. Export CODEX_MODEL to guarantee cross-model (a spark host here would be spark-reviews-spark)." >&2
-          echo "codex-5.4" && return ;;
-      *)  echo "codex-5.4" && return ;;              # host = 5.4/5.5 -> exclude 5.4 (spark stays as reviewer)
+          echo "  NOTE: codex host model unknown (no CODEX_MODEL / no top-level model= in config.toml) — assuming gpt-5.4, reviewing with spark gpt-terra. Export CODEX_MODEL to guarantee cross-model (a spark host here would be spark-reviews-spark)." >&2
+          echo "gpt-luna" && return ;;
+      *)  echo "gpt-luna" && return ;;               # host = 5.4/5.5 -> exclude 5.4 (spark stays as reviewer)
     esac
   fi
 
@@ -202,17 +212,11 @@ detect_host_platform() {
 
   # Antigravity (Google IDE): VS Code fork with Antigravity in app paths. The host's own model is
   # Gemini. A host is a SET of clients, not one name, so this returns every lane that could reach
-  # that model. Be precise about which are live HERE: `agy` is a real provider in this script;
-  # `gemini` is NOT (see the lane router, _dispatch_provider_inner — no `gemini`, no `run_gemini`, and the
-  # `gemini-api` curl lane was dropped 2026-08-04 with the free-tier CLI). It is named anyway as a
-  # defensive placeholder — filtered against a list that cannot contain it, and the hole stays shut
-  # if `gemini` is ever re-added. The live instance of this bug is in blind-audit-codex.sh, which
-  # DOES dispatch `gemini`: excluding only `gemini` there left `agy` free to audit its own host,
-  # exclusion applied and announced (fixed 2026-08-11 as HOST_EXCLUDE="gemini agy").
+  # that model: one lane, `gemini` (the agy CLI).
   if [[ "${VSCODE_GIT_ASKPASS_MAIN:-}" == *"Antigravity"* ]] \
      || [[ "${VSCODE_GIT_ASKPASS_MAIN:-}" == *"antigravity"* ]] \
      || [[ -n "${ANTIGRAVITY_SESSION_ID:-}" ]]; then
-    echo "agy gemini" && return
+    echo "gemini" && return
   fi
 
   # Cursor: VS Code fork with Cursor in app paths
@@ -227,8 +231,7 @@ detect_host_platform() {
   # the signal, checked last because it is the weakest one.
   #
   # BOTH kimi lanes are excluded, not just `kimi`. Naming one and leaving the other is the
-  # exact bug the Antigravity comment above records (excluding `gemini` left `agy` auditing
-  # its own host); `kimi-api` reaches the same model by a different route.
+  # self-review hole of excluding one client of a model; `kimi-api` reaches the same model by a different route.
   #
   # Known false-positive, accepted deliberately: a user with ~/.kimi-code/bin in their login
   # PATH is detected as Kimi anywhere. That costs one reviewer and can NEVER cause
@@ -278,12 +281,12 @@ if [[ -n "$HOST_PROVIDER" ]]; then
     # KEEP claude on a Claude host: run_claude reviews with the OPPOSITE model
     # (Opus author -> Sonnet reviewer, and vice versa), so it is genuinely cross-model,
     # NOT self-review. Excluding it threw away the local Opus<->Sonnet independent check
-    # and degraded to single_provider_only when external CLIs were down. agy/codex/cursor
+    # and degraded to single_provider_only when external CLIs were down. gemini/codex/cursor
     # DO review with the same model as their host IDE, so those stay auto-excluded below.
     echo "  Host detected: claude -- KEPT as cross-model reviewer (run_claude flips Opus<->Sonnet)" >&2
   else
-    # HOST_PROVIDER may name SEVERAL clients (Antigravity fronts both `agy` and `gemini`),
-    # so iterate — a scalar test here would compare against the literal "agy gemini".
+    # HOST_PROVIDER may name SEVERAL clients (a Qwen host names `qwen openrouter`), so
+    # iterate — a scalar test here would compare against the literal "qwen openrouter".
     _added="$(lanes_filter drop "$_host_lanes" "$EXCLUDE_PROVIDER")"
     EXCLUDE_PROVIDER="${EXCLUDE_PROVIDER:+$EXCLUDE_PROVIDER${_added:+ }}$_added"
     HOST_EXCLUDED="$_added"   # appended AFTER --exclude's lanes: the no-provider message splits on that
@@ -305,7 +308,7 @@ detect_providers() {
   # configured list verbatim. Two-variable guard prevents accidental activation by a
   # single leaked/compromised env var. Used only by tests/adversarial/ harness.
   if [[ "${ZUVO_ADVERSARIAL_TEST_HARNESS:-}" == "1" && -n "${ZUVO_REVIEW_TEST_PROVIDERS:-}" ]]; then
-    echo "$ZUVO_REVIEW_TEST_PROVIDERS"
+    lanes_canon "$ZUVO_REVIEW_TEST_PROVIDERS"; echo
     return 0
   fi
 
@@ -339,21 +342,21 @@ detect_providers() {
   # 1. cursor-agent — highest yield AND highest reliability AND fast (p50 53s)
   command -v cursor-agent &>/dev/null && providers="cursor-agent"
 
-  # 2. Google Gemini — agy (Antigravity CLI, paid) only. The free `gemini` CLI is dead for
+  # 2. Google Gemini — the `gemini` lane: the agy Antigravity CLI (paid). The free `gemini` CLI is dead for
   #    individuals (IneligibleTierError: UNSUPPORTED_CLIENT -> "migrate to Antigravity") and the
   #    gemini-api curl fallback needs a billing-enabled GEMINI_API_KEY that nothing in this fleet
   #    provisions — both lanes were pure dead weight, removed 2026-08-04. agy is now the ONLY
   #    Gemini path, so the self-review guard collapses to excluding just that one provider: on an
-  #    Antigravity host (HOST_PROVIDER=agy) skip it, exactly like the cursor/codex self-exclusions
+  #    Antigravity host (HOST_PROVIDER=gemini) skip it, exactly like the cursor/codex self-exclusions
   #    around it. Densest CRITICALs of any provider (1.42/ok) — worth its 38% empty rate.
-  if [[ "${HOST_PROVIDER:-}" != "agy" ]] && command -v agy &>/dev/null; then
-    providers="${providers:+$providers }agy"
+  if [[ "${HOST_PROVIDER:-}" != "gemini" ]] && command -v agy &>/dev/null; then
+    providers="${providers:+$providers }gemini"
   fi
 
-  # 3. codex-5.3 — low yield but 87% ok at p50 38s, and a third vendor (OpenAI). Cheap breadth.
+  # 3. gpt-terra — low yield but 87% ok at p50 38s, and a third vendor (OpenAI). Cheap breadth.
   #    Found the way run_codex will run it (client_available): ZUVO_CODEX_BIN, PATH, Codex.app.
-  client_available codex && providers="${providers:+$providers }codex-5.3"
-  # codex-5.4 is the HOST-FLIP SUBSTITUTE again, not a standing second slot — reverted
+  client_available codex && providers="${providers:+$providers }gpt-terra"
+  # gpt-luna is the HOST-FLIP SUBSTITUTE again, not a standing second slot — reverted
   # 2026-09-23 to one lane per vendor.
   #
   # It was promoted to the auto-list on 2026-09-01 because gpt-5.4 measured BETTER than the
@@ -379,9 +382,7 @@ detect_providers() {
   # `single_provider_only` (exit 3). With eleven lanes that risk is gone, so the flip now buys
   # a worse panel to solve a problem that no longer occurs.
   #
-  # The lane itself stays defined and reachable by `--provider codex-5.4` — the name is a token
-  # in ~/.zuvo/adversarial.log, in the health ledger and in tests, so it is kept rather than
-  # deleted. Verified 2026-09-23: WORKING, 23s, gpt-6-luna.
+  # The lane itself stays defined and reachable by `--provider gpt-luna`.
 
   # 4. openrouter — PAID, and therefore opt-in by an explicit env flag, never by key presence.
   # A key file on disk is not consent to spend on every review: this one exists because of a
@@ -448,7 +449,7 @@ detect_providers() {
   # 8.8 for byteplus-alt; ~$34/week, ~$0.10 per real finding, 12% empty answers.
   if [[ "${ZUVO_ADV_OPENROUTER:-0}" == "1" ]]; then
     if [[ -n "${OPENROUTER_API_KEY:-}" || -f "$HOME/.zuvo/openrouter.key" ]]; then
-      providers="${providers:+$providers }${ZUVO_ADV_OPENROUTER_LANES:-openrouter-alt openrouter-3}"
+      providers="${providers:+$providers }$(lanes_canon "${ZUVO_ADV_OPENROUTER_LANES:-mimo ling}")"
     else
       echo "  NOTE: ZUVO_ADV_OPENROUTER=1 but no key (env OPENROUTER_API_KEY or ~/.zuvo/openrouter.key) — lane skipped" >&2
     fi
@@ -468,11 +469,11 @@ detect_providers() {
     if [[ -n "${BYTEPLUS_API_KEY:-}" || -f "${ZUVO_BYTEPLUS_KEY_FILE:-$HOME/.zuvo/byteplus.key}" ]]; then
       # While the plan's quota is spent run_byteplus runs glm and deepseek on the Alibaba Token Plan, then on pinned
       # OpenRouter endpoints, and leaves dola-seed out. glm (`byteplus`) is no longer a default lane: the owner has its own
-      # Z.ai account for glm-5.3-flash (lane `zai`), and on the plan it timed out 87 of 94 calls (2026-10-26).
-      # ZUVO_ADV_BYTEPLUS_LANES="byteplus byteplus-alt byteplus-3" brings it back.
+      # Z.ai account for glm-5.3-flash (lane `glm`), and on the plan it timed out 87 of 94 calls.
+      # ZUVO_ADV_BYTEPLUS_LANES="byteplus deepseek byteplus-3" brings it back.
       # byteplus-3 (dola-seed-2.0-code) is out of the default too: about every second finding it raises is false
       # (model-registry.sh has the bench). --provider byteplus-3 or the variable above still run it.
-      providers="${providers:+$providers }${ZUVO_ADV_BYTEPLUS_LANES:-byteplus-alt}"
+      providers="${providers:+$providers }$(lanes_canon "${ZUVO_ADV_BYTEPLUS_LANES:-deepseek}")"
     else
       echo "  NOTE: ZUVO_ADV_BYTEPLUS=1 but no key (~/.zuvo/byteplus.key) — lane skipped" >&2
     fi
@@ -485,7 +486,7 @@ detect_providers() {
   # from its balance — that is an account setting, not something a base URL decides.
   if [[ "${ZUVO_ADV_ZAI:-0}" == "1" ]]; then
     if [[ -n "${ZAI_API_KEY:-}" || -f "${ZUVO_ZAI_KEY_FILE:-$HOME/.zuvo/zai.key}" ]]; then
-      providers="${providers:+$providers }zai"
+      providers="${providers:+$providers }glm"
     else
       echo "  NOTE: ZUVO_ADV_ZAI=1 but no key (env ZAI_API_KEY or ~/.zuvo/zai.key) — lane skipped" >&2
     fi
@@ -550,7 +551,7 @@ detect_providers() {
   fi
 
   # Manual-only providers (use --provider <name>):
-  # codex-5.4 — slower, overlaps with 5.3
+  # gpt-luna — slower, overlaps with gpt-terra
   # codestral — requires CODESTRAL_API_KEY, weaker findings
 
   echo "$providers"
@@ -579,17 +580,14 @@ if [[ -n "$PROVIDER" ]]; then
   # Reject an unknown provider HERE, loudly, instead of letting it flow into
   # dispatch where the `*)` arm just `return 1`s and the run reports the generic
   # "all providers failed". That message sends you looking for an auth or network
-  # problem when the real cause is a typo — or, since 2026-08-04, a name that no
-  # longer exists: `--provider gemini` was valid for a long time and is in
-  # muscle memory, so the removal makes this the most likely wrong value anyone
-  # passes. Naming the removed lane explicitly turns a dead end into a redirect.
+  # problem when the real cause is a typo — or the removed `gemini-api`, which is named and redirected.
   case "$PROVIDER" in
-    gemini|gemini-api)
+    gemini-api)
       echo "ERROR: provider '$PROVIDER' was removed on 2026-08-04." >&2
-      echo "  Google discontinued the free gemini CLI for individuals; use 'agy'" >&2
-      echo "  (Antigravity), which is the sanctioned Gemini channel." >&2
+      echo "  Google discontinued the free gemini CLI for individuals; use 'gemini'" >&2
+      echo "  (the Antigravity lane), which is the sanctioned Gemini channel." >&2
       exit 2 ;;
-    codex-5.3|codex-5.4|agy|cursor-agent|kimi|kimi-api|codestral|claude|openrouter|openrouter-alt|openrouter-3|openrouter-4|openrouter-mini|openrouter-5|byteplus|byteplus-alt|byteplus-3|zai|openai-api|anthropic-api|muse|qwen) ;;
+    gpt-terra|gpt-luna|gemini|cursor-agent|kimi|kimi-api|codestral|claude|openrouter|openrouter-4|openrouter-mini|openrouter-5|byteplus|byteplus-3|openai-api|anthropic-api|muse|qwen) ;;
     # `mock-*` is the test harness's provider namespace (tests/adversarial/mocks/,
     # reachable only under ZUVO_ADVERSARIAL_TEST_HARNESS). The first cut of this
     # allowlist omitted it and broke D3.4, which drives `--provider mock-success`
@@ -597,16 +595,15 @@ if [[ -n "$PROVIDER" ]]; then
     # than the typo it was added to catch.
     mock-*) ;;
     *)
-      # Another spelling of a lane the router dispatches by route (deepseek, glm, mimo) reaches the same client and
-      # plan-host guard. Any other route has no router arm for it, so it is refused here, not at dispatch.
+      # A lane the router dispatches by route (deepseek, glm, mimo, ling) reaches its client and plan-host guard. Any other route has no router arm for it, so it is refused here, not at dispatch.
       case "$(lane_route "$PROVIDER")" in
         byteplus|zai|openrouter) ;;
         *)
           # The routed names come from the tables, so a lane added there is listed without an edit here.
-          _ar_valid="codex-5.3, codex-5.4, agy, cursor-agent, kimi, kimi-api, codestral, claude, muse, qwen, openai-api, anthropic-api"
+          _ar_valid="gpt-terra, gpt-luna, gemini, cursor-agent, kimi, kimi-api, codestral, claude, muse, qwen, openai-api, anthropic-api"
           _ar_noglob=0; [[ $- == *f* ]] && _ar_noglob=1
           set -f
-          for _ar_w in $LANE_ROUTES $LANE_ALIASES; do
+          for _ar_w in $LANE_ROUTES; do
             case "$(lane_route "${_ar_w%%=*}")" in byteplus|zai|openrouter) _ar_valid+=", ${_ar_w%%=*}" ;; esac
           done
           [[ "$_ar_noglob" -eq 1 ]] || set +f
@@ -625,7 +622,7 @@ return 0
 
 # ARGV_PROMPT_LANES — lanes whose client takes the review prompt, and so the diff, as an ARGUMENT (neither CLI
 # reads one from a file), readable through ps by every user of the host. ZUVO_SHARED_HOST=1 leaves them out.
-ARGV_PROMPT_LANES="agy kimi"
+ARGV_PROMPT_LANES="gemini kimi"
 
 # ar_apply_excludes — drop the --exclude and host-excluded lanes from PROVIDERS.
 ar_apply_excludes() {
@@ -779,20 +776,20 @@ agy_pick_model() {
 # the measured default (and says why), else the fallback written here for a run whose registry did not load.
 # The lanes, the router and provider_model all read it.
 lane_model() {
-  case "$1" in
-    codex-5.4)    echo "${ZUVO_MODEL_CODEX_ALT:-gpt-6-luna}" ;;
-    codex-5.3)    echo "${ZUVO_MODEL_CODEX_53:-gpt-6.1-terra}" ;;
-    agy)          agy_pick_model ;;
+  case "$(lane_canon "$1")" in
+    gpt-luna)     echo "${ZUVO_MODEL_CODEX_ALT:-gpt-6-luna}" ;;
+    gpt-terra)    echo "${ZUVO_MODEL_CODEX_53:-gpt-6.1-terra}" ;;
+    gemini)       agy_pick_model ;;
     openrouter)   echo "${ZUVO_OPENROUTER_MODEL:-${ZUVO_MODEL_OPENROUTER:-z-ai/glm-5.3-flashx}}" ;;
-    openrouter-alt) echo "${ZUVO_MODEL_OPENROUTER_ALT:-xiaomi/mimo-v2.6-flash}" ;;
-    openrouter-3) echo "${ZUVO_MODEL_OPENROUTER_3:-inclusionai/ling-3.1-flash}" ;;
+    mimo)         echo "${ZUVO_MODEL_OPENROUTER_ALT:-xiaomi/mimo-v2.6-flash}" ;;
+    ling)         echo "${ZUVO_MODEL_OPENROUTER_3:-inclusionai/ling-3.1-flash}" ;;
     openrouter-4) echo "${ZUVO_MODEL_OPENROUTER_4:-thinkingmachines/inkling-small}" ;;
     openrouter-mini) echo "${ZUVO_MODEL_OPENROUTER_MINI:-minimax/minimax-m3.1-flash}" ;;
     openrouter-5) echo "${ZUVO_MODEL_OPENROUTER_5:-inception/mercury-3}" ;;
     byteplus)     echo "${ZUVO_MODEL_BYTEPLUS:-glm-5.3-flash}" ;;
-    byteplus-alt) echo "${ZUVO_MODEL_BYTEPLUS_ALT:-deepseek-v4-1-flash-260910}" ;;
+    deepseek)     echo "${ZUVO_MODEL_BYTEPLUS_ALT:-deepseek-v4-1-flash-260910}" ;;
     byteplus-3)   echo "${ZUVO_MODEL_BYTEPLUS_3:-dola-seed-2.0-code}" ;;
-    zai)          echo "${ZUVO_ZAI_MODEL:-${ZUVO_MODEL_ZAI:-glm-5.3-flash}}" ;;
+    glm)          echo "${ZUVO_ZAI_MODEL:-${ZUVO_MODEL_ZAI:-glm-5.3-flash}}" ;;
     openai-api)   echo "${ZUVO_OPENAI_MODEL:-${ZUVO_MODEL_OPENAI_API:-gpt-6.2-sol}}" ;;
     anthropic-api) if [[ -n "${ZUVO_ANTHROPIC_MODEL:-}" ]]; then echo "$ZUVO_ANTHROPIC_MODEL"; else claude_reviewer_model; fi ;;
     muse)        echo "${ZUVO_MUSE_MODEL:-${ZUVO_MODEL_MUSE:-muse-spark-1.3}}" ;;
@@ -835,11 +832,13 @@ provider_effort() {
 
 # provider_model <lane> — the model a lane RAN, as it recorded it, else lane_model (before it runs: the bench, --doctor).
 provider_model() {
-  case "$1" in
-    codex-5.4|codex-5.3)
+  local c
+  c="$(lane_canon "$1")"
+  case "$c" in
+    gpt-luna|gpt-terra)
                   # What codex_cli_guard left of the configured model, as run_codex recorded it.
-                  _ar_recorded_model "codex-effective-model-$1" && return 0 ;;
-    agy)          # The lane can switch models mid-run when the primary is out of quota, and the
+                  _ar_recorded_model "codex-effective-model-$c" && return 0 ;;
+    gemini)       # The lane can switch models mid-run when the primary is out of quota, and the
                   # log row, the health ledger and every future bench are keyed on the MODEL. A
                   # run that fell back and still recorded the primary would read as "Gemini
                   # answered ok in 12s" while Gemini was out of quota for 17 hours and Opus 4.6
@@ -847,12 +846,12 @@ provider_model() {
                   # shipped. Passed through a FILE, not a variable: providers are dispatched in
                   # subshells, so an exported name set inside run_agy never reaches this caller.
                   _ar_recorded_model agy-effective-model && return 0 ;;
-    byteplus|byteplus-alt|byteplus-3)
+    byteplus|deepseek|byteplus-3)
                   # Same reason: with the plan out of quota the review ran on the Token Plan or on OpenRouter as
                   # <model>@<provider> (_byteplus_fallback).
-                  _ar_recorded_model "byteplus-effective-model-$1" && return 0 ;;
+                  _ar_recorded_model "byteplus-effective-model-$c" && return 0 ;;
   esac
-  lane_model "$1"
+  lane_model "$c"
 }
 
 # _ar_recorded_model <file> — the model a lane recorded once it ran; status 1 if none, blank or with a control char.
@@ -868,8 +867,8 @@ _ar_recorded_model() {
 # record AFTER: the model that ran (provider_model), except for codex, whose configured model codex_cli_guard
 # lowers the same way on every run of this host — a bench before the run knows only the configured one.
 ledger_model() {
-  case "$1" in
-    codex-5.4|codex-5.3) lane_model "$1" ;;
+  case "$(lane_canon "$1")" in
+    gpt-luna|gpt-terra) lane_model "$1" ;;
     *)                   provider_model "$1" ;;
   esac
 }
@@ -1024,7 +1023,7 @@ _ar_lane_cooldown() {
   local rows lane st until reason ts off drop="" notes="" dir r probing=1 pids=()
   rows="$(_ar_cooldown_rows)"
   [[ -n "$rows" ]] || return 0
-  off=" $(printf '%s' "${ZUVO_ADV_COOLDOWN_OFF:-}" | tr ',' ' ') "
+  off=" $(lanes_canon "$(printf '%s' "${ZUVO_ADV_COOLDOWN_OFF:-}" | tr ',' ' ')") "
   [[ "$DRY_RUN" != true && "$DOCTOR" != true && "$LIST_PROVIDERS" != true ]] || probing=0
   dir="$(_ar_run_tmpdir)" || return 0
   while IFS=$'\t' read -r lane st until reason ts; do
@@ -1293,7 +1292,7 @@ if [[ -z "$PROVIDER" && -n "$PROVIDERS" ]]; then
     _ar_idx=$(echo "$PROVIDERS" | tr ' ' '\n' | sed '/^$/d' | nl -ba -w1 -s'	')
     #
     # PINNED providers bypass the draw and always take a slot when they are present.
-    # agy is pinned because it is among the largest measured MARGINAL contributors in the set.
+    # gemini is pinned because it is among the largest measured MARGINAL contributors in the set.
     # Pinned 2026-09-05 on Gemini 3.8 Flash (32 defects no other provider found, against 17 for
     # the model it replaced). Since 2026-11-15 it runs Gemini 4 Hydrogen (Medium): +20 over the
     # others' 215 at 89% precision, where 3.8 Flash re-measured the same day gave +8 at 55%
@@ -1307,8 +1306,8 @@ if [[ -z "$PROVIDER" && -n "$PROVIDERS" ]]; then
     # slowest lane in 7 of 367 runs — so pinning it costs no wall clock. It replaced a same-day pin
     # of qwen3.8-flash, which timed out at 500 s on 3 of 4 real 24-30k-char diffs: a pinned lane
     # that hangs sets the wall clock of EVERY run. Bench numbers on smaller inputs did not show it.
-    # Override with ZUVO_REVIEW_PIN_PROVIDERS="a b" or "" to pin nothing.
-    _ar_pin="${ZUVO_REVIEW_PIN_PROVIDERS-agy cursor-agent}"
+    # Override with ZUVO_REVIEW_PIN_PROVIDERS="a b" (old lane names accepted) or "" to pin nothing.
+    _ar_pin="$(lanes_canon "${ZUVO_REVIEW_PIN_PROVIDERS-gemini cursor-agent}")"
     if [[ "${ZUVO_REVIEW_PROVIDER_PICK:-random}" == "ranked" ]]; then
       _ar_keep_idx=$(printf '%s\n' "$_ar_idx" | head -n "$_AR_MAX_PROVIDERS" | cut -f1)
     else
@@ -1368,8 +1367,8 @@ Install one of these (in order of recommendation):
      npm install -g @openai/codex
      codex    # first run: login with ChatGPT
 
-  2. agy — Antigravity CLI (Google's sanctioned Gemini channel, paid; the free
-     `gemini` CLI is dead for individuals — IneligibleTierError):
+  2. Antigravity CLI `agy` — the gemini lane (Google's sanctioned Gemini channel, paid;
+     the free gemini CLI is dead for individuals — IneligibleTierError):
      curl -fsSL https://antigravity.google/cli/install.sh | bash
      agy      # first run: login with Google account
 
@@ -1422,7 +1421,7 @@ if [[ "$ATTEMPTED_COUNT" -lt 2 && "$REQUESTED_MODE" =~ ^(multi|rotate)$ ]]; then
   cat >&2 <<EOF
 ERROR: single_provider_only — --${REQUESTED_MODE} requires 2+ providers but only $ATTEMPTED_COUNT available after exclusions${EXCLUDE_PROVIDER:+ (host/--exclude: $EXCLUDE_PROVIDER)}.
 Options:
-  1. Install a second provider (codex, agy, cursor-agent, kimi, or claude CLI)
+  1. Install a second provider (codex, agy for gemini, cursor-agent, kimi, or claude CLI)
   2. Use --single to accept single-provider review explicitly
   3. Use --provider <name> to bypass multi-provider intent
 EOF

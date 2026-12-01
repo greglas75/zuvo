@@ -541,7 +541,7 @@ openrouter_reasoning_default() {
 # else the model's default above. A value OpenRouter does not name is refused (return 1), never sent.
 openrouter_reasoning() {
   local lane="$1" model="$2" suffix v effort
-  suffix="$(printf '%s' "$lane" | tr 'a-z-' 'A-Z_')"
+  suffix="$(lane_env_suffix "$lane")"   # the variable keeps the lane's old name: OPENROUTER_ALT for mimo
   v="ZUVO_OR_REASONING_$suffix"
   if [[ -n "${!v+x}" ]]; then effort="${!v}"; else effort="$(openrouter_reasoning_default "$model")"; fi
   case "$effort" in ""|max|xhigh|high|medium|low|minimal|none) printf '%s' "$effort" ;;
@@ -568,7 +568,7 @@ openrouter_provider_routing() {
       + (if all($t[]; split("/") | length > 1) then {quantizations: ($t | map(split("/")[1]) | unique)} else {} end)'
     return
   fi
-  suffix="$(printf '%s' "$lane" | tr 'a-z-' 'A-Z_')"
+  suffix="$(lane_env_suffix "$lane")"
   v="ZUVO_OR_SORT_$suffix";   if [[ -n "${!v+x}" ]]; then sort="${!v}"; else sort=throughput; fi
   v="ZUVO_OR_QUANTS_$suffix"; if [[ -n "${!v+x}" ]]; then quants="${!v}"; else quants="$(openrouter_quants_default "$model")"; fi
   case "$sort" in ""|price|throughput|latency) ;;

@@ -135,12 +135,12 @@ start_test "bp.6 a key on disk alone does not enable the lane"
 mkdir -p "$BPTMP/c6"
 bp_listed() { # bp_listed <ZUVO_ADV_BYTEPLUS value> -> the byteplus lanes detection offers, space-separated
   env -u BYTEPLUS_API_KEY -u ZUVO_ADV_BYTEPLUS_LANES ZUVO_BYTEPLUS_KEY_FILE="$KEYFILE" HOME="$BPTMP/c6" ZUVO_HOME="$BPTMP/c6" \
-    ZUVO_ADV_BYTEPLUS="$1" bash "$ADV" --list-providers 2>/dev/null | awk '/^byteplus/' | tr '\n' ' ' | sed 's/ $//'
+    ZUVO_ADV_BYTEPLUS="$1" bash "$ADV" --list-providers 2>/dev/null | awk '/^(byteplus|deepseek)/' | tr '\n' ' ' | sed 's/ $//'
 }
 assert_eq "" "$(bp_listed 0)" "without ZUVO_ADV_BYTEPLUS=1 the lane is not detected"
 # Bugs caught: glm on the plan (`byteplus`) back in the default set while the owner runs it on its own Z.ai account;
 # dola-seed (`byteplus-3`) back in it after the owner dropped it.
-assert_eq "byteplus-alt" "$(bp_listed 1)" "anchor: with it (and the key), the one default lane is"
+assert_eq "deepseek" "$(bp_listed 1)" "anchor: with it (and the key), the one default lane is"
 
 # ─── 7. the plan's own key, never the OpenRouter one ──────────────────────
 # run_byteplus reuses the OpenRouter client, which reads OPENROUTER_API_KEY FIRST. A BytePlus lane must
@@ -269,6 +269,16 @@ out=$(HOME="$BPTMP/c18" ZUVO_HOME="$BPTMP/c18" bash "$ADV" --provider no-such-la
 assert_eq "2" "$?" "an unknown provider exits 2"
 # The list as ", a, b, c," so a needle matches one whole entry only (glm must not match inside glm-x).
 valid=", $(printf '%s\n' "$out" | sed -n 's/^  Valid: //p'),"
-for lane in deepseek glm mimo ling byteplus-alt zai; do
+for lane in deepseek glm mimo ling; do
   assert_contains "$valid" ", $lane," "$lane is listed as valid"
+done
+for lane in byteplus-alt zai openrouter-alt openrouter-3; do
+  case "$valid" in *", $lane,"*) fail "the list prints canonical names only" "$lane in [$valid]" ;;
+    *) pass "old spelling $lane is not printed" ;; esac
+  # …but the old spelling is still accepted: the dry run exits 0 and prints no "Valid:" refusal list.
+  o=$(HOME="$BPTMP/c18" ZUVO_HOME="$BPTMP/c18" bash "$ADV" --provider "$lane" --mode code --files "$EMPTY" --dry-run 2>&1)
+  orc=$?
+  assert_eq "0" "$orc" "old spelling $lane: the dry run exits 0"
+  case "$o" in *"  Valid: "*) fail "old spelling $lane is accepted by --provider" "$(printf '%s' "$o" | tail -2)" ;;
+    *) pass "old spelling $lane is accepted by --provider (no Valid: refusal)" ;; esac
 done

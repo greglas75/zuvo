@@ -113,7 +113,7 @@ isolated_path() {
   # it is an HTTP call gated on `ZUVO_ADV_OPENROUTER=1` plus a key in the environment
   # or ~/.zuvo/openrouter.key. Both are set on the author's machine, so "no providers
   # available" quietly became unreachable here — the script found openrouter +
-  # openrouter-alt through an isolated PATH, exited 0, and the test read as a product
+  # mimo (then openrouter-alt) through an isolated PATH, exited 0, and the test read as a product
   # failure. Same lesson as the /opt/homebrew/bin note above, one layer up: isolation
   # has to cover every channel a provider can arrive through, not just the one that
   # existed when the helper was written.
@@ -129,11 +129,11 @@ isolated_path() {
 
 # ─── Help & usage ─────────────────────────────────────────────
 
-@test "--list-providers: ZUVO_ADV_OPENROUTER=1 + a key adds openrouter-alt and -3; -mini, -5, -4 and openrouter stay out" {
+@test "--list-providers: ZUVO_ADV_OPENROUTER=1 + a key adds mimo and ling; -mini, -5, -4 and openrouter stay out" {
   run env -u ZUVO_ADV_OPENROUTER_LANES ZUVO_ADV_OPENROUTER=1 OPENROUTER_API_KEY=sk-test "$SCRIPT" --list-providers
   [ "$status" -eq 0 ]
-  [[ "$output" == *"openrouter-alt"* ]] || false
-  [[ "$output" == *"openrouter-3"* ]] || false
+  [[ "$output" == *"mimo"* ]] || false
+  [[ "$output" == *"ling"* ]] || false
   if printf '%s\n' "$output" | grep -qx openrouter-mini; then false; fi
   if printf '%s\n' "$output" | grep -qx openrouter-5; then false; fi
   if printf '%s\n' "$output" | grep -qx openrouter-4; then false; fi
@@ -356,7 +356,7 @@ isolated_path() {
 
   run bash -c "'$SCRIPT' --list-providers 2>/dev/null"
   [ "$status" -eq 0 ]
-  [ "$output" = "codex-5.3" ]
+  [ "$output" = "gpt-terra" ]
   [ ! -e "$TMPDIR_TEST/app.ran" ]
 }
 
@@ -391,16 +391,16 @@ isolated_path() {
   # Section banners are what MULTI puts on stdout. The `REVIEW BY:` proof markers
   # moved into the --artifact metadata (that is what pipeline-gate-lib counts), so
   # asserting them on stdout tested a contract that no longer exists.
-  [[ "$output" == *"PROVIDER: AGY"* ]] || false
-  [[ "$output" == *"PROVIDER: CODEX-5.3"* ]] || false
+  [[ "$output" == *"PROVIDER: GEMINI"* ]] || false
+  [[ "$output" == *"PROVIDER: GPT-TERRA"* ]] || false
 }
 
 # ─── Provider execution ──────────────────────────────────────
 
 @test "single mode stops after first successful provider" {
   # The mock assignment encodes detect_providers()' order, which is the MEASURED ranking
-  # (cursor-agent > agy > codex-5.3 > claude > kimi — see docs/adversarial-providers.md).
-  # With cursor-agent absent from the isolated PATH, `agy` is the first candidate, so it is
+  # (cursor-agent > gemini > gpt-terra > claude > kimi — see docs/adversarial-providers.md).
+  # With cursor-agent absent from the isolated PATH, the gemini lane (`agy` CLI) is the first candidate, so it is
   # the one that must answer and `codex` the one that must never be reached. This assertion
   # therefore pins two contracts at once: single mode stops at the first success, AND the
   # first candidate is the highest-ranked installed provider rather than the first-listed.
@@ -475,8 +475,8 @@ isolated_path() {
 
   run bash -c "echo '$SAMPLE_DIFF' | '$SCRIPT'"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"PROVIDER: AGY"* ]] || false
-  [[ "$output" == *"PROVIDER: CODEX-5.3"* ]] || false
+  [[ "$output" == *"PROVIDER: GEMINI"* ]] || false
+  [[ "$output" == *"PROVIDER: GPT-TERRA"* ]] || false
 }
 
 @test "--json output produces structured JSON metadata" {
@@ -536,7 +536,7 @@ isolated_path() {
   create_mock "codex" "CODEX_FAST_VIA_ENV"
   isolated_path
 
-  # Provider label is codex-5.3 since the lanes were renamed; codex-fast no longer resolves.
+  # codex-5.3 is the old name of the gpt-terra lane and stays accepted; codex-fast no longer resolves.
   export ZUVO_REVIEW_PROVIDER=codex-5.3
   run bash -c "echo '$SAMPLE_DIFF' | '$SCRIPT'"
   [ "$status" -eq 0 ]
@@ -584,7 +584,7 @@ EOF
   # positive control the single `!= *INJECTED*` assertion was true whether the sanitizer worked,
   # was deleted, or the provider never ran at all. A test that passes for a variable the subject
   # does not read is not testing the subject.
-  # `codex-5.3` is the provider ID the dispatcher knows (see provider_model()); a bare `codex` is
+  # `codex-5.3` is an accepted old name of the gpt-terra lane (see lane_canon); a bare `codex` is
   # not one, which is a second reason the original test could never exercise the sanitizer.
   export ZUVO_MODEL_CODEX_53='gpt-4; echo INJECTED'
   run bash -c "echo '$SAMPLE_DIFF' | '$SCRIPT' --provider codex-5.3"

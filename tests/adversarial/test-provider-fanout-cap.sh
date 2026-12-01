@@ -528,7 +528,7 @@ fi
 # lane silently goes back to whichever host is cheapest.
 _or_body="$HERE/.tmp/or-body.json"
 
-start_test "OR.4 openrouter-alt (mimo) asks for Makora, then DeepInfra, and no other host"
+start_test "OR.4 mimo (given as openrouter-alt) asks for Makora, then DeepInfra, and no other host"
 rm -f "$_or_body"
 exec 9< <(python3 "$_or_fake" capture "$_or_body"); read -u 9 _or_port
 printf 'diff --git a/x b/x\n+x\n' | ZUVO_OPENROUTER_BASE_URL="http://127.0.0.1:$_or_port/v1" \

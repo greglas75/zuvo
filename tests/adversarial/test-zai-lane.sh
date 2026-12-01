@@ -125,25 +125,25 @@ assert_eq "glm-5.3-flash" "$(jq -r '.model' "$ZTMP/c6/payload.json" 2>/dev/null)
 # ─── 7. opt-in: a key on disk is not consent to spend a shared plan ───────
 start_test "zai.7 the key alone does not enable the lane; ZUVO_ADV_ZAI=1 does"
 mkdir -p "$ZTMP/c7"
-zai_listed() { # zai_listed <ZUVO_ADV_ZAI value> -> "zai" when detection offers the lane
+zai_listed() { # zai_listed <ZUVO_ADV_ZAI value> -> "glm" when detection offers the lane
   env -u ZAI_API_KEY ZUVO_ZAI_KEY_FILE="$KEYFILE" HOME="$ZTMP/c7" ZUVO_HOME="$ZTMP/c7" \
-    ZUVO_ADV_ZAI="$1" bash "$ADV" --list-providers 2>/dev/null | awk '$1 == "zai"' | tr -d '\n'
+    ZUVO_ADV_ZAI="$1" bash "$ADV" --list-providers 2>/dev/null | awk '$1 == "glm"' | tr -d '\n'
 }
 assert_eq "" "$(zai_listed 0)" "without ZUVO_ADV_ZAI=1 the lane is not detected"
-assert_eq "zai" "$(zai_listed 1)" "with it (and the key) the lane is"
+assert_eq "glm" "$(zai_listed 1)" "with it (and the key) the lane is"
 
 # Bug caught: the opt-in lived only in the environment, so a cron job, a timer or an older session started
 # without it reviewed with the plan lanes missing — agents' PR panels down to one reviewer (2026-10-18).
 start_test "zai.7b the owner's opt-in file enables the lane for a process without the variable; the variable still wins"
 mkdir -p "$ZTMP/c7b"
 printf '# owner\nZUVO_ADV_ZAI=0\nexport ZUVO_ADV_ZAI = "1"  # plan paid; the last line wins\nPATH=/nowhere\n' > "$ZTMP/c7b/review-lanes.conf"
-zai_conf() { # zai_conf [VAR=value…] -> "zai" when detection offers the lane, the opt-in file in place
+zai_conf() { # zai_conf [VAR=value…] -> "glm" when detection offers the lane, the opt-in file in place
   env -u ZAI_API_KEY -u ZUVO_ADV_ZAI ZUVO_ZAI_KEY_FILE="$KEYFILE" HOME="$ZTMP/c7b" ZUVO_HOME="$ZTMP/c7b" "$@" \
-    bash "$ADV" --list-providers 2>/dev/null | awk '$1 == "zai"' | tr -d '\n'
+    bash "$ADV" --list-providers 2>/dev/null | awk '$1 == "glm"' | tr -d '\n'
 }
-assert_eq "zai" "$(zai_conf)" "no variable: the file turns the lane on"
+assert_eq "glm" "$(zai_conf)" "no variable: the file turns the lane on"
 assert_eq "" "$(zai_conf ZUVO_ADV_ZAI=0)" "ZUVO_ADV_ZAI=0 overrides the file"
-assert_eq "zai" "$(zai_conf ZUVO_ADV_ZAI=)" "an empty variable is unset, not a veto"
+assert_eq "glm" "$(zai_conf ZUVO_ADV_ZAI=)" "an empty variable is unset, not a veto"
 
 # ─── 8-9. a spent plan is not asked again; a rate limit is ────────────────
 start_test "zai.8 a spent 5-hour window (code 1308) is one request, not retried"

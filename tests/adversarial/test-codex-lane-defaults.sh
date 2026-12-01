@@ -283,20 +283,20 @@ logged_effort() {
 start_test "cx.12 each codex lane's log row carries the effort its client got"
 rm -f "$CLTMP/spyhome/.zuvo/adversarial.log"
 assert_eq "low" "$(effort_of "$ADV" codex-5.3)" "premise: codex-5.3's client got low"
-assert_eq "low" "$(logged_effort codex-5.3)" "codex-5.3 row: low"
+assert_eq "low" "$(logged_effort gpt-terra)" "gpt-terra row: low"
 assert_eq "medium" "$(effort_of "$ADV" codex-5.4)" "premise: codex-5.4's client got medium"
-assert_eq "medium" "$(logged_effort codex-5.4)" "codex-5.4 row: medium"
+assert_eq "medium" "$(logged_effort gpt-luna)" "gpt-luna row: medium"
 assert_eq "medium" "$(effort_of "$ADV" codex-5.3 ZUVO_CODEX_EFFORT_PRIMARY=medium)" "premise: an override reaches the client"
-assert_eq "medium" "$(logged_effort codex-5.3)" "…and the row: the override, not the registry default"
+assert_eq "medium" "$(logged_effort gpt-terra)" "…and the row: the override, not the registry default"
 
 start_test "cx.13 the logged effort is lowercased, and one that is still not a plain word is ?"
 # The runner passes these on (it refuses only quotes, backslashes and control characters, so a tab never reaches a
 # row through codex — test-lane-effort le.5 covers that one on provider_effort directly).
 rm -f "$CLTMP/spyhome/.zuvo/adversarial.log"
 assert_eq "High" "$(effort_of "$ADV" codex-5.3 ZUVO_CODEX_EFFORT_PRIMARY=High)" "premise: the client got High"
-assert_eq "high" "$(logged_effort codex-5.3)" "the row: high — the level that ran, in the column's one spelling"
+assert_eq "high" "$(logged_effort gpt-terra)" "the row: high — the level that ran, in the column's one spelling"
 assert_eq "very high" "$(effort_of "$ADV" codex-5.3 "ZUVO_CODEX_EFFORT_PRIMARY=very high")" "premise: the client got 'very high'"
-assert_eq "?" "$(logged_effort codex-5.3)" "the row: ? (a space is not a plain word)"
-assert_eq "25" "$(awk -F'\t' '$14 == "codex-5.3" { n = NF } END { print n }' "$CLTMP/spyhome/.zuvo/adversarial.log" 2>/dev/null)" \
+assert_eq "?" "$(logged_effort gpt-terra)" "the row: ? (a space is not a plain word)"
+assert_eq "25" "$(awk -F'\t' '$14 == "gpt-terra" { n = NF } END { print n }' "$CLTMP/spyhome/.zuvo/adversarial.log" 2>/dev/null)" \
   "…in a row of exactly 25 fields (the header's count)"
 
