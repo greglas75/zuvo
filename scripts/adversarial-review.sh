@@ -2,10 +2,11 @@
 # adversarial-review.sh — Cross-provider adversarial code review
 #
 # Auto-detects available review providers and runs an adversarial review of the
-# given diff or files. Detection order (detect_providers): codex-5.3 (OpenAI) →
-# agy (Google/Antigravity) → cursor-agent (Cursor) → kimi (Moonshot K3, OAuth CLI;
-# kimi-api curl fallback needs MOONSHOT_API_KEY) → claude (Anthropic). A genuine
-# cross-model pass needs ≥2 vendors; verify what actually works with --doctor.
+# given diff or files. Detection order (detect_providers): cursor-agent (Cursor) →
+# gemini (Google/Antigravity) → gpt-terra (OpenAI, blind audit only) → the opt-in plan
+# and API lanes → claude (Anthropic) → muse → kimi (Moonshot K3, OAuth CLI; kimi-api
+# curl fallback needs MOONSHOT_API_KEY) → qwen. A genuine cross-model pass needs ≥2
+# vendors; verify what actually works with --doctor.
 #
 # Usage:
 #   git diff HEAD~1 | ./scripts/adversarial-review.sh

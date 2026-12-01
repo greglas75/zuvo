@@ -418,9 +418,10 @@ rc="$(drive f13 ZUVO_CODEX_BIN="$FAKE/codex" ZUVO_CODEX_APP_BIN= -- --provider c
 same "F13 the codex lane answers through the fake CLI (exit 0)" "0" "$rc"
 ran="$(cat "$T/codex.model" 2>/dev/null)"
 same "F13 premise: CLI 0.150 is too old for gpt-6, so the guard ran gpt-5.6-sol" "gpt-5.6-sol" "$ran"
-same "F13 --json names the model that ran, not the one configured" "$ran" "$(out f13 | jq -r '.models["codex-5.3"]' 2>/dev/null)"
+# --provider codex-5.3 is the old name (alias input); the output names the lane canonically.
+same "F13 --json names the model that ran, not the one configured" "$ran" "$(out f13 | jq -r '.models["gpt-terra"]' 2>/dev/null)"
 log="$(ls "$T/home-f13/.zuvo/adversarial.log" 2>/dev/null)"
-same "F13 …and so does the run log's model column" "$ran" "$(awk -F'\t' '$14 == "codex-5.3" { m = $4 } END { print m }' "$log" 2>/dev/null)"
+same "F13 …and so does the run log's model column" "$ran" "$(awk -F'\t' '$14 == "gpt-terra" { m = $4 } END { print m }' "$log" 2>/dev/null)"
 fi
 
 if only F10; then
@@ -1002,7 +1003,7 @@ rm -f "$T/f24.called" "$T/f24.payload"
 rc="$(drive f24-or-alt PATH="$F24:$BIN:$PATH" OPENROUTER_API_KEY=k ZUVO_MODEL_OPENROUTER_ALT='vendor/alt-model' -- --provider openrouter-alt --json)"
 same "F24 openrouter-alt: exit 0" "0" "$rc"
 same "F24 …requests the model its label reports" "vendor/alt-model" "$(f24_model)"
-same "F24 …which --json reports for the lane" "vendor/alt-model" "$(out f24-or-alt | jq -r '.models["openrouter-alt"] // empty' 2>/dev/null)"
+same "F24 …which --json reports for the lane (openrouter-alt in, its canonical name mimo out)" "vendor/alt-model" "$(out f24-or-alt | jq -r '.models["mimo"] // empty' 2>/dev/null)"
 fi
 
 if only F25; then
@@ -1194,13 +1195,15 @@ chmod +x "$FAKE/codex"
 HF="$T/f27-health.tsv"; : > "$HF"
 rc="$(drive f27-codex ZUVO_CODEX_BIN="$FAKE/codex" ZUVO_CODEX_APP_BIN= ZUVO_PROVIDER_HEALTH_FILE="$HF" -- --provider codex-5.3)"
 same "F27 premise: the only lane, codex, fails: no review (exit 2)" "2" "$rc"
-same "F27 a failing codex lane is recorded under its configured model" "gpt-6.1-terra" "$(awk -F'\t' '$1 == "codex-5.3" { print $2 }' "$HF")"
+same "F27 a failing codex lane (codex-5.3 in) is recorded under gpt-terra and its configured model" "gpt-6.1-terra" "$(awk -F'\t' '$1 == "gpt-terra" { print $2 }' "$HF")"
 
 # ZUVO_SHARED_HOST=1: no lane that hands the diff to its client as an argument.
 rc="$(LANES="agy mock-ok mock-ok2" drive f27-shared ZUVO_SHARED_HOST=1 -- --multi --dry-run)"
 same "F27 ZUVO_SHARED_HOST=1: exit 0" "0" "$rc"
-hasnt "F27 …agy is not among the providers" "agy" "$(sed -n 's/^Providers: //p' "$T/f27-shared.err" "$T/f27-shared.out" | head -1)"
-has "F27 …and a NOTE says why" "ZUVO_SHARED_HOST=1 — not running agy" "$(err f27-shared)"
+_f27p="$(sed -n 's/^Providers: //p' "$T/f27-shared.err" "$T/f27-shared.out" | head -1)"
+has "F27 …the Providers: line is there, with the mock lanes" "mock-ok mock-ok2" "$_f27p"
+hasnt "F27 …gemini (agy in) is not among the providers" "gemini" "$_f27p"
+has "F27 …and a NOTE says why" "ZUVO_SHARED_HOST=1 — not running gemini" "$(err f27-shared)"
 
 # agy's timeout WARN names what the attempt had, not the lane's whole timeout: a fallback started after a
 # 2 s quota failure on a 6 s lane had 4 s.
@@ -1216,15 +1219,15 @@ EOF
 chmod +x "$FAKEA/agy"
 rc="$(drive f27-agy PATH="$FAKEA:$BIN:$PATH" ZUVO_AGY_MODEL=primary ZUVO_AGY_FALLBACK_MODEL=fallback ZUVO_REVIEW_TIMEOUT=6 -- --provider agy)"
 same "F27 agy: the only lane's fallback runs out its time: the run times out (exit 124)" "124" "$rc"
-f27_ev="$(cat "$T"/home-f27-agy/.zuvo/adversarial-failures/*/provider_agy.stderr 2>/dev/null)"
+f27_ev="$(cat "$T"/home-f27-agy/.zuvo/adversarial-failures/*/provider_gemini.stderr 2>/dev/null)"
 # The fallback starts once the 2 s primary attempt has failed, so it has about 4 s of the 6 s lane — "about":
 # on a loaded host the primary's exit lands a second later and the WARN honestly says 3 s. What the WARN must
 # never say is the lane's whole 6 s, so the number is checked against that bound, not pinned to one value.
-f27_s="$(printf '%s\n' "$f27_ev" | sed -n "s/.*agy timed out after \([0-9][0-9]*\)s on 'fallback'.*/\1/p" | head -1)"
+f27_s="$(printf '%s\n' "$f27_ev" | sed -n "s/.*gemini timed out after \([0-9][0-9]*\)s on 'fallback'.*/\1/p" | head -1)"
 if [ -n "$f27_s" ] && [ "$f27_s" -ge 1 ] && [ "$f27_s" -le 5 ]; then
   ok "F27 agy: the fallback's timeout WARN names the time it had (${f27_s}s), not the lane's 6 s"
 else
-  bad "F27 agy: the fallback's timeout WARN — want 'agy timed out after Ns on 'fallback'' with 1 <= N <= 5, got [$(printf '%s' "$f27_ev" | head -c 300)]"
+  bad "F27 agy: the fallback's timeout WARN — want 'gemini timed out after Ns on 'fallback'' with 1 <= N <= 5, got [$(printf '%s' "$f27_ev" | head -c 300)]"
 fi
 fi
 

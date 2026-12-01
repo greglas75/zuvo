@@ -102,6 +102,8 @@ ZUVO_MODEL_CODEX_PRIMARY="${ZUVO_MODEL_CODEX_PRIMARY:-gpt-6-sol}"  # strong tier
 # inside the run-to-run noise, and terra is ~10x faster and spends far less of the Codex limit.
 # The strong tier and the router keep gpt-6-sol: those are audits at effort high, a different job.
 ZUVO_MODEL_CODEX_53="${ZUVO_MODEL_CODEX_53:-gpt-6.1-terra}"
+# Not in the default review roster (owner, 2026-12-01), no replacement: sol62-low adds +5 over a set holding sol62-medium
+# via openai-api, inside the ±10 noise. Reachable with --provider gpt-terra or codex-5.3; blind audit still uses it.
 # Reasoning effort is a SEPARATE dial from the model id and is per-lane. Valid for gpt-6-sol:
 # none|low|medium|high|xhigh|max (NOT `minimal` — sol rejects it; luna and gpt-5.5 accept it).
 # The Codex UI calls sol's `none` "Light".

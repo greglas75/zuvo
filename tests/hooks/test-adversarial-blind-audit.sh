@@ -325,9 +325,10 @@ expect_eq "A4 …and prints the panel candidates (cursor-agent/muse are never ca
 expect_eq "A4 …and runs no lane" "0" "$(ncalls a4)"
 
 # Pins the line shape of mode-less `--list-providers` (one lane per line, fixed order), which reviewer-preflight.sh
-# parses. The names are the canonical lane names (gemini, gpt-terra), regenerated when the lanes were renamed.
+# parses. The names are the canonical lane names (gemini, gpt-terra). No mode is code mode, whose default roster has
+# no codex lane even with codex installed (ZUVO_CODEX_BIN); the harness list is printed as given.
 LIST_ENV=(ZUVO_CODEX_BIN="$SPY_BIN/codex" ZUVO_ADV_QWEN=1)
-HEAD_LIST_NOHOST="$(printf 'cursor-agent\ngemini\ngpt-terra\nclaude\nmuse\nkimi\nqwen\n_')"
+HEAD_LIST_NOHOST="$(printf 'cursor-agent\ngemini\nclaude\nmuse\nkimi\nqwen\n_')"
 HEAD_LIST_HARNESS="$(printf 'gpt-terra\ncursor-agent\nmuse\nmock-strict-clean\n_')"
 for _v in nohost:: claude:CLAUDECODE=1: harness:"$H1":; do
   _tag="a5-${_v%%:*}"; _e="${_v#*:}"; _e="${_e%:}"

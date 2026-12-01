@@ -84,7 +84,8 @@ for pair in agy=agy codex-5.3=codex codex-5.4=codex byteplus-alt=byteplus zai=za
 done
 
 # (d) Bug caught: an unquoted word list in the canonicalizer globs "*" against the cwd.
-tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+# Both temp dirs under ONE trap: a second `trap … EXIT` would replace this one and leak $tmp.
+tmp="$(mktemp -d)"; PT="$(mktemp -d "${TMPDIR:-/tmp}/lane-names-p.XXXXXX")"; trap 'rm -rf "$tmp" "$PT"' EXIT
 cd "$tmp" && : > agyX
 eq "(d) lanes_canon does not glob" "$(lanes_canon "agy *")" "gemini *"
 eq "(d) lanes_canon maps a whole list in order" "$(lanes_canon "agy kimi codex-5.3 zai")" "gemini kimi gpt-terra glm"
@@ -135,6 +136,80 @@ eq "host vendor: an unmapped codex-* spelling is still codex" "$(_ar_host_vendor
 eq "host vendor: agy gemini is antigravity" "$(_ar_host_vendor 'agy gemini')" "antigravity"
 eq "host vendor: qwen openrouter is qwen" "$(_ar_host_vendor 'qwen openrouter')" "qwen"
 eq "host vendor: an unknown host has none" "$(_ar_host_vendor nobody)" ""
+
+# (p) Bug caught: the --provider allowlist (derived from LANES_DIRECT and LANE_ROUTES) losing a lane, accepting a
+# non-lane word, a glob or several words, or no longer naming gemini-api as removed. The table is the set the
+# hand-written allowlist accepted before it was derived.
+printf 'diff --git a/x b/x\n@@ -1 +1 @@\n-a\n+b\n' > "$PT/diff"
+# provider_verdict <name> — from a --dry-run with --provider <name>: `accepted <lane>` only on exit 0 with the dry
+# run's `Providers:` line (the lane that would run); `removed` / `unknown` only on exit 2 with that refusal;
+# anything else is `other (exit N)`, which no expectation below matches.
+provider_verdict() {
+  local e rc=0 p
+  e="$(env -i HOME="$PT" ZUVO_HOME="$PT/.zuvo" TMPDIR="$PT" PATH="$PATH" \
+    bash "$ROOT/scripts/adversarial-review.sh" --provider "$1" --dry-run < "$PT/diff" 2>&1 >/dev/null)" || rc=$?
+  p="$(printf '%s\n' "$e" | sed -n 's/^Providers: //p' | head -1)"
+  if [ "$rc" -eq 0 ] && [ -n "$p" ]; then echo "accepted $p"
+  elif [ "$rc" -eq 2 ] && printf '%s\n' "$e" | grep -q "^ERROR: provider '.*' was removed"; then echo removed
+  elif [ "$rc" -eq 2 ] && printf '%s\n' "$e" | grep -q "^ERROR: unknown provider '"; then echo unknown
+  else echo "other (exit $rc)"; fi
+}
+for n in gpt-terra gpt-luna gemini cursor-agent kimi kimi-api codestral claude muse qwen openai-api anthropic-api \
+         openrouter mimo ling openrouter-4 openrouter-mini openrouter-5 byteplus deepseek byteplus-3 glm \
+         agy codex-5.3 codex-5.4 byteplus-alt zai openrouter-alt openrouter-3; do
+  eq "(p) --provider $n is accepted as $(lane_canon "$n")" "$(provider_verdict "$n")" "accepted $(lane_canon "$n")"
+done
+eq "(p) --provider gemini-api is refused as removed" "$(provider_verdict gemini-api)" removed
+# A glob, a prefix and a second word are not a lane; nor is a harness mock followed by one.
+for n in codex gpt gem nope "gemini nope" '*' 'g*' 'gemini*' "mock-success x"; do
+  eq "(p) --provider '$n' is refused as unknown" "$(provider_verdict "$n")" unknown
+done
+eq "(p) --provider mock-success (the harness namespace) is accepted" "$(provider_verdict mock-success)" "accepted mock-success"
+# Bug caught: lanes_filter keep matching a single word by containment or as a pattern.
+eq "(p) lanes_filter keep: a prefix of a lane is not the lane" "$(lanes_filter keep "$(lanes_known)" gem)" ""
+eq "(p) lanes_filter keep: a glob is not every lane" "$(lanes_filter keep "$(lanes_known)" 'g*')" ""
+eq "(p) lanes_filter keep: a whole lane name is kept once" "$(lanes_filter keep "$(lanes_known)" gemini)" "gemini"
+
+# (q) Bug caught: shopt nocasematch in the caller merging GEMINI with gemini (two words, one lane).
+shopt -s nocasematch
+eq "(q) lanes_uniq under nocasematch keeps words that differ only by case" "$(lanes_uniq "Gemini gemini GEMINI gemini")" "Gemini gemini GEMINI"
+eq "(q) lanes_filter under nocasematch is case-exact" "$(lanes_filter keep "GEMINI gemini" gemini)" "gemini"
+shopt -u nocasematch
+
+# (r) Bug caught: a lane added to LANES_DIRECT without a model or a dispatch arm (it is accepted, then fails as
+# "all providers failed"), or a dispatch arm the allowlist does not name (unreachable by --provider).
+DISP="$ROOT/scripts/lib/adversarial-dispatch.sh"
+# arms <file> <function> <indent> — the case-arm labels at exactly <indent> spaces inside <function>.
+arms() {
+  awk -v fn="$2" -v ind="$3" '
+    $0 ~ "^" fn "\\(\\)" { in_fn = 1; next }
+    in_fn && /^}/ { exit }
+    in_fn { pad = ""; for (i = 0; i < ind; i++) pad = pad " "
+            if (index($0, pad) == 1 && substr($0, ind + 1, 1) != " " && match(substr($0, ind + 1), /^[a-z0-9*-]+\)/))
+              print substr($0, ind + 1, RLENGTH - 1) }' "$1"
+}
+model_arms=" $(arms "$MOD" lane_model 4 | tr '\n' ' ') "
+name_arms=" $(arms "$DISP" _dispatch_provider_inner 4 | tr '\n' ' ') "
+route_arms=" $(arms "$DISP" _dispatch_provider_inner 8 | tr '\n' ' ') "
+case "$name_arms" in *" gpt-terra "*) pass "(r) premise: the dispatch arms were read" ;; *) bad "(r) premise: no dispatch arms read [$name_arms]" ;; esac
+case "$route_arms" in *" byteplus "*) pass "(r) premise: the route arms were read" ;; *) bad "(r) premise: no route arms read [$route_arms]" ;; esac
+for l in $LANES_DIRECT; do
+  case "$model_arms" in *" $l "*) pass "(r) LANES_DIRECT $l has a lane_model arm" ;; *) bad "(r) LANES_DIRECT $l has no lane_model arm" ;; esac
+  case "$name_arms" in *" $l "*) pass "(r) LANES_DIRECT $l has a dispatch arm" ;; *) bad "(r) LANES_DIRECT $l has no dispatch arm" ;; esac
+done
+for w in $LANE_ROUTES; do
+  k="${w%%=*}"; r="${w#*=}"
+  case "$model_arms" in *" $k "*) pass "(r) LANE_ROUTES $k has a lane_model arm" ;; *) bad "(r) LANE_ROUTES $k has no lane_model arm" ;; esac
+  case "$name_arms$route_arms" in *" $k "*|*" $r "*) pass "(r) LANE_ROUTES $k is dispatched (by name or route $r)" ;;
+    *) bad "(r) LANE_ROUTES $k: neither it nor its route $r has a dispatch arm" ;; esac
+done
+known=" $(lanes_known) "
+set -f   # the arms hold `*` and `mock-*`, and the cwd holds files
+for a in $name_arms; do
+  case "$a" in mock-\*|\*) continue ;; esac
+  case "$known" in *" $a "*) pass "(r) dispatch arm $a is a known lane" ;; *) bad "(r) dispatch arm $a is in neither LANES_DIRECT nor LANE_ROUTES" ;; esac
+done
+set +f
 
 printf 'RESULT: PASS=%d FAIL=%d\n' "$npass" "$nfail"
 exit "$fail"

@@ -427,16 +427,17 @@ done
 
 # ── 3. … and for DETECTION; a set value is final ──────────────────────────────────
 echo "-- 3. client seams: detection (--list-providers)"
-# list_providers <PATH> [VAR=value ...] — the detected lanes, space-joined. Never runs a client. The
+# list_providers <mode> <PATH> [VAR=value ...] — the detected lanes in --mode <mode> ("" = the default mode), space-joined. Never runs a client. The
 # driver's own exit status goes to $T/list.rc (the pipe below would drop it): --list-providers exits 0
 # even when it finds nothing, so a driver that CRASHED during detection prints nothing too, and every
 # "lane X is absent" case would pass on it. list_ok asserts that status after each call.
+# The codex cases run in blind-audit mode, the one mode whose default roster offers a codex lane.
 list_providers() {
-  local path="$1"; shift
+  local mode="$1" path="$2"; shift 2
   rm -f "$T/list.rc"
   ( cd "$WORK" || exit
     env -i HOME="$T/home-list" ZUVO_HOME="$T/home-list/.zuvo" TMPDIR="$T/tmp" \
-      CODEX_HOME="$FIX_CH" PATH="$path" "$@" bash "$AR" --list-providers < /dev/null 2> "$T/list.err"
+      CODEX_HOME="$FIX_CH" PATH="$path" "$@" bash "$AR" --list-providers ${mode:+--mode "$mode"} < /dev/null 2> "$T/list.err"
     echo "$?" > "$T/list.rc" ) \
     | tr '\n' ' ' | sed 's/ $//'
 }
@@ -462,30 +463,30 @@ else
 fi
 # Every absence below is paired with the driver's exit status, and 3b/3g with the OTHER lane, which the
 # same PATH does offer: a detection that died, or that dropped every lane, cannot pass as "finality".
-out="$(list_providers "$BASE_PATH" ZUVO_CODEX_BIN=/nonexistent)"
+out="$(list_providers blind-audit "$BASE_PATH" ZUVO_CODEX_BIN=/nonexistent)"
 list_ok "3a"
 expect_no_lane "3a ZUVO_CODEX_BIN=/nonexistent, no codex on PATH, default app path → gpt-terra not offered" "gpt-terra" "$out"
-out="$(list_providers "$DECOY_BIN:$BASE_PATH" ZUVO_CODEX_BIN=/nonexistent ZUVO_CODEX_APP_BIN=/nonexistent)"
+out="$(list_providers blind-audit "$DECOY_BIN:$BASE_PATH" ZUVO_CODEX_BIN=/nonexistent ZUVO_CODEX_APP_BIN=/nonexistent)"
 list_ok "3b"
 expect_no_lane "3b ZUVO_CODEX_BIN=/nonexistent is final: a codex ON PATH does not bring gpt-terra back" "gpt-terra" "$out"
 expect_lane "3b …while the claude on the same PATH is still offered" "claude" "$out"
-out="$(list_providers "$BASE_PATH" ZUVO_CODEX_BIN=/nonexistent ZUVO_CODEX_APP_BIN="$T/app/codex")"
+out="$(list_providers blind-audit "$BASE_PATH" ZUVO_CODEX_BIN=/nonexistent ZUVO_CODEX_APP_BIN="$T/app/codex")"
 list_ok "3c"
 expect_no_lane "3c ZUVO_CODEX_BIN=/nonexistent is final: an executable app bundle does not bring gpt-terra back" "gpt-terra" "$out"
-out="$(list_providers "$BASE_PATH" ZUVO_CODEX_BIN="$OFF_BIN/codex" ZUVO_CODEX_APP_BIN=/nonexistent)"
+out="$(list_providers blind-audit "$BASE_PATH" ZUVO_CODEX_BIN="$OFF_BIN/codex" ZUVO_CODEX_APP_BIN=/nonexistent)"
 list_ok "3d"
 expect_lane "3d ZUVO_CODEX_BIN names a codex off PATH → gpt-terra offered" "gpt-terra" "$out"
-out="$(list_providers "$BASE_PATH" ZUVO_CODEX_APP_BIN="$T/app/codex")"
+out="$(list_providers blind-audit "$BASE_PATH" ZUVO_CODEX_APP_BIN="$T/app/codex")"
 list_ok "3e"
 expect_lane "3e app-bundle fallback kept: no seam, no codex on PATH, ZUVO_CODEX_APP_BIN executable → gpt-terra" "gpt-terra" "$out"
-out="$(list_providers "$BASE_PATH" ZUVO_CLAUDE_BIN="$OFF_BIN/claude" ZUVO_CODEX_APP_BIN=/nonexistent)"
+out="$(list_providers "" "$BASE_PATH" ZUVO_CLAUDE_BIN="$OFF_BIN/claude" ZUVO_CODEX_APP_BIN=/nonexistent)"
 list_ok "3f"
 expect_lane "3f ZUVO_CLAUDE_BIN names a claude off PATH → claude offered" "claude" "$out"
-out="$(list_providers "$DECOY_BIN:$BASE_PATH" ZUVO_CLAUDE_BIN=/nonexistent ZUVO_CODEX_APP_BIN=/nonexistent)"
+out="$(list_providers blind-audit "$DECOY_BIN:$BASE_PATH" ZUVO_CLAUDE_BIN=/nonexistent ZUVO_CODEX_APP_BIN=/nonexistent)"
 list_ok "3g"
 expect_no_lane "3g ZUVO_CLAUDE_BIN=/nonexistent is final: a claude ON PATH does not bring claude back" "claude" "$out"
 expect_lane "3g …while the codex on the same PATH is still offered" "gpt-terra" "$out"
-out="$(list_providers "$DECOY_BIN:$BASE_PATH" ZUVO_CODEX_APP_BIN=/nonexistent)"
+out="$(list_providers blind-audit "$DECOY_BIN:$BASE_PATH" ZUVO_CODEX_APP_BIN=/nonexistent)"
 list_ok "3h"
 expect_eq "3h no seams: codex and claude on PATH are both offered (positive anchor)" "gpt-terra claude" "$out"
 if ls "$T"/decoy.* >/dev/null 2>&1; then bad "3 detection EXECUTED a client: $(ls "$T" | awk '/^decoy\./' | tr '\n' ' ')"
