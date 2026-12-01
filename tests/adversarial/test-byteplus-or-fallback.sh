@@ -80,16 +80,17 @@ run_o c1 byteplus-alt
 assert_eq '{"model":"deepseek/deepseek-v4.1-flash-1017","provider":{"order":["inference-net/fp8","parasail/fp8","atlas-cloud/fp8"],"allow_fallbacks":false,"quantizations":["fp8"]}}' \
   "$(routing c1)" "model, endpoint order, no fallbacks, fp8 only"
 assert_eq "1 0" "$(chats c1) $(cat "$OTMP/c1/rc")" "asked once, and it reviews"
-assert_contains "$(cat "$OTMP/c1/err")" "Done: byteplus-alt (fallback step 3: OpenRouter deepseek/deepseek-v4.1-flash-1017@InferenceNet)" \
+# The lane is asked for by its old name (byteplus-alt); the driver names it deepseek.
+assert_contains "$(cat "$OTMP/c1/err")" "Done: deepseek (fallback step 3: OpenRouter deepseek/deepseek-v4.1-flash-1017@InferenceNet)" \
   "the step, the model and the endpoint are named on the driver's own stderr"
 
 # Bug caught: the run log crediting the BytePlus model (or the bare OpenRouter one) with a review an OpenRouter
 # endpoint wrote, so the ledger and the stats bill and judge the wrong thing.
 start_test "or.2 the run log names the OpenRouter model and the endpoint that answered"
-assert_eq "deepseek/deepseek-v4.1-flash-1017@InferenceNet" "$(logged c1 byteplus-alt)" "model column of the lane's row"
+assert_eq "deepseek/deepseek-v4.1-flash-1017@InferenceNet" "$(logged c1 deepseek)" "model column of the lane's row"
 # Bug caught: the fallback's OpenRouter answer missing from the host column (23), so the BytePlus lane's OpenRouter
 # spend could not be told apart by host; the answer has no cost or id, so those cells stay empty, not 0.
-assert_eq "InferenceNet||" "$(awk -F'\t' '$14 == "byteplus-alt" { r = $23 "|" $24 "|" $25 } END { print r }' "$OTMP/c1/adversarial.log" 2>/dev/null)" \
+assert_eq "InferenceNet||" "$(awk -F'\t' '$14 == "deepseek" { r = $23 "|" $24 "|" $25 } END { print r }' "$OTMP/c1/adversarial.log" 2>/dev/null)" \
   "served_by is the endpoint; cost_usd and gen_id empty when the answer lacks them"
 
 # Bug caught: glm restored without its chain, or pinned with an fp8-only filter that removes its own Wafer (nvfp4)
@@ -121,8 +122,8 @@ run_o c7 byteplus-alt ZUVO_DEEPSEEK_OR_MODEL=
 run_o c7b byteplus-alt ZUVO_DEEPSEEK_OR_PROVIDERS=
 assert_eq "0 0" "$(chats c7) $(chats c7b)" "no OpenRouter call"
 assert_contains "$(cat "$OTMP/c7/err")" "no OpenRouter step for deepseek-v4-1-flash-260910" "the lane says why"
-case "$(cat "$OTMP/c7/health" 2>/dev/null)" in *byteplus-alt*) held=yes ;; *) held=no ;; esac
-assert_eq "no" "$held" "not held against the lane"
+# The ledger keys a lane by its canonical name (column 1); a substring match would also hit the model column.
+assert_eq "0" "$(awk -F'\t' '$1 == "deepseek"' "$OTMP/c7/health" 2>/dev/null | wc -l | tr -d ' ')" "not held against the lane"
 
 # Bug caught: the overrides ignored, or seed (BytePlus-only) given an OpenRouter stand-in.
 start_test "or.8 the overrides set model and endpoints; dola-seed gets no step 3"
@@ -161,7 +162,7 @@ run_m() {
 # Bug caught: the pre-run stop list dropping a lane whose step 3 can still review (both plans out, OpenRouter under
 # its cap), or drawing it once today's OpenRouter cap is spent.
 start_test "or.10 both plans out: the lane is drawn while OpenRouter is under its cap, left out once the cap is spent"
-assert_contains "$(run_m c10 ZUVO_OPENROUTER_DAILY_USD=5)" "byteplus-alt" "under the cap: drawn"
+assert_contains "$(run_m c10 ZUVO_OPENROUTER_DAILY_USD=5)" "deepseek" "under the cap: drawn — asked for as byteplus-alt, reported as deepseek"
 mkdir -p "$OTMP/c10b"; printf '%s 6.5\n' "$(date +%s)" > "$OTMP/c10b/usage"
 assert_eq "mock-success, mock-success" "$(run_m c10b ZUVO_OPENROUTER_DAILY_USD=5)" "cap spent: left out"
 assert_contains "$(cat "$OTMP/c10b/err")" 'OpenRouter daily budget $6.5/$5' "named among the known stops, with the spend"

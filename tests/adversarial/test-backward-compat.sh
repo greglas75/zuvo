@@ -78,36 +78,23 @@ ZUVO_REVIEW_TEST_PROVIDERS="mock-timeout" ZUVO_REVIEW_TIMEOUT=2 bash "$ADV" --js
 ZUVO_REVIEW_TEST_PROVIDERS="mock-success" bash "$ADV" --multi --json --files "$EMPTY" 2>/dev/null | jq . >/dev/null 2>&1 \
   && pass "single_provider_only status JSON valid" || fail "BC.3" "single_provider_only JSON invalid"
 
-# ─── Case 4: dead `gemini`/`gemini-api` lanes stay removed from --help ──────
-# 2026-08-04: Google killed the free `gemini` CLI for individuals and no host in this
-# fleet ever set GEMINI_API_KEY, so both lanes were dead weight — removed in favor of
-# `agy` (Antigravity CLI), the sanctioned paid Gemini channel. This guards the two ways
-# that regression could silently creep back: the --provider Auto: list drifting off the
-# five real auto-detected providers, or a `gemini`/`gemini-api` token reappearing as a
-# selectable provider (the Auto/Manual lines) instead of the historical/explanatory
-# prose that legitimately still says "Gemini" when describing what agy replaced.
+# ─── Case 4: the dead `gemini-api` lane stays removed from --help ──────
+# Defect caught: the --provider Auto: list drifting off the five auto-detected lanes, or a
+# `gemini-api` token reappearing as a selectable provider (the Auto/Manual lines).
 
-start_test "BC.6 --help Auto: list is exactly the 5 sanctioned providers, no gemini lane"
+start_test "BC.6 --help Auto: list is exactly the 5 sanctioned providers, no gemini-api lane"
 help_out=$(bash "$ADV" --help 2>&1)
 auto_line=$(printf '%s\n' "$help_out" | grep -E 'Auto:')
 manual_line=$(printf '%s\n' "$help_out" | grep -E 'Manual:')
 auto_list=$(printf '%s\n' "$auto_line" | sed -E 's/^.*Auto:[[:space:]]*//')
 manual_list=$(printf '%s\n' "$manual_line" | sed -E 's/^.*Manual:[[:space:]]*//')
-assert_eq "codex-5.3, agy, cursor-agent, kimi, claude" "$auto_list" \
-  "Auto: list is exactly codex-5.3, agy, cursor-agent, kimi, claude"
-if printf '%s' "$auto_list $manual_list" | grep -qiE '(^|[^-a-z])gemini([^-a-z]|$)'; then
-  fail "BC.6" "gemini still selectable in Auto:/Manual: provider list — <$auto_list> / <$manual_list>"
+assert_eq "gpt-terra, gemini, cursor-agent, kimi, claude" "$auto_list" \
+  "Auto: list is exactly gpt-terra, gemini, cursor-agent, kimi, claude"
+if printf '%s' "$auto_list $manual_list" | grep -qiE '(^|[^-a-z])gemini-api([^-a-z]|$)'; then
+  fail "BC.6" "gemini-api still selectable in Auto:/Manual: provider list — <$auto_list> / <$manual_list>"
 else
-  pass "gemini is not a selectable provider in the Auto:/Manual: lists"
+  pass "gemini-api is not a selectable provider in the Auto:/Manual: lists"
 fi
-
-# RED proof (run manually, not part of the suite): a scratch copy with a `gemini` arm
-# reintroduced into the Auto: line makes the exact-match assertion above fail —
-#   sed 's/Auto: codex-5.3, agy,/Auto: codex-5.3, gemini, agy,/' scripts/adversarial-review.sh \
-#     > /tmp/adv-regression-scratch.sh
-#   ADV=/tmp/adv-regression-scratch.sh bash -c '...same BC.6 body...'
-# reports: expected=<codex-5.3, agy, cursor-agent, kimi, claude> actual=<codex-5.3, gemini, agy, cursor-agent, kimi, claude>
-# — i.e. FAIL, proving the assertion discriminates a reintroduced gemini lane.
 
 # ─── Case 5: the harness must run OUTSIDE a git work tree ─────────────────────
 # 2026-08-04. `_ar_cache_key` was built from `git rev-parse --show-toplevel |

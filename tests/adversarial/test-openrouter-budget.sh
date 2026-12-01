@@ -50,9 +50,9 @@ keys() { urls "$1" | awk '/\/key$/' | wc -l | tr -d ' '; }
 # prompt_tokens_details.cached_tokens; a lane that never reported usage must leave the cells empty, not 0.
 start_test "b.0 the response's usage lands in the row's token columns"
 run_b c0 openrouter-alt ORB_USED=1.5 ORB_CHAT_BODY='{"choices":[{"message":{"content":"NO ISSUES FOUND."}}],"usage":{"prompt_tokens":1200,"prompt_cache_hit_tokens":800,"completion_tokens":90,"completion_tokens_details":{"reasoning_tokens":40}}}' >/dev/null
-assert_eq "1200 800 90 40" "$(awk -F'\t' '$14 == "openrouter-alt" { r = $19 " " $20 " " $21 " " $22 } END { print r }' "$BTMP/c0/adversarial.log" 2>/dev/null)" "in/cached/out/reasoning"
+assert_eq "1200 800 90 40" "$(awk -F'\t' '$14 == "mimo" { r = $19 " " $20 " " $21 " " $22 } END { print r }' "$BTMP/c0/adversarial.log" 2>/dev/null)" "in/cached/out/reasoning"
 run_b c0b openrouter-alt ORB_USED=1.5 >/dev/null
-assert_eq "[|||]" "$(awk -F'\t' '$14 == "openrouter-alt" { r = "[" $19 "|" $20 "|" $21 "|" $22 "]" } END { print r }' "$BTMP/c0b/adversarial.log" 2>/dev/null)" "no usage reported -> empty cells"
+assert_eq "[|||]" "$(awk -F'\t' '$14 == "mimo" { r = "[" $19 "|" $20 "|" $21 "|" $22 "]" } END { print r }' "$BTMP/c0b/adversarial.log" 2>/dev/null)" "no usage reported -> empty cells"
 
 # Bug caught: which upstream host answered and what OpenRouter billed lost with the run's stderr — the pinned order
 # names the hosts that MAY answer, only the response says which did; and a plan endpoint's answer (prepaid, no

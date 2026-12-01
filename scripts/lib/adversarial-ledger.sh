@@ -172,7 +172,8 @@ if [[ "$EFFECTIVENESS" == "true" ]]; then
   # verdict with no raise in between supersedes it, and a raise after it opens a new occurrence.
   # Two passes: the first finds basenames two absolute projects share — a verdict never stands for a bare
   # raise there, as --record-disposition never accepts one.
-  awk -F'\t' '
+  LC_ALL=C awk -F'\t' -v aliases="$LANE_ALIASES" "$LANE_AWK"'
+    BEGIN { hl_init() }
     /^#/ || $1 == "date" || NF < 11 { next }
     FNR == NR {
       k = $11; sub(/\/+$/, "", k); b = k; sub(/^.*\//, "", b)
@@ -185,7 +186,7 @@ if [[ "$EFFECTIVENESS" == "true" ]]; then
       if ($10 == "new") {
         if (closed[key]) { ep[key]++; closed[key] = 0 }
         occ = key SUBSEP (ep[key] + 0)
-        lane = $4 "\t" ($5 == "" ? "(unknown)" : $5)
+        lane = lane_hist_date($4, $1) "\t" ($5 == "" ? "(unknown)" : $5)   # old lane names count as the new one
         if ((occ, lane) in seen) next
         seen[occ, lane] = 1
         n++; pk[n] = occ; pl[n] = lane
@@ -547,20 +548,42 @@ record_provider_health() {
   # chunk launcher for the parts of one review, and honoured only in such a part: ZUVO_ADV_CHUNK set). Parallel parts of one review are one sample, not three. Read through ENVIRON (awk -v would turn a literal \n into a row break) and
   # stripped of tabs, newlines and carriage returns.
   local _sgrp=""; [[ -n "${ZUVO_ADV_CHUNK:-}" ]] && _sgrp="${ZUVO_ADV_STRIKE_GROUP:-}"
-  printf '%s' "$models" | ZUVO_ADV_STRIKE_GROUP="$_sgrp" awk -F'\t' \
-      -v outcomes="$PROVIDER_OUTCOMES" -v now="$now" -v hf="$PROVIDER_HEALTH_FILE" '
+  # Rows under old lane names are rewritten under the canonical name (hl_load merges two spellings). Before the
+  # first such rewrite the ledger is copied once to <ledger>.pre-lane-rename, which a downgrade can restore. The copy
+  # is best-effort: when it cannot be made the run still records (the rewrite drops only duplicate keys).
+  local _snap="${PROVIDER_HEALTH_FILE}.pre-lane-rename"
+  if [[ ! -e "$_snap" ]] && LC_ALL=C awk -v hf="$PROVIDER_HEALTH_FILE" -v aliases="$LANE_ALIASES" "$LANE_AWK"'
+      BEGIN { hl_init(); hl_load(hf); exit !HL_RENAMED }'; then
+    if [[ -L "$_snap" ]]; then
+      echo "  WARN: provider-health ledger: $_snap is a dangling link — no copy of the ledger before renaming old lane names" >&2
+    else
+      # ln (else mv -n): neither replaces a path already there, so the copy is never overwritten.
+      { cp -p "$PROVIDER_HEALTH_FILE" "$_snap.$$" && { ln "$_snap.$$" "$_snap" || mv -n "$_snap.$$" "$_snap"; }; } 2>/dev/null
+      rm -f "$_snap.$$" 2>/dev/null
+      cmp -s "$PROVIDER_HEALTH_FILE" "$_snap" 2>/dev/null \
+        || echo "  WARN: provider-health ledger: the copy before renaming old lane names ($_snap) could not be written" >&2
+    fi
+  fi
+  local _wrc=0
+  printf '%s' "$models" | ZUVO_ADV_STRIKE_GROUP="$_sgrp" LC_ALL=C awk -F'\t' \
+      -v outcomes="$PROVIDER_OUTCOMES" -v now="$now" -v hf="$PROVIDER_HEALTH_FILE" -v hf_exists="$([[ -e "$PROVIDER_HEALTH_FILE" ]] && echo 1)" \
+      -v aliases="$LANE_ALIASES" "$LANE_AWK"'
     BEGIN{
+      hl_init()
       grp=ENVIRON["ZUVO_ADV_STRIKE_GROUP"]; gsub(/[\t\n\r]/, "", grp)
       n=split(outcomes, pp, ",")
       for(i=1;i<=n;i++){ split(pp[i], kv, ":")
-        if(kv[1]!="" && kv[2]!="" && kv[2]!="not-attempted" && kv[2]!="unverified" && kv[2]!="no-runner" && kv[2]!="no-key" && kv[2]!="input") seen[kv[1]]=kv[2] }
-      while((getline l < hf) > 0){ k=split(l, f, "\t"); if(k<4) continue
-        key=f[1] SUBSEP f[2]; cnt[key]=f[3]+0; ts[key]=f[4]
+        if(kv[1]!="" && kv[2]!="" && kv[2]!="not-attempted" && kv[2]!="unverified" && kv[2]!="no-runner" && kv[2]!="no-key" && kv[2]!="input") seen[lane_canon_awk(kv[1])]=kv[2] }
+      hl_load(hf)
+      # A ledger that exists but cannot be read in full is left as it is: a rewrite would keep only what was read.
+      if(HL_READ_ERR && hf_exists){ abort=1; exit 3 }
+      for(key in HL_ROW){ k=split(HL_ROW[key], f, "\t")
+        cnt[key]=f[3]+0; ts[key]=f[4]
         last[key]=(k>=5 ? f[5] : ""); sg[key]=(k>=6 ? f[6] : "") }
-      close(hf)
     }
-    NF>=2 { model[$1]=$2 }
+    NF>=2 { model[lane_canon_awk($1)]=$2 }
     END{
+      if(abort) exit 3
       for(p in seen){
         if(!(p in model)) continue
         key = p SUBSEP model[p]
@@ -577,7 +600,14 @@ record_provider_health() {
       }
       for(key in cnt){ split(key, kk, SUBSEP)
         print kk[1] "\t" kk[2] "\t" cnt[key] "\t" ts[key] "\t" ((key in last) ? last[key] : "") ((sg[key] != "") ? "\t" sg[key] : "") }
-    }' > "$tmp" 2>/dev/null && mv -f "$tmp" "$PROVIDER_HEALTH_FILE" || rm -f "$tmp"
+    }' > "$tmp" || _wrc=$?
+  if [[ "$_wrc" -eq 0 ]]; then
+    mv -f "$tmp" "$PROVIDER_HEALTH_FILE" || rm -f "$tmp"
+  else
+    rm -f "$tmp"
+    if [[ "$_wrc" -eq 3 ]]; then echo "  WARN: provider-health ledger ($PROVIDER_HEALTH_FILE) could not be read in full — left as it is; this run's lane outcomes are not recorded" >&2
+    else echo "  WARN: provider-health ledger: the rewrite failed (awk exit $_wrc) — left as it is; this run's lane outcomes are not recorded" >&2; fi
+  fi
   _ar_unlock "${PROVIDER_HEALTH_FILE}.lock"
 }
 

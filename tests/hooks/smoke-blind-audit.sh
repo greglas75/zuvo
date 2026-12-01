@@ -18,7 +18,7 @@
 # only a costly live run ever executes.
 #
 # SMOKE-B2 (only with ZUVO_LIVE_SMOKE=1): ONE real run of the repo driver against real model CLIs,
-# pinned agy + codex-5.3. Host-aware WITHOUT reimplementing host detection AND without ever passing
+# pinned gemini (the agy binary) + gpt-terra. Host-aware WITHOUT reimplementing host detection AND without ever passing
 # vacuously (S1, Plan B Task 10 review round 3): the host comes from the driver's OWN stderr — the
 # "Host detected: <h> -- ..." line `--list-providers --mode blind-audit` prints before any mode
 # branch runs (verified live, not assumed) — never a re-extracted/eval'd copy of
@@ -607,17 +607,45 @@ else
     fi
   fi
 
-  excluded_lanes="$(bap_vendor_excluded "$h" 2>/dev/null)"
-  if [ -z "$h" ] || [ -z "$excluded_lanes" ]; then
-    record FAIL "B2.0c host vendor exclusion set is non-empty" \
-      "h=[$h] excluded_lanes=[$excluded_lanes] — detection failing, or an empty excluded set, is always a FAIL"
-    b20_ok=0
+  # The driver's own route: host lane -> vendor (_ar_host_vendor, by lane_route) -> bap_vendor_excluded. The panel
+  # sourced alone cannot map a lane name such as gpt-luna or gemini, so run the same two steps with the driver's
+  # table. A failure of the HARNESS (library will not load, function missing, host unmapped) is its own FAIL with
+  # its own message, never folded into "detection failing".
+  _hv_failed=0; excluded_lanes=""
+  if [ -z "$h" ]; then
+    record FAIL "B2.0c host vendor exclusion set is non-empty" "no host was detected (empty h) — see B2.0a"
+    _hv_failed=1; b20_ok=0
   else
-    record PASS "B2.0c host vendor exclusion set is non-empty" "h=[$h] excluded_lanes=[$excluded_lanes]"
+    _hv="$( . "$ROOT/scripts/lib/adversarial-providers.sh" 2>"$T/b2-providers.err" || { echo "@@load-failed"; exit 0; }
+      declare -F _ar_host_vendor >/dev/null || { echo "@@no-host-vendor-fn"; exit 0; }
+      _v="$(_ar_host_vendor "$h")"; [ -n "$_v" ] || { echo "@@no-vendor"; exit 0; }
+      bap_vendor_excluded "$_v" )"
+    case "$_hv" in
+      @@load-failed)
+        record FAIL "B2.0c harness: providers library failed to load" \
+          "$ROOT/scripts/lib/adversarial-providers.sh: $(tr '\n' '|' < "$T/b2-providers.err" 2>/dev/null)"
+        _hv_failed=1; b20_ok=0 ;;
+      @@no-host-vendor-fn)
+        record FAIL "B2.0c harness: _ar_host_vendor is not defined by the providers library" "h=[$h]"
+        _hv_failed=1; b20_ok=0 ;;
+      @@no-vendor)
+        record FAIL "B2.0c host has no vendor mapping (_ar_host_vendor printed nothing)" "h=[$h]"
+        _hv_failed=1; b20_ok=0 ;;
+      *) excluded_lanes="$_hv" ;;
+    esac
+  fi
+  if [ "$_hv_failed" = 0 ]; then
+    if [ -z "$excluded_lanes" ]; then
+      record FAIL "B2.0c host vendor exclusion set is non-empty" \
+        "h=[$h] excluded_lanes=[$excluded_lanes] — an empty excluded set is always a FAIL"
+      b20_ok=0
+    else
+      record PASS "B2.0c host vendor exclusion set is non-empty" "h=[$h] excluded_lanes=[$excluded_lanes]"
+    fi
   fi
 
   expected_pins=""
-  for _pin in agy codex-5.3; do
+  for _pin in gemini gpt-terra; do
     case " $excluded_lanes " in *" $_pin "*) ;; *) expected_pins="$expected_pins $_pin" ;; esac
   done
   expected_pins="${expected_pins# }"
@@ -644,7 +672,7 @@ else
   _adv_log_pre="$(adv_log_rows "$_adv_log")" || _adv_log_pre=""
 
   rc=0
-  json_out="$(ZUVO_PROVIDER_BENCH=0 ZUVO_REVIEW_PIN_PROVIDERS="agy codex-5.3" \
+  json_out="$(ZUVO_PROVIDER_BENCH=0 ZUVO_REVIEW_PIN_PROVIDERS="gemini gpt-terra" \
     bash "$AR" --mode blind-audit --production "$FXLIVE/sum.sh" --test "$FXLIVE/sum.test.sh" --json \
     2>"$T/b2.err")" || rc=$?
 
@@ -669,8 +697,8 @@ else
     # contains BOTH would-be pins — anything else (a computation bug that emptied expected_pins
     # without the vendor exclusion actually explaining it) is a FAIL, not a free pass.
     if [ -z "$expected_pins" ]; then
-      case " $excluded_lanes " in *" agy "*) _agy_excl=1 ;; *) _agy_excl=0 ;; esac
-      case " $excluded_lanes " in *" codex-5.3 "*) _cx_excl=1 ;; *) _cx_excl=0 ;; esac
+      case " $excluded_lanes " in *" gemini "*) _agy_excl=1 ;; *) _agy_excl=0 ;; esac
+      case " $excluded_lanes " in *" gpt-terra "*) _cx_excl=1 ;; *) _cx_excl=0 ;; esac
       if [ "$_agy_excl" = 1 ] && [ "$_cx_excl" = 1 ]; then
         note "B2.2 expected pins present" "N/A — both legitimately excluded by host=$h (excluded=[$excluded_lanes])"
       else
@@ -754,13 +782,19 @@ else
     # (`effort=<value>` followed by whitespace or end of line), so "effort=highest" cannot pass as
     # "effort=high". <value> is LIVE_BLIND_AUDIT_EFFORT, derived from this run's own env, never
     # hardcoded. No codex lane in this panel -> NOTE, not counted (F4).
-    # ADV-B52: derive candidate codex lanes via a `codex-*` pattern match against the panel's own
-    # dispatched providers, not a hardcoded pair — a future new codex lane (e.g. codex-5.5) is picked
-    # up automatically instead of silently producing an N/A NOTE and quietly losing coverage.
+    # ADV-B52: derive candidate codex lanes by ROUTE (lane_route == codex) against the panel's own dispatched
+    # providers, not by name or a hardcoded pair — a future codex lane under any name is picked up
+    # automatically instead of silently producing an N/A NOTE and quietly losing coverage.
     codex_lanes_in_panel=""
+    _routes="$( . "$ROOT/scripts/lib/adversarial-providers.sh" 2>"$T/b2-providers2.err" || { echo "@@load-failed"; exit 0; }
+      for _cl in $all_names; do printf '%s=%s\n' "$_cl" "$(lane_route "$_cl")"; done )"
+    if [ "$_routes" = "@@load-failed" ]; then
+      record FAIL "B2.5 harness: providers library failed to load" "$(tr '\n' '|' < "$T/b2-providers2.err" 2>/dev/null)"
+      _routes=""
+    fi
     for _cl in $all_names; do
-      case "$_cl" in
-        codex-*)
+      case "$(printf '%s\n' "$_routes" | sed -n "s/^$_cl=//p" | head -1)" in
+        codex)
           case " $codex_lanes_in_panel " in
             *" $_cl "*) ;;
             *) codex_lanes_in_panel="$codex_lanes_in_panel $_cl" ;;

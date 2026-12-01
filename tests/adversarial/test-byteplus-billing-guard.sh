@@ -135,12 +135,12 @@ start_test "bp.6 a key on disk alone does not enable the lane"
 mkdir -p "$BPTMP/c6"
 bp_listed() { # bp_listed <ZUVO_ADV_BYTEPLUS value> -> the byteplus lanes detection offers, space-separated
   env -u BYTEPLUS_API_KEY -u ZUVO_ADV_BYTEPLUS_LANES ZUVO_BYTEPLUS_KEY_FILE="$KEYFILE" HOME="$BPTMP/c6" ZUVO_HOME="$BPTMP/c6" \
-    ZUVO_ADV_BYTEPLUS="$1" bash "$ADV" --list-providers 2>/dev/null | awk '/^byteplus/' | tr '\n' ' ' | sed 's/ $//'
+    ZUVO_ADV_BYTEPLUS="$1" bash "$ADV" --list-providers 2>/dev/null | awk '/^(byteplus|deepseek)/' | tr '\n' ' ' | sed 's/ $//'
 }
 assert_eq "" "$(bp_listed 0)" "without ZUVO_ADV_BYTEPLUS=1 the lane is not detected"
 # Bugs caught: glm on the plan (`byteplus`) back in the default set while the owner runs it on its own Z.ai account;
 # dola-seed (`byteplus-3`) back in it after the owner dropped it.
-assert_eq "byteplus-alt" "$(bp_listed 1)" "anchor: with it (and the key), the one default lane is"
+assert_eq "deepseek" "$(bp_listed 1)" "anchor: with it (and the key), the one default lane is"
 
 # ─── 7. the plan's own key, never the OpenRouter one ──────────────────────
 # run_byteplus reuses the OpenRouter client, which reads OPENROUTER_API_KEY FIRST. A BytePlus lane must
@@ -231,3 +231,54 @@ env -u OPENROUTER_API_KEY BYTEPLUS_API_KEY=bp-env-key-for-test ZUVO_BYTEPLUS_KEY
   ZUVO_BYTEPLUS_BASE_URL="$PLAN_URL" PATH="$BPTMP/bin:$PATH" BP_REC="$BPTMP/c15" HOME="$BPTMP/c15" ZUVO_HOME="$BPTMP/c15" \
   ZUVO_PROVIDER_BENCH=0 ZUVO_REVIEW_TIMEOUT=25 bash "$ADV" --provider byteplus-alt --mode code --files "$EMPTY" >/dev/null 2>&1
 assert_contains "$(cat "$BPTMP/c15/curl.cfg" 2>/dev/null)" "bp-env-key-for-test" "the env key is the one sent"
+
+# ─── 16. every spelling of a BytePlus lane is held to the plan host ───────
+# Bug caught: the guard keyed on the lane's NAME (`byteplus*`), so a BytePlus lane under another name (`deepseek`,
+# the new name of byteplus-alt) met no rule and sent the plan key to the metered path or a foreign plan host.
+start_test "bp.16 byteplus, byteplus-alt, deepseek and byteplus-3 each refuse the metered URL and Z.ai's plan host"
+for lane in byteplus byteplus-alt deepseek byteplus-3; do
+  out=$(run_bp "c16-$lane-metered" "https://ark.ap-southeast.bytepluses.com/api/v3" "$lane")
+  assert_contains "$out" "refusing" "$lane: the metered path is refused"
+  refused_without_request "c16-$lane-metered"
+  out=$(run_bp "c16-$lane-foreign" "https://api.z.ai/api/coding/paas/v4" "$lane")
+  assert_contains "$out" "refusing to send the plan key" "$lane: Z.ai's plan host is refused"
+  refused_without_request "c16-$lane-foreign"
+done
+
+# ─── 17. without the route table the plan guard refuses every request ─────
+# Bug caught: lanes-http loaded without adversarial-providers.sh — `lane_route` missing made every lane look like a
+# non-plan lane, so a plan key would have gone to the metered path with no refusal.
+start_test "bp.17 _plan_endpoint with no lane_route defined refuses, even the plan URL"
+out=$(bash -c '. "$1" || exit 9; _plan_endpoint byteplus "$2"; echo "rc=$?"' _ \
+  "$ROOT/scripts/lib/adversarial-lanes-http.sh" "https://ark.ap-southeast.bytepluses.com/api/v3" 2>&1)
+assert_contains "$out" "lane_route is missing" "the WARN names the missing table"
+assert_contains "$out" "rc=1" "…and the guard returns the refusal status"
+out=$(bash -c '. "$1" || exit 9; _plan_endpoint byteplus "$2"; echo "rc=$?"' _ \
+  "$ROOT/scripts/lib/adversarial-lanes-http.sh" "$PLAN_URL" 2>&1)
+assert_contains "$out" "rc=1" "the plan URL is refused too: no route, no request"
+out=$(PATH="$BPTMP/bin:$PATH" BP_REC="$BPTMP" bash -c '. "$1" || exit 9; ZUVO_OR_LANE_LABEL=byteplus OPENROUTER_API_KEY=k run_openrouter; echo "rc=$?"' _ \
+  "$ROOT/scripts/lib/adversarial-lanes-http.sh" 2>&1)
+assert_contains "$out" "refusing to send a request" "run_openrouter with no lane_route refuses before any request"
+assert_contains "$out" "rc=1" "…with the lane's failure status"
+
+# ─── 18. the unknown-provider error lists the spellings it accepts ────────
+# Bug caught: --provider took deepseek and glm, but the error for a typo still listed only the old names.
+start_test "bp.18 an unknown --provider names deepseek, glm, mimo and ling as valid"
+mkdir -p "$BPTMP/c18"
+out=$(HOME="$BPTMP/c18" ZUVO_HOME="$BPTMP/c18" bash "$ADV" --provider no-such-lane --mode code --files "$EMPTY" 2>&1)
+assert_eq "2" "$?" "an unknown provider exits 2"
+# The list as ", a, b, c," so a needle matches one whole entry only (glm must not match inside glm-x).
+valid=", $(printf '%s\n' "$out" | sed -n 's/^  Valid: //p'),"
+for lane in deepseek glm mimo ling; do
+  assert_contains "$valid" ", $lane," "$lane is listed as valid"
+done
+for lane in byteplus-alt zai openrouter-alt openrouter-3; do
+  case "$valid" in *", $lane,"*) fail "the list prints canonical names only" "$lane in [$valid]" ;;
+    *) pass "old spelling $lane is not printed" ;; esac
+  # …but the old spelling is still accepted: the dry run exits 0 and prints no "Valid:" refusal list.
+  o=$(HOME="$BPTMP/c18" ZUVO_HOME="$BPTMP/c18" bash "$ADV" --provider "$lane" --mode code --files "$EMPTY" --dry-run 2>&1)
+  orc=$?
+  assert_eq "0" "$orc" "old spelling $lane: the dry run exits 0"
+  case "$o" in *"  Valid: "*) fail "old spelling $lane is accepted by --provider" "$(printf '%s' "$o" | tail -2)" ;;
+    *) pass "old spelling $lane is accepted by --provider (no Valid: refusal)" ;; esac
+done

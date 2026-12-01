@@ -15,37 +15,73 @@ Claude-Opus misses the same things. `adversarial-review` runs a hostile review w
 model** than the author — never author-reviews-author. The requirement is **cross-MODEL**, and the
 strength tiers are:
 
-1. **Different vendor** (best) — e.g. Opus author reviewed by `agy`/Gemini or `codex`/OpenAI. Use
+1. **Different vendor** (best) — e.g. Opus author reviewed by `gemini` (Google) or `openai-api` (OpenAI). Use
    `--multi` to require ≥2 providers and get multi-vendor consensus.
-2. **Different model, same vendor** (valid fallback) — `run_claude` flips Opus↔Sonnet and codex flips
-   5.3↔5.4. This is a genuine independent check, NOT self-review, and it keeps a local reviewer alive
+2. **Different model, same vendor** (valid fallback) — `run_claude` flips Opus↔Sonnet. This is a genuine independent check, NOT self-review, and it keeps a local reviewer alive
    when no external vendor is installed. It is weaker than cross-vendor (shared family priors), so it
    is a fallback, not the goal.
 
 Self-review (same model reviews its own output) is the ONLY thing that is never allowed — the host
 self-exclusion below enforces it.
 
+## Lane names
+
+Lanes are named after the model family they run where one exists (`gemini`, `gpt-terra`, `gpt-luna`, `deepseek`, `glm`, `mimo`, `ling`). A family lane may switch models inside its family: `gemini` draws Gemini 4 Hydrogen or Neon per run. Lanes named after their client (`cursor-agent`, `muse`, `claude`, `kimi`) and lanes named after an account slot (`byteplus`, `byteplus-3`, `openrouter-4`, `openrouter-5`, `openrouter-mini`) keep their names; for those the model comes from an env variable and can change.
+
+Old names stay accepted forever as aliases: `--provider`, `--exclude`,
+`--exclude-last`, `ZUVO_REVIEW_PROVIDER`, the lane lists (`ZUVO_ADV_OPENROUTER_LANES`, `ZUVO_ADV_BYTEPLUS_LANES`,
+`ZUVO_REVIEW_PIN_PROVIDERS`, `ZUVO_BLIND_AUDIT_ALLOWLIST`, `ZUVO_ADV_COOLDOWN_OFF`) and `--list-providers` consumers all
+resolve an old name to the new one, and output uses the new name. `gemini-api` was never a lane alias: it was a separate
+provider, retired on 2026-08-04, and it stays refused.
+
+| Old name | New name | Runs |
+|---|---|---|
+| `agy` (alias) | `gemini` | Gemini 4 Hydrogen / Neon (Medium) through the Antigravity CLI |
+| `codex-5.3` (alias) | `gpt-terra` | `gpt-6.1-terra` through the codex CLI |
+| `codex-5.4` (alias) | `gpt-luna` | `gpt-6-luna` through the codex CLI |
+| `byteplus-alt` (alias) | `deepseek` | `deepseek-v4-1-flash-260910` on the BytePlus Coding Plan |
+| `zai` (alias) | `glm` | `glm-5.3-flash` on Z.ai's Coding Plan |
+| `openrouter-alt` (alias) | `mimo` | `xiaomi/mimo-v2.6-flash` on OpenRouter |
+| `openrouter-3` (alias) | `ling` | `inclusionai/ling-3.1-flash` on OpenRouter |
+
+Names that are not model-named keep their name: `claude`, `cursor-agent`, `kimi`, `kimi-api`, `muse`, `qwen`, `codestral`,
+`openai-api`, `anthropic-api`, `byteplus` (glm-5.3-flash on the BytePlus plan), `byteplus-3`, and the OpenRouter lanes
+`openrouter`, `openrouter-4`, `openrouter-mini`, `openrouter-5`.
+
+- **History is read through the aliases.** `~/.zuvo/adversarial.log`, the findings ledger, `adversarial-stats` and the health
+  ledger count rows written under an old name together with the new name. The health ledger (`provider-health.tsv`) is
+  rewritten under the new names on the next write; the first rewrite keeps a copy as `provider-health.tsv.pre-lane-rename`.
+- **A raw `gemini` before 2026-08-05 00:00 UTC is the retired gemini CLI.** In history it reads as `gemini-cli-retired`, not as the
+  new `gemini` lane. The old name `agy` is the Antigravity lane at any date. `gemini-api` is still refused.
+- **Environment variables, file names and binaries keep their old spelling.** The old name stays in the variables
+  `ZUVO_MODEL_AGY`, `ZUVO_MODEL_CODEX_53`, `ZUVO_MODEL_CODEX_ALT`, `ZUVO_MODEL_OPENROUTER_ALT`, `ZUVO_OR_SORT_BYTEPLUS_ALT`
+  and `ZUVO_ADV_ZAI`, in the key file `~/.zuvo/zai.key` (an old name too), in the install path `~/.gemini/antigravity`,
+  and in the agy binary and `codex exec`.
+
 ## Provider matrix
 
 | Provider | Vendor | Default model | Override env | Invocation (headless) |
 |----------|--------|---------------|--------------|-----------------------|
-| `agy` | Google (Antigravity) | each run draws `Gemini 4 Hydrogen (Medium)` or `Gemini 4 Neon (Medium)` at random (since 2026-12-01, `ZUVO_MODEL_AGY_POOL`; a set `ZUVO_AGY_MODEL`/`ZUVO_MODEL_AGY` pins one; Hydrogen alone 2026-11-15, before that `Gemini 3.8 Flash (Medium)`); no quota fallback by default (Opus 4.6 retired by Antigravity) | `ZUVO_AGY_MODEL` (pins one model) / `ZUVO_MODEL_AGY_POOL` (the rotation, `\|`-separated) / `ZUVO_AGY_FALLBACK_MODEL` | `agy -p "<prompt>" --model <m> --dangerously-skip-permissions` (prompt = **arg**) |
-| `codex-5.3` | OpenAI | `gpt-6.1-terra` @ effort `low` (since 2026-10-29; was `gpt-6-sol` @ `none`) | `ZUVO_MODEL_CODEX_53` / `ZUVO_CODEX_EFFORT_PRIMARY` (`ZUVO_CODEX_EFFORT` sets both codex lanes' effort when the per-lane one is unset) | `codex` (gpt-6.1-terra needs codex CLI ≥0.165, gpt-6 ids ≥0.156; `codex_cli_guard` downgrades automatically on older) |
-| `codex-5.4` | OpenAI | `gpt-6-luna` @ effort `medium` | `ZUVO_MODEL_CODEX_ALT` / `ZUVO_CODEX_EFFORT_ALT` | **not auto-selected** — reachable only by `--provider codex-5.4` (see roster note below) |
+| `gemini` | Google (Antigravity) | each run draws `Gemini 4 Hydrogen (Medium)` or `Gemini 4 Neon (Medium)` at random (since 2026-12-01, `ZUVO_MODEL_AGY_POOL`; a set `ZUVO_AGY_MODEL`/`ZUVO_MODEL_AGY` pins one; Hydrogen alone 2026-11-15, before that `Gemini 3.8 Flash (Medium)`); no quota fallback by default (Opus 4.6 retired by Antigravity) | `ZUVO_AGY_MODEL` (pins one model) / `ZUVO_MODEL_AGY_POOL` (the rotation, `\|`-separated) / `ZUVO_AGY_FALLBACK_MODEL` | `agy -p "<prompt>" --model <m> --dangerously-skip-permissions` (prompt = **arg**) |
+| `gpt-terra` | OpenAI | `gpt-6.1-terra` @ effort `low` (since 2026-10-29; was `gpt-6-sol` @ `none`). Not in the default review roster since 2026-12-01: reachable with `--provider gpt-terra`, and blind audit still uses it | `ZUVO_MODEL_CODEX_53` / `ZUVO_CODEX_EFFORT_PRIMARY` (`ZUVO_CODEX_EFFORT` sets both codex lanes' effort when the per-lane one is unset) | `codex` (gpt-6.1-terra needs codex CLI ≥0.165, gpt-6 ids ≥0.156; `codex_cli_guard` downgrades automatically on older) |
+| `gpt-luna` | OpenAI | `gpt-6-luna` @ effort `medium` | `ZUVO_MODEL_CODEX_ALT` / `ZUVO_CODEX_EFFORT_ALT` | **not auto-selected** — reachable only by `--provider gpt-luna` (see roster note below) |
+| `openai-api` | OpenAI (API credits) | `gpt-6.2-sol` @ `reasoning_effort` medium | `ZUVO_MODEL_OPENAI_API` / `ZUVO_OPENAI_MODEL` | plain HTTP, in the roster with `ZUVO_ADV_OPENAI_API=1` (see "OpenAI API" below) |
 | `claude` | Anthropic | Opposite of author: `claude-sonnet-5-5` (Opus author; `ZUVO_MODEL_CLAUDE_REVIEWER_SONNET`) or `claude-opus-5-5` @ effort `high` (Sonnet/Haiku author or a Codex host; `ZUVO_MODEL_CLAUDE_REVIEWER_OPUS`) | `ZUVO_CLAUDE_REVIEWER_MODEL` (Sonnet branch, wins over the registry) / `ZUVO_MODEL_CLAUDE_REVIEWER_SONNET` / `ZUVO_MODEL_CLAUDE_REVIEWER_OPUS` | `claude --model <m> --print --output-format text` |
 | `cursor-agent` | Cursor | `composer-2.5-fast` | `ZUVO_CURSOR_MODEL` | `… \| cursor-agent -p --model <m> --mode ask --trust --workspace /tmp` (prompt = **stdin**) |
-| `gemini-api` | Google (API) | `gemini-3.1-pro-preview` | `ZUVO_GEMINI_API_MODEL` | `curl` to Gemini API (needs `GEMINI_API_KEY`) — fallback only |
-| `gemini` (CLI) | Google (free/OAuth) | `gemini-3.1-pro-preview` | `ZUVO_GEMINI_MODEL` | **DEAD for individuals** — see below |
 | `kimi` | Moonshot (Kimi) | `kimi-code/k3-256k` at effort `high` (OAuth) | `ZUVO_KIMI_CLI_MODEL` (`-m` alias), `ZUVO_KIMI_EFFORT` (`low\|high\|max`, passed per call as `KIMI_MODEL_THINKING_EFFORT`) | `kimi -p "<prompt>" --output-format stream-json -m <model> --agent-file <tool-less profile>` (prompt = **arg**; assistant lines extracted via jq — plain text mode leaks reasoning bullets + resume footer). The profile declares `tools: []`: the default agent ran shell commands mid-review. Runs from tmpdir, never `-y`. A 403 plan limit is outcome `quota`, not `empty`. |
 | `kimi-api` | Moonshot (Kimi) | `kimi-k2.6` | `ZUVO_KIMI_MODEL` (`kimi-k2.7-code` = coding variant) | `curl` to `api.moonshot.ai/v1/chat/completions` (OpenAI-compatible) — fallback when the CLI is absent and `MOONSHOT_API_KEY` is set; `ZUVO_KIMI_BASE_URL` for the `.cn` endpoint |
 | `codestral` | Mistral | `codestral-latest` | `ZUVO_CODESTRAL_MODEL` | manual only (`--provider codestral`, needs `CODESTRAL_API_KEY`) |
-| `openrouter-mini` | OpenRouter (MiniMax, paid) | `minimax/minimax-m3.1-flash` on pinned hosts | `ZUVO_MODEL_OPENROUTER_MINI` | `curl` to OpenRouter chat completions; in the default roster with `ZUVO_ADV_OPENROUTER=1` (see "`openrouter-mini` and `openrouter-5`" below) |
-| `openrouter-5` | OpenRouter (Inception) | `inception/mercury-3` | `ZUVO_MODEL_OPENROUTER_5` | `curl` to OpenRouter chat completions under an in-flight cap; in the default roster with `ZUVO_ADV_OPENROUTER=1` |
+| `mimo` | OpenRouter (Xiaomi) | `xiaomi/mimo-v2.6-flash` on pinned hosts | `ZUVO_MODEL_OPENROUTER_ALT` | `curl` to OpenRouter chat completions; in the roster with `ZUVO_ADV_OPENROUTER=1` |
+| `ling` | OpenRouter (inclusionAI) | `inclusionai/ling-3.1-flash` on pinned hosts | `ZUVO_MODEL_OPENROUTER_3` | `curl` to OpenRouter chat completions; in the roster with `ZUVO_ADV_OPENROUTER=1` |
+| `deepseek` | BytePlus (Coding Plan) | `deepseek-v4-1-flash-260910` | `ZUVO_MODEL_BYTEPLUS_ALT` | streamed HTTP to the plan; in the roster with `ZUVO_ADV_BYTEPLUS=1` (see "A spent BytePlus quota" below) |
+| `glm` | Z.ai (Coding Plan) | `glm-5.3-flash`, `reasoning_effort` low | `ZUVO_MODEL_ZAI` / `ZUVO_ZAI_MODEL` | HTTP to the plan; in the roster with `ZUVO_ADV_ZAI=1` (see "GLM runs on Z.ai's own plan" below) |
+| `openrouter-mini` | OpenRouter (MiniMax, paid) | `minimax/minimax-m3.1-flash` on pinned hosts | `ZUVO_MODEL_OPENROUTER_MINI` | `curl` to OpenRouter chat completions; reachable with `--provider` or `ZUVO_ADV_OPENROUTER_LANES` (see "`openrouter-mini` and `openrouter-5`" below) |
+| `openrouter-5` | OpenRouter (Inception) | `inception/mercury-3` | `ZUVO_MODEL_OPENROUTER_5` | `curl` to OpenRouter chat completions under an in-flight cap; reachable with `--provider` or `ZUVO_ADV_OPENROUTER_LANES` |
 
 **Effort in the run log.** `~/.zuvo/adversarial.log` column 18 (`effort`, since 2026-10-09) is the
 effort each lane actually ran at: the codex effort (the audit effort in `--mode blind-audit`), the
 claude reviewer's `--effort` (empty for Sonnet, which runs at its default), kimi's
-`KIMI_MODEL_THINKING_EFFORT` (empty when `kimi-api` answered for a failed CLI), and for agy the
+`KIMI_MODEL_THINKING_EFFORT` (empty when `kimi-api` answered for a failed CLI), and for `gemini` the
 `(Low|Medium|High)` level in the name of the model it ran. Empty means the lane sets no effort or did
 not run — read it with the `outcome` column. Values are lowercased; one that then does not match
 `[a-z][a-z0-9_-]{0,15}` is logged as `?`. Columns 1-17 are unchanged.
@@ -62,34 +98,33 @@ pin table (`openrouter_pin_order`) says which hosts MAY serve a model; only thes
 the newest `#schema` line for the current column names (the first line can be several schemas old).
 
 The prompt is passed to `agy -p` as an **argument, not stdin** (stdin makes agy answer an empty
-prompt). `--model` values for `agy`/`cursor-agent` are the **display / id strings** from
+prompt). `--model` values for the agy CLI and `cursor-agent` are the **display / id strings** from
 `agy models` / `cursor-agent models`.
 
-## Current status (2026-07-11)
+## Current status (as of 2026-12-01)
 
 **Working headless 4-way cross-model:**
 
 | Provider | Model | Status | Typical latency |
 |----------|-------|--------|-----------------|
-| `agy` | Gemini 4 Hydrogen / Neon (Medium), one per run | ✅ working (Hydrogen Medium 2026-11-15: +20 defects nobody else finds, 89% precision; Neon Medium 2026-11-30: +25, 94% — see `docs/runbook/model-benchmark.md`) | ~35s Hydrogen, ~100s Neon |
-| `codex-5.3` | gpt-6.1-terra @`low` | ✅ working (benchmarked 2026-10-27 on the same 20 diffs: 97% precision, +4 new, ~14s; replaced gpt-6-sol @`none`, 81%/+5, ~141s in production; needs codex CLI ≥0.165) | ~14s (bench) |
+| `gemini` | Gemini 4 Hydrogen / Neon (Medium), one per run | ✅ working (Hydrogen Medium 2026-11-15: +20 defects nobody else finds, 89% precision; Neon Medium 2026-11-30: +25, 94% — see `docs/runbook/model-benchmark.md`) | ~35s Hydrogen, ~100s Neon |
+| `gpt-terra` | gpt-6.1-terra @`low` | ✅ working (not in the default roster since 2026-12-01) (benchmarked 2026-10-27 on the same 20 diffs: 97% precision, +4 new, ~14s; replaced gpt-6-sol @`none`, 81%/+5, ~141s in production; needs codex CLI ≥0.165) | ~14s (bench) |
 | `claude` | Sonnet 5 (Opus author) | ✅ working (benchmarked 2026-09-23: +21 defects nobody else finds, 83% precision) | ~40s |
 | `cursor-agent` | Composer 2.5 Fast | ✅ working (after `cursor-agent login`) | ~19s |
-| `gemini` (free CLI) | — | ❌ dead: `IneligibleTierError: UNSUPPORTED_CLIENT` | — |
+| gemini CLI (free, retired; read as `gemini-cli-retired` in history) | — | ❌ dead: `IneligibleTierError: UNSUPPORTED_CLIENT` | — |
 | `kimi` (CLI) | kimi-code/k3-256k (K3-256k, OAuth, effort high) | ✅ working — bench 2026-09-24: 20/20 diffs, 86 real defects, 83% precision (best of 8 kimi variants; table in `shared/includes/model-registry.sh`) | ~84s |
 | `kimi-api` | kimi-k2.6 | ⏸ wired fallback, activates only when CLI absent + `MOONSHOT_API_KEY` set (smoke-tested: bad key → provider FAIL, not fake CLEAN) | ~2-5s expected |
 
-> **The free `gemini` CLI is dead for individuals.** Google returns
+> **The free gemini CLI is dead for individuals.** Google returns
 > `IneligibleTierError … "migrate to the Antigravity suite of products"` and upgrading the CLI does
-> **not** fix it (it is account-tier, not client-version). Use **`agy`** (the sanctioned Antigravity
-> channel) or a billing-enabled `GEMINI_API_KEY` (`gemini-api`) instead. `detect_providers` already
-> prefers `agy` over the dead CLI.
+> **not** fix it (it is account-tier, not client-version). Use the **`gemini` lane**, which runs the Antigravity CLI (the sanctioned
+> channel). `gemini-api` was removed on 2026-08-04 and is refused.
 
 ## Usage & billing — `~/.zuvo/adversarial-stats`
 
-A lane name is an **account slot, not a model**: `byteplus-3` is "the third BytePlus slot", and its
+A client- or slot-named lane is an **account slot, not a model** (see "Lane names"): `byteplus-3` is "the third BytePlus slot", and its
 model comes from an env variable (`ZUVO_MODEL_BYTEPLUS_3`, …). One vendor can run three unrelated
-models (2026-09-30: `byteplus` = glm-5.3-flash, `byteplus-3` = dola-seed-2.0-code, `byteplus-alt`
+models (2026-09-30: `byteplus` = glm-5.3-flash, `byteplus-3` = dola-seed-2.0-code, `deepseek`
 = deepseek-v4-flash; since 2026-10-15 deepseek-v4-1-flash-260910). So never report usage per lane alone:
 
 **The BytePlus lanes stream (`"stream": true`, since 2026-10-05).** The Coding Plan endpoint closes a
@@ -108,7 +143,7 @@ monthly, weekly or 5-hour quota with HTTP 429 `AccountQuotaExceeded` and names i
 reset at 2026-10-22 23:59:59 +0800"). That 429 is not retried: the reset goes to
 `~/.zuvo/byteplus-quota-until`, an hour ahead when the message names none, and until then no lane,
 chunk or run asks the plan. Meanwhile `byteplus` (glm-5.3-flash, back in the default roster) and
-`byteplus-alt` (deepseek-v4-1-flash-260910) run:
+`deepseek` (deepseek-v4-1-flash-260910) run:
 
 1. **BytePlus** Coding Plan (prepaid) — until the quota stop.
 2. **Alibaba Token Plan** (prepaid, qwen CLI) as `glm-5.3` / `deepseek-v4.1-flash` — needs `ZUVO_ADV_QWEN=1`
@@ -120,7 +155,7 @@ chunk or run asks the plan. Meanwhile `byteplus` (glm-5.3-flash, back in the def
    | Lane | OpenRouter model | Endpoints, in order | Override |
    |---|---|---|---|
    | `byteplus` | `z-ai/glm-5.3-flash` | `baseten/fp8` > `baseten/fp8/us` > `wafer/nvfp4` | `ZUVO_GLM_OR_MODEL` / `ZUVO_GLM_OR_PROVIDERS` |
-   | `byteplus-alt` | `deepseek/deepseek-v4.1-flash-1017` | `inference-net/fp8` > `parasail/fp8` > `atlas-cloud/fp8` | `ZUVO_DEEPSEEK_OR_MODEL` / `ZUVO_DEEPSEEK_OR_PROVIDERS` |
+   | `deepseek` | `deepseek/deepseek-v4.1-flash-1017` | `inference-net/fp8` > `parasail/fp8` > `atlas-cloud/fp8` | `ZUVO_DEEPSEEK_OR_MODEL` / `ZUVO_DEEPSEEK_OR_PROVIDERS` |
 
    Needs `ZUVO_ADV_OPENROUTER=1`; either override set but empty turns this step off. Prices on 2026-10-20 (per 1M
    in/out): BaseTen $0.15/$0.50, Wafer $0.074/$0.20, inference.net $0.08/$0.50, Parasail and AtlasCloud
@@ -128,23 +163,23 @@ chunk or run asks the plan. Meanwhile `byteplus` (glm-5.3-flash, back in the def
    day (2026-10-15) by deepseek routed to any endpoint.
 
 A step that cannot run, or ends in its own quota stop, passes to the next; a review that fails for another reason
-ends the lane. `byteplus-3` (dola-seed-2.0-code) exists only on BytePlus: it is left out (outcome `no-key`, not
+ends the lane. `byteplus-3` (dola-seed-2.0-code) exists only on BytePlus and is out of the default BytePlus lanes; it is left out (outcome `no-key`, not
 held against the lane). Each step says so on stderr (`fallback step 2: …`, `fallback step 3: …`), and the run
 log, the artifact and the health ledger name what answered — the Token Plan model, or the OpenRouter model and
 endpoint as `<model>@<provider>` (`z-ai/glm-5.3-flash@BaseTen`). adversarial-stats bills a BytePlus-lane row
 with an OpenRouter model to OpenRouter. Delete the stop file to ask the plan again before the reset.
 
 **OpenRouter provider routing (since 2026-10-20).** Unpinned, OpenRouter weights calls by price: it balanced mimo
-onto Relace's mxfp4 endpoint, and `openrouter-alt` timed out on 2152 of 6622 calls (32%), ~430 s each. One pin
+onto Relace's mxfp4 endpoint, and `mimo` timed out on 2152 of 6622 calls (32%), ~430 s each. One pin
 table, `openrouter_pin_order` in `scripts/lib/adversarial-lanes-http.sh`, names the hosts for a pinned model, sent
 with `allow_fallbacks: false` (and, when every entry names its quantization, only those quantizations):
 
 | Model | Hosts, in order | Used by |
 |---|---|---|
-| `xiaomi/mimo-v2.6-flash` | `makora` > `deepinfra` | `openrouter-alt` (owner's call, #108) |
-| `inclusionai/ling-3.1-flash` | `novita` | `openrouter-3` (owner's call, #108) |
+| `xiaomi/mimo-v2.6-flash` | `makora` > `deepinfra` | `mimo` (owner's call, #108) |
+| `inclusionai/ling-3.1-flash` | `novita` | `ling` (owner's call, #108) |
 | `minimax/minimax-m3.1-flash` | `parasail/fp8` > `gmicloud/fp8` | `openrouter-mini` (measured 2026-10-24, below) |
-| `deepseek/deepseek-v4.1-flash-1017` | `inference-net/fp8` > `parasail/fp8` > `atlas-cloud/fp8` | `byteplus-alt` step 3 |
+| `deepseek/deepseek-v4.1-flash-1017` | `inference-net/fp8` > `parasail/fp8` > `atlas-cloud/fp8` | `deepseek` step 3 |
 | `z-ai/glm-5.3-flash` | `baseten/fp8` > `baseten/fp8/us` > `wafer/nvfp4` | `byteplus` step 3 |
 
 Any other model (glm-5.3-flashx, inkling-small, mercury-3) is sent `provider.sort: "throughput"` —
@@ -158,17 +193,17 @@ only for the tokens produced before the cut. Each OpenRouter answer names its en
 provider …`).
 
 **`openrouter-mini` and `openrouter-5` (since 2026-10-24, owner's decision).** The default OpenRouter roster is
-`openrouter-alt openrouter-3` (`ZUVO_ADV_OPENROUTER=1`; `ZUVO_ADV_OPENROUTER_LANES`
+`mimo ling` (`ZUVO_ADV_OPENROUTER=1`; `ZUVO_ADV_OPENROUTER_LANES`
 overrides it). Both lanes answer to `ZUVO_OPENROUTER_DAILY_USD`.
 
 **`openrouter-mini` left the default on 2026-10-30 (owner's decision).** Bill's verdicts on ryzen-dev,
-2026-10-23..30: 14% precision (2 101 real / 12 426 false positive) against 28% for `byteplus-alt`
+2026-10-23..30: 14% precision (2 101 real / 12 426 false positive) against 28% for `deepseek`
 (`deepseek-v4-1-flash`, Coding Plan), 23.5 vs 22.1 real findings per 100 calls, 8.1 vs 8.8 found by no other
 lane, and ~$119 a week on one host. Its 41% precision held only at low volume before 2026-10-24. The lane still
 runs when named in `ZUVO_ADV_OPENROUTER_LANES` or `--provider`.
 
 **`openrouter-5` left the default on 2026-10-30 too (owner's decision).** Bill, same window: 27% precision (350
-real / 949 false positive), but 15.3 real findings per 100 calls and 4.3 found by no other lane (byteplus-alt 22.1
+real / 949 false positive), but 15.3 real findings per 100 calls and 4.3 found by no other lane (deepseek 22.1
 and 8.8), 12% empty answers, ~$34 a week: ~$0.10 per real finding, the most of any OpenRouter lane.
 
 - `openrouter-mini` runs the PAID `minimax/minimax-m3.1-flash` ($0.15/M in, $0.60/M out). From 2026-10-20 it ran
@@ -228,16 +263,18 @@ billed, so it never answers to the spend cap. Its HTTP 429 is a quota stop and i
 for repos whose code must not be logged, leave `ZUVO_ADV_OPENROUTER` off or narrow `ZUVO_ADV_OPENROUTER_LANES` to
 paid lanes.
 
-**GLM runs on Z.ai's own plan, lane `zai` (since 2026-10-16).** `byteplus` (glm-5.3-flash) left the
+**GLM runs on Z.ai's own plan, lane `glm` (since 2026-10-16).** `byteplus` (glm-5.3-flash) left the
 default BytePlus set that day and came back on 2026-10-20 with its fallback chain (owner's decisions). Setup:
 
 ```bash
-( umask 077; pbpaste > ~/.zuvo/zai.key )   # the FULL key, {API Key ID}.{secret} — Z.ai shows it once
+( umask 077; pbpaste > ~/.zuvo/zai.key )   # the FULL key, {API Key ID}.{secret} — Z.ai shows it once; the file keeps its old name
 # or, from 1Password on every machine: a line in ~/.zuvo/key-sync.conf, then ~/.zuvo/key-sync
 #   zai.key<TAB>op://Hetzner/Api z.ai/password
 echo ZUVO_ADV_ZAI=1 >> ~/.zuvo/review-lanes.conf   # opt-in: the plan's 5-hour/weekly quota is shared
-~/.zuvo/adversarial-review --doctor        # zai must answer
+~/.zuvo/adversarial-review --doctor        # glm must answer
 ```
+
+The key file keeps its old name, `zai.key` (an old name from before the lane became `glm`).
 
 **Opt-ins belong in `~/.zuvo/review-lanes.conf`, not only in a shell profile** (since 2026-10-18). The
 driver reads that file itself, so a cron job, a systemd timer or an agent session started without the
@@ -328,20 +365,20 @@ prints them; a hand-made table must too. `CRIT` is what a model *reported*, not 
 
 | Vendor | Lanes | Where the usage / bill is |
 |---|---|---|
-| BytePlus ModelArk (Coding Plan) | `byteplus`, `byteplus-alt`, `byteplus-3` | https://console.byteplus.com/ark/region:ap-southeast-1/subscription/coding-plan |
-| Z.ai (GLM Coding Plan) | `zai` | no usage page recorded (z.ai → GLM Coding Plan → Usage) |
-| OpenRouter (per token) | `openrouter`, `openrouter-alt`, `openrouter-3`, `openrouter-4`, `openrouter-mini`, `openrouter-5` | https://openrouter.ai/activity |
+| BytePlus ModelArk (Coding Plan) | `byteplus`, `deepseek`, `byteplus-3` | https://console.byteplus.com/ark/region:ap-southeast-1/subscription/coding-plan |
+| Z.ai (GLM Coding Plan) | `glm` | no usage page recorded (z.ai → GLM Coding Plan → Usage) |
+| OpenRouter (per token) | `openrouter`, `mimo`, `ling`, `openrouter-4`, `openrouter-mini`, `openrouter-5` | https://openrouter.ai/activity |
 | Alibaba Model Studio (Token Plan Intl) | `qwen` | https://modelstudio.console.alibabacloud.com/ap-southeast-1/subscription/token-plan/personal |
 | OpenAI API (ChatGPT Pro credits, per token) | `openai-api` | https://platform.openai.com/usage |
 | Anthropic API (prepaid credits, per token) | `anthropic-api` | https://platform.claude.com/usage |
-| OpenAI (ChatGPT plan) | `codex-5.3`, `codex-5.4` | https://chatgpt.com/codex/settings/usage |
+| OpenAI (ChatGPT plan) | `gpt-terra`, `gpt-luna` | https://chatgpt.com/codex/settings/usage |
 | Anthropic (Claude plan) | `claude` | https://claude.ai/settings/usage |
 | Cursor | `cursor-agent` | https://cursor.com/dashboard?tab=usage |
 | Mistral | `codestral` | https://console.mistral.ai/usage |
-| Google Antigravity | `agy` | no usage page recorded |
+| Google Antigravity | `gemini` | no usage page recorded |
+| Google Gemini API (retired CLI) | `gemini-cli-retired` (a raw `gemini` row before 2026-08-05 00:00 UTC) | no usage page recorded |
 | Moonshot Kimi Code | `kimi` | no usage page recorded |
 | Moonshot API (per token) | `kimi-api` | no usage page recorded |
-| Google Gemini API | `gemini`, `gemini-api` | no usage page recorded |
 | Muse | `muse` | no usage page recorded |
 
 Qwen models reach the panel through TWO bills: the `qwen` lane (Alibaba Token Plan, gated by
@@ -353,13 +390,13 @@ New lane → add its vendor to `BILLING` in `scripts/zuvo-home/adversarial-stats
 ## Install & authenticate
 
 ```bash
-# Google Gemini via agy (Antigravity CLI) — the working paid channel
-curl -fsSL https://antigravity.google/cli/install.sh | bash    # -> ~/.local/bin/agy (SHA512-verified)
+# Google Gemini: the `gemini` lane runs the agy CLI (Antigravity) — the working paid channel
+curl -fsSL https://antigravity.google/cli/install.sh | bash    # -> ~/.local/bin/agy (the agy binary, SHA512-verified)
 # then sign in via the Antigravity app; verify:
 agy -p "reply OK" --dangerously-skip-permissions
-agy models            # list available models (Gemini 3.5 Flash / 3.1 Pro, Claude 4.6, GPT-OSS)
+agy models            # list the models your Antigravity account offers
 
-# OpenAI via Codex CLI
+# OpenAI via Codex CLI (the gpt-terra / gpt-luna lanes)
 npm install -g @openai/codex
 codex                 # first run: login with ChatGPT
 
@@ -369,42 +406,43 @@ codex                 # first run: login with ChatGPT
 curl https://cursor.com/install -fsS | bash
 cursor-agent login    # or: export CURSOR_API_KEY=<key>
 cursor-agent models   # composer-2.5-fast = "Composer 2.5 Fast (current)"
-
-# Fallback: Gemini API (curl) — needs a billing-enabled key (free tier may hit IneligibleTier on 3.x-pro)
-export GEMINI_API_KEY=<key from aistudio.google.com>
-# export ZUVO_GEMINI_API_MODEL=gemini-2.0-flash   # if the pro-preview model is tier-blocked
 ```
 
 ## Detection & selection order
 
-`detect_providers` builds the candidate list from installed CLIs, in **measured** priority order:
+`detect_providers` builds the candidate list from installed CLIs and enabled flags, in this priority order:
 
 1. `cursor-agent` if installed
-2. `agy` (Antigravity) — the only Gemini lane; `gemini`/`gemini-api` were removed 2026-08-04
-3. `codex-5.3` (if `codex` present). `codex-5.4` is **never** added automatically, not even on a codex host: self-review exclusion removes the host's own lane, and adding a second OpenAI model back would make the panel *less* cross-model than the ten remaining lanes already are.
-4. `claude` if installed
-5. Moonshot Kimi — strict priority: **`kimi`** CLI (OAuth, K3) → **`kimi-api`** (if `MOONSHOT_API_KEY`
-   set). Distinct vendor from every host we run under — never subject to self-review exclusion.
+2. `gemini` — the Antigravity CLI (the agy binary), the only Gemini lane; the old `gemini`/`gemini-api` lanes were removed 2026-08-04. Skipped on an Antigravity host.
+3. No codex lane in the review modes (since 2026-12-01, owner's decision): over `openai-api`'s gpt-6.2-sol, `gpt-terra` adds +5, inside the ±10 run-to-run bench noise. Blind audit has no `openai-api` candidate, so it adds `gpt-terra` (when `codex` is present) as its OpenAI reviewer. `gpt-luna` is never added automatically.
+4. Opt-in lanes, each switched on by its own flag and key: `mimo` and `ling` (`ZUVO_ADV_OPENROUTER=1`), `deepseek` (`ZUVO_ADV_BYTEPLUS=1`; `byteplus-3` is out of the default BytePlus lanes), `glm` (`ZUVO_ADV_ZAI=1`), `openai-api` (`ZUVO_ADV_OPENAI_API=1`), `anthropic-api` (`ZUVO_ADV_ANTHROPIC_API=1`)
+5. `claude` if installed
+6. `muse` if installed
+7. Moonshot Kimi — strict priority: **`kimi`** CLI (OAuth, K3) → **`kimi-api`** (if `MOONSHOT_API_KEY`
+   set). A Kimi Code host excludes both (see "Host self-exclusion"); under every other host they run.
+8. `qwen` (`ZUVO_ADV_QWEN=1`)
 
 `codestral` is manual-only (`--provider codestral`, needs `CODESTRAL_API_KEY`).
 
-The order is not a preference — it is the ranking measured over ~43,000 provider invocations in
-`~/.zuvo/adversarial.log` (30 days to 2026-08-19; mock and test-fixture rows excluded, and
+The yield, reliability and latency of five lanes, measured over ~43,000 provider invocations in
+`~/.zuvo/adversarial.log` (30 days to 2026-08-19, rows read through the aliases; mock and test-fixture rows excluded, and
 `not-attempted` rows excluded from the denominator so each provider is judged only on calls it
-actually received):
+actually received), which set the priority order `--single` and `--rotate` follow:
 
 | provider | attempted | ok% | timeout% | empty% | find/ok | crit/ok | **crit per attempt** | p50 | p90 |
 |---|---|---|---|---|---|---|---|---|---|
 | `cursor-agent` | 5,648 | 87% | 2% | 11% | 6.85 | 1.02 | **0.89** | 53s | 93s |
-| `agy` | 5,489 | 53% | 9% | 38% | 4.89 | 1.42 | **0.75** | 69s | 200s |
+| `gemini` | 5,489 | 53% | 9% | 38% | 4.89 | 1.42 | **0.75** | 69s | 200s |
 | `claude` | 5,286 | 97% | 3% | 0% | 2.05 | 0.39 | 0.38 | 145s | 240s |
 | `kimi` | 5,299 | 48% | 11% | 41% | 5.12 | 0.65 | 0.31 | 133s | 208s |
-| `codex-5.3` | 5,946 | 87% | 1% | 12% | 2.44 | 0.33 | 0.29 | 38s | 61s |
+| `gpt-terra` | 5,946 | 87% | 1% | 12% | 2.44 | 0.33 | 0.29 | 38s | 61s |
 
-`codex-5.3` holds the third slot over the nominally higher-yield `claude` because subset coverage,
-not per-provider yield, is what a 3-provider fan-out buys: over the same window `agy+codex+cursor`
-covers **91.9%** of runs that produced any CRITICAL and **90.6%** of runs that produced any finding,
-versus 91.4% / 83.1% for `agy+claude+cursor`. `claude` is also the wall-clock setter in 30-36% of
+These numbers were measured under the old lane names (`agy` is `gemini`, `codex-5.3` is `gpt-terra`); the log rows are read through the aliases.
+
+On that measurement `gpt-terra` held the third slot over the nominally higher-yield `claude` because subset coverage,
+not per-provider yield, is what a 3-provider fan-out buys: over the same window `gemini+gpt-terra+cursor-agent`
+covered **91.9%** of runs that produced any CRITICAL and **90.6%** of runs that produced any finding,
+versus 91.4% / 83.1% for `gemini+claude+cursor-agent`. `gpt-terra` has since left the default roster (see item 3). `claude` is also the wall-clock setter in 30-36% of
 runs, and `kimi` returns nothing 41% of the time.
 
 **Caveat on what this measures.** The log records finding COUNTS, not whether a finding was
@@ -412,25 +450,26 @@ accepted. So this ranks reviewers on yield, reliability and latency — a volume
 Per-finding dispositions (which would make it a precision ranking) are the subject of the unmerged
 `feat/adversarial-effectiveness` branch.
 
-## Fan-out cap (`ZUVO_REVIEW_MAX_PROVIDERS`, default 3)
+## Fan-out cap (`ZUVO_REVIEW_MAX_PROVIDERS`, default 5)
 
 Every detected provider used to run. With five installed, one review meant five CLI calls — measured
-over 30 days: 9,613 adversarial invocations → **43,228 provider calls**, 890M characters shipped to
+over 30 days (to 2026-08-19): 9,613 adversarial invocations → **43,228 provider calls**, 890M characters shipped to
 external providers, **387 hours** of summed wall-clock, against 891 skill runs in the last week alone
 (~2.5 adversarial passes per skill run).
 
-The cap keeps the top N of the list above and drops the rest, announcing both sets on stderr:
+The cap bounds the cost of one run, and it is applied **last** — after host self-exclusion, `--exclude`,
+`--exclude-last` and the auth-failure cache — so it draws from the providers still standing. `gemini` and
+`cursor-agent` are pinned: they always take a slot when present (`ZUVO_REVIEW_PIN_PROVIDERS` overrides the pins, old
+names accepted; empty pins nothing). The remaining slots are filled at random, so every other lane gets its turn over many
+runs. Both sets are announced on stderr:
 
 ```
-  Fan-out cap: keeping top 3 by measured yield (cursor-agent agy codex-5.3); not running: claude kimi
+  Fan-out cap: 5 of 7 (cursor-agent gemini claude muse kimi) — pinned: cursor-agent gemini, rest sampled at random; not running this time: mimo ling
 ```
 
-At the default 3 that is **39% fewer provider calls and 35% less wall-clock** for ~92% of the
-CRITICAL coverage. It is applied **last** — after host self-exclusion, `--exclude`, `--exclude-last`
-and the auth-failure cache — so it always keeps the best N *still standing*, not three chosen before
-the host reviewer was removed. `--provider <name>` bypasses it. Raise it with
-`ZUVO_REVIEW_MAX_PROVIDERS=5`; a non-numeric or zero value warns and falls back to 3 rather than
-filtering the list to nothing.
+`--provider <name>` bypasses the cap. `ZUVO_REVIEW_MAX_PROVIDERS=N` sizes it (a non-numeric or zero value warns and falls
+back to the default rather than filtering the list to nothing); `ZUVO_REVIEW_PROVIDER_PICK=ranked` keeps the top N of the
+priority list instead of sampling. `--mode blind-audit` sizes its own panel (`ZUVO_BLIND_AUDIT_PANEL`, default 3).
 
 **Known stops are left out before the draw** (`ar_skip_stopped_lanes`, 2026-10-17). Some lanes would only
 end as "not run — not held against the lane": muse inside a spent window, a BytePlus lane while the plan is
@@ -441,12 +480,9 @@ answer. Before this, rdesigner #4111 drew 5 of 8, four were known stops, and the
 (exit 3) while three working lanes sat undrawn. A stop first hit during a run still ends that lane; the next
 run skips it. When every lane has a stop, none is removed, so each one still says why.
 
-**The cap freezes the data that justifies it.** Capped-out providers stop appearing in
-`~/.zuvo/adversarial.log` entirely, so the ranking above cannot refresh itself and a provider that
-improves (or one that quietly rots) will never show it. Before re-ranking, run a sampling window
-with `ZUVO_REVIEW_MAX_PROVIDERS=5` for a day or two, then recompute from the log — do not compare a
-capped period against an uncapped one, since the capped period has no rows for the dropped
-providers at all.
+Because the draw is random, every unpinned lane keeps appearing in `~/.zuvo/adversarial.log`, so the table above can be
+refreshed from the log. With `ZUVO_REVIEW_PROVIDER_PICK=ranked` the dropped lanes would stop appearing, so do not compare a
+ranked period against a sampled one.
 
 **Volume is not value — the findings ledger.** `find/ok` and `crit/ok` above count what a lane
 SAID, not what was true: a lane that emits seven speculative issues outranks one that finds two real
@@ -480,7 +516,7 @@ adversarial-review --doctor        # probes each detected provider with a tiny p
 
 Output: `WORKING (Ns, model: …)` / `FAILED (exit N: first error line)` / `TIMEOUT` per provider +
 a `usable providers: N/M` summary. Exit 0 when ≥1 works. Override per-probe cap with
-`ZUVO_DOCTOR_TIMEOUT`. Verified 2026-07-19 on the Mac host: 5/5 WORKING (codex-5.3, agy,
+`ZUVO_DOCTOR_TIMEOUT`. Verified 2026-07-19 on the Mac host: 5/5 WORKING (gpt-terra, gemini,
 cursor-agent, kimi, claude) in ~45s total.
 
 ### `provision-host.sh` — the doctor plus what to DO about it
@@ -561,36 +597,29 @@ provider never reviews its own author:
 
 | Host | Excluded / adjusted |
 |------|---------------------|
-| Codex (`codex-5.3`) | no flip — the lane is excluded and the panel is drawn from the other ten (non-OpenAI) lanes. The old flip dated from a driver with few providers, where losing one risked `single_provider_only`; with eleven lanes it only bought a weaker panel. |
-| Antigravity (`ANTIGRAVITY_SESSION_ID` / app path) | exclude **every Gemini lane the script can reach** — the host's model is Gemini, so no Gemini lane may review it. Which lanes those are differs per script, see below |
+| Codex (any of the four host signals) | no flip. **Review modes** drop every lane that can run the host's own model on any route (`gpt-terra`, `gpt-luna`, `openai-api`, an OpenRouter lane whose model is `openai/*`), comparing normalized model ids (the host model comes from `CODEX_MODEL` or the top-level `model =` of `config.toml`). A lane that runs a different OpenAI model than the host stays. When the host model is unknown, every OpenAI-model lane is dropped, with a NOTE; export `CODEX_MODEL` to keep lanes on another model. **Blind audit** drops the host's whole vendor instead (`bap_vendor_excluded`): `gpt-terra`, `gpt-luna` and `openai-api`, whatever model the host runs. `gemini`, `claude` and `anthropic-api` are never dropped by a Codex host. |
+| Antigravity (`ANTIGRAVITY_SESSION_ID` / app path) | exclude `gemini`, the one lane that reaches the host's Gemini model |
 | Cursor (app path) | exclude `cursor-agent` |
-| Claude | **KEPT** — `run_claude` flips Opus↔Sonnet, so it is genuinely cross-model, not self-review |
+| Claude | **KEPT** — `run_claude` flips Opus↔Sonnet, so it is genuinely cross-model, not self-review (blind audit excludes `claude` and `anthropic-api`: it excludes the host's whole vendor) |
+| Kimi (`~/.kimi-code/bin` on `PATH`) | exclude `kimi` and `kimi-api` |
+| Qwen Code (`QWEN_CODE=1`) | exclude `qwen`, and the `openrouter` lane while its model is a Qwen model (its default, glm-5.3-flashx, is not, so normally `qwen` alone). No other OpenRouter lane is checked. |
 
-**Why the asymmetry** (Gemini family fully excluded, but Claude/Codex kept-with-flip): the Claude and
-Codex flips (Opus↔Sonnet, 5.3↔5.4) are a same-vendor cross-MODEL check that keeps a local reviewer
-alive when no external vendor is installed. `agy` has no equivalent non-Gemini flip, and on an
-Antigravity host excluding the whole Gemini family still leaves `codex` + `claude` + `cursor` (three
-external vendors) — better coverage than a Gemini-flips-Gemini check. So the rule is: keep a
-same-vendor flip only when it is the best remaining option, exclude the family when stronger
-cross-vendor lanes remain.
+**Why the asymmetry** (Gemini and OpenAI lanes excluded on their hosts, Claude kept with a flip): the Claude flip
+(Opus↔Sonnet) is a same-vendor cross-MODEL check that keeps a local reviewer alive when no external vendor is installed.
+`gemini` has no equivalent non-Gemini flip, and on an Antigravity host excluding it still leaves `claude`, `cursor-agent`
+and `kimi` (three external vendors) — better coverage than a Gemini-flips-Gemini check. A codex flip (gpt-terra to
+gpt-luna) is gone too: with many lanes, it only bought a weaker panel. So the rule is: keep a same-vendor flip only when
+it is the best remaining option, exclude every lane that reaches the host's model when stronger cross-vendor lanes remain.
 
-**A host is a SET of clients, and the set is per-script.** This table said "the entire Gemini family
-(`agy`, `gemini-api`, `gemini`)" until 2026-08-12, when two of those three turned out not to exist:
-`adversarial-review.sh`'s valid-provider list is `codex-5.3|codex-5.4|agy|cursor-agent|kimi|kimi-api|
-codestral|claude` — no `gemini`, no `run_gemini`, and `gemini-api` was dropped with the free-tier
-CLI on 2026-08-04. So there the Gemini family is `agy` alone, and `detect_host_platform` returning
-`"agy gemini"` names one live lane plus one defensive placeholder (harmless: it is filtered against a
-list that cannot contain it, and it keeps the hole shut if `gemini` is ever re-added).
+**A host is a SET of lanes.** Excluding one client of a model while another still reaches it leaves a self-review hole, so
+detection names every lane that can reach the host's model. Blind audit goes further and excludes the host's whole vendor
+(`bap_vendor_excluded` in `scripts/lib/blind-audit-panel.sh`): a Codex host drops `gpt-terra`, `gpt-luna` and `openai-api`; a
+Claude host `claude` and `anthropic-api`; Antigravity `gemini`; Cursor `cursor-agent`; Kimi `kimi` and `kimi-api`. A host
+that has no vendor mapping excludes only its own lane, and says so.
 
-`blind-audit-codex.sh` is the opposite case and the reason this matters: it DOES dispatch `gemini`
-(`--provider codex|agy|gemini|claude`), so there `HOST_EXCLUDE="gemini agy"` excludes two REAL lanes.
-Until 2026-08-11 it excluded only `gemini`, leaving `agy` — the same underlying model through a second
-client — free to audit its own host's output, with the exclusion applied and announced. Check the
-script's own valid-provider list before assuming a name in this table is live in it.
-
-**Prompt delivery differs by CLI:** `agy` takes the prompt as a command **argument** (`agy -p "<prompt>"`);
+**Prompt delivery differs by CLI:** the agy CLI takes the prompt as a command **argument** (`agy -p "<prompt>"`);
 `cursor-agent`, `claude`, and `codex` read it from **stdin** (`printf … | cursor-agent -p …`). This is
-why `run_agy` passes `"$REVIEW_PROMPT"` inline while the others pipe it.
+why the `gemini` lane (`run_agy`) passes `"$REVIEW_PROMPT"` inline while the others pipe it.
 
 ## Blind coverage audit (`--mode blind-audit`)
 
@@ -616,13 +645,13 @@ flags above are refused in every other mode. Stdin counts as given when it is a 
 tty or `/dev/null`) and a first byte arrives within 1 s — any byte, a NUL or a newline included. The
 probe is bash's own bounded `read`, so it needs no `timeout` on PATH.
 
-**The panel.** `ZUVO_BLIND_AUDIT_PANEL` lanes (default 3; `agy` pinned, the rest random) from the lanes
+**The panel.** `ZUVO_BLIND_AUDIT_PANEL` lanes (default 3; `gemini` pinned, the rest random) from the lanes
 whose isolation is proven — `ZUVO_BLIND_AUDIT_ALLOWLIST` can only narrow that list, never add
 `cursor-agent` or `muse`. An override that names only unproven lanes admits NOTHING: one stderr line
 names the refused names, every candidate is dropped (one `Blind audit: excluding …` line names them),
 and the run ends at the no-lane ERROR, exit 1. The host's whole vendor is excluded (a Claude host
 drops `claude`). Both files go whole: above `ZUVO_BLIND_AUDIT_ARGV_MAX` bytes (120000) the argv lanes
-`agy`/`kimi` are left out, above `ZUVO_BLIND_AUDIT_MAX_BYTES` (400000) nothing runs (exit 6). Nothing
+`gemini`/`kimi` are left out, above `ZUVO_BLIND_AUDIT_MAX_BYTES` (400000) nothing runs (exit 6). Nothing
 is ever shortened.
 
 **The answer.** Each reply must be a strict block (anchored markers, the protocol's exact table header,
@@ -687,7 +716,7 @@ valid answer keeps every lane's stderr AND each invalid reply under
 ## Known limitations
 
 - **Antigravity host running a non-Gemini model.** `agy models` also exposes Claude 4.6 and GPT-OSS.
-  Host detection assumes the Antigravity *default* (Gemini) and excludes the Gemini family — it cannot
+  Host detection assumes the Antigravity *default* (Gemini) and excludes the `gemini` lane — it cannot
   see which model an Antigravity session actually selected. If you switch your Antigravity model to
   Claude, the `claude` provider is NOT auto-excluded (a potential Claude-reviews-Claude). Mitigation:
   export `CLAUDE_MODEL=<your Antigravity model>` (so `run_claude` flips to the opposite) or pass
@@ -700,7 +729,7 @@ valid answer keeps every lane's stderr AND each invalid reply under
 
 - Per-provider timeout: `ZUVO_REVIEW_TIMEOUT` seconds (default `500`, every mode; at least 1 — `0`
   would be `timeout 0`, no limit, and is refused with a WARN). A provider that exceeds it is skipped
-  (`WARN … timed out`), not fatal. A lane's fallback (agy's second model, kimi's API lane) gets what
+  (`WARN … timed out`), not fatal. A lane's fallback (the `gemini` lane's second model, kimi's API lane) gets what
   is left of it, never a second full window.
 - Input ceiling: `ZUVO_ADV_MAX_INPUT_BYTES` (default 8 MiB). The input is held whole and sent to
   several lanes; past the ceiling the run refuses (exit 2, nothing sent) — review it in parts.
@@ -708,7 +737,7 @@ valid answer keeps every lane's stderr AND each invalid reply under
 - A lane that fails says why: the driver's `failed or returned empty` line ends with the lane's own
   last WARN (a refused key, a billing endpoint, a malformed model id, its client's error), cleaned of
   terminal escapes.
-- `ZUVO_SHARED_HOST=1`: agy and the kimi CLI are left out — their clients take the review prompt, the
+- `ZUVO_SHARED_HOST=1`: `gemini` (the agy CLI) and the kimi CLI are left out — their clients take the review prompt, the
   diff, as an argument, which every user of a shared host can read through `ps`. kimi-api, which sends a
   payload file, still reaches the same vendor.
 - For a tiny diff (TIER 0), the `zuvo:review` skill scopes adversarial to ONE `--single` pass with a
@@ -718,13 +747,14 @@ valid answer keeps every lane's stderr AND each invalid reply under
 | Section | Source file(s) |
 |---------|---------------|
 | Provider matrix — models | scripts/lib/adversarial-providers.sh (provider_model) |
-| agy invocation + default | scripts/lib/adversarial-lanes.sh (run_agy, _agy_attempt) |
+| gemini lane invocation + default (the agy CLI) | scripts/lib/adversarial-lanes.sh (run_agy, _agy_attempt) |
 | claude opposite-model | scripts/lib/adversarial-lanes.sh (run_claude), scripts/lib/adversarial-providers.sh (claude_reviewer_model) |
 | cursor-agent invocation | scripts/lib/adversarial-lanes.sh (run_cursor_agent) |
-| codex lane | scripts/lib/adversarial-lanes.sh (run_codex, run_codex_53, run_codex_54) |
+| codex lanes (gpt-terra, gpt-luna) | scripts/lib/adversarial-lanes.sh (run_codex, run_codex_53, run_codex_54) |
+| lane names, aliases, routes | scripts/lib/adversarial-providers.sh (LANE_ALIASES, LANE_ROUTES), mirrored in scripts/zuvo-home/zuvo_lanes.py |
 | gemini-api fallback | removed 2026-08-04 — see the detect_providers comment in scripts/lib/adversarial-providers.sh |
 | Detection order | scripts/lib/adversarial-providers.sh (detect_providers) |
-| gemini CLI dead / prefer agy | scripts/lib/adversarial-providers.sh (detect_providers comment) |
+| gemini CLI dead / the gemini lane runs the agy binary | scripts/lib/adversarial-providers.sh (detect_providers comment) |
 | Host self-exclusion | scripts/lib/adversarial-providers.sh (detect_host_platform, ar_exclude_host_lanes) |
 | ENV vars | scripts/lib/adversarial-cli.sh (ar_parse_args, the --help text) |
 | TIER-0 proportionality | skills/review/SKILL.md §1.6 |

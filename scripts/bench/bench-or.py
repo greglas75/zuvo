@@ -32,6 +32,9 @@ import time
 import urllib.error
 import urllib.request
 
+# The frozen driver may predate the lane rename. The old name is an alias that old and new drivers both accept
+# (the new name gemini would fail on a frozen copy that does not know it).
+PROMPT_LANE_ALIAS = "agy"  # alias of the gemini lane
 BENCH = os.path.expanduser(os.environ.get("BENCH_HOME", "~/.zuvo/bench"))
 OUT = os.path.join(BENCH, "or", "results.tsv")
 SUM = os.path.join(BENCH, "or", "summary.tsv")
@@ -84,7 +87,7 @@ def frozen_driver():
         tail = res.stderr.decode(errors="ignore").strip().splitlines()[-3:]
         raise SystemExit(f"bench-or.py: ADV={adv} cannot run — freeze it together with its lib/ "
                          f"(docs/runbook/model-benchmark.md, \"Running it\"):\n  " + "\n  ".join(tail))
-    shim = os.path.join(BENCH, "shim", "agy")
+    shim = os.path.join(BENCH, "shim", "agy")      # stands in for the agy binary, which prompt_for's lane calls
     if not os.access(shim, os.X_OK):
         raise SystemExit(f"bench-or.py: {shim} missing or not executable — it captures the driver's prompt")
     return real
@@ -134,7 +137,7 @@ def prompt_for(diff, adv):
     env = dict(os.environ, AGY_PROMPT_SINK=sink,
                PATH=os.path.join(BENCH, "shim") + os.pathsep + os.environ["PATH"])
     with open(diff, "rb") as fh:
-        res = subprocess.run(["bash", adv, "--provider", "agy", "--mode", "code"], stdin=fh,
+        res = subprocess.run(["bash", adv, "--provider", PROMPT_LANE_ALIAS, "--mode", "code"], stdin=fh,
                              stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=env, check=False)
     try:
         with open(sink, encoding="utf-8", errors="ignore") as fh:

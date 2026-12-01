@@ -58,8 +58,9 @@ cell() { # cell <lane> <column-number, 1-based: LANE MODEL PAYS RUNS OK% P50/P90
 [ "$(cell byteplus-3 2)" = '`dola-seed-2.0-code`' ] && pass "a row names its lane AND its model" || bad "model cell: [$(cell byteplus-3 2)]"
 [ "$(cell byteplus-3 3)" = "BytePlus ModelArk" ] && pass "a row names who pays" || bad "vendor cell: [$(cell byteplus-3 3)]"
 # Bug caught: the BytePlus fallback's OpenRouter step (an OpenRouter model on a byteplus lane) billed to the plan.
-[ "$(cell byteplus-alt 3)" = "OpenRouter" ] && pass "a BytePlus-lane row with an OpenRouter model is billed to OpenRouter" \
-  || bad "fallback vendor cell: [$(cell byteplus-alt 3)]"
+# The old input name byteplus-alt is the canonical lane `deepseek` in the table.
+[ "$(cell deepseek 3)" = "OpenRouter" ] && pass "a BytePlus-lane row with an OpenRouter model is billed to OpenRouter" \
+  || bad "fallback vendor cell: [$(cell deepseek 3)]"
 [ "$(cell byteplus-3 4)" = "3" ] && pass "RUNS counts every attempted invocation" || bad "RUNS: [$(cell byteplus-3 4)]"
 [ "$(cell byteplus-3 5)" = "66%" ] && pass "OK% = floor(ok / runs): 2 of 3 is 66%, never rounded up" || bad "OK%: [$(cell byteplus-3 5)]"
 [ "$(cell byteplus-3 6)" = "100/200s" ] && pass "P50/P90 uses successful reviews only" || bad "P50/P90: [$(cell byteplus-3 6)]"
@@ -139,7 +140,7 @@ printf '%s\trid\tcode\tm1\t1\t1\t1\t0\t0\t0\t1s\t0\t/x\tzz-newlane\tok\t5s\tproj
 nourl="$("$TOOL" --log "$TMP/nourl.log" 2>&1)"
 [ "$(printf '%s\n' "$nourl" | awk 'index($0, "[zz-newlane]")')" = "  unknown  [zz-newlane]  lane not in BILLING — add its vendor to scripts/zuvo-home/adversarial-stats" ] \
   && pass "a lane no BILLING entry covers gets a billing line saying so" || bad "unknown-vendor billing line: $nourl"
-[ "$(printf '%s\n' "$nourl" | awk 'index($0, "[agy]")')" = "  Google Antigravity  [agy]  this vendor has no usage page we know of" ] \
+[ "$(printf '%s\n' "$nourl" | awk 'index($0, "[gemini]")')" = "  Google Antigravity  [gemini]  this vendor has no usage page we know of" ] \
   && pass "a vendor with no usage page is named, with the page said to be unknown" || bad "no-URL billing line: $nourl"
 
 # A model name is log data: a pipe must not split the markdown row.
@@ -153,7 +154,7 @@ case "$mdp" in *'weird\|model'*) pass "a pipe inside a model name is escaped in 
 printf '%s\trid\tcode\tm\t1\t1\t1\t0\t0\t0\t1s\t0\t/x\tmuse\ttime*out\t5s\tprojA\n%s\trid\tcode\tzz-model\t1\t1\t1\t0\t0\t0\t1s\t0\t/x\tagy\tok\t5s\tprojA\n%s\trid\tcode\taa-model\t1\t1\t1\t0\t0\t0\t1s\t0\t/x\tagy\tok\t5s\tprojA\n' "$T" "$T" "$T" > "$TMP/tie.log"
 tie="$("$TOOL" --log "$TMP/tie.log" --markdown 2>&1)"
 order="$(printf '%s\n' "$tie" | awk -F' [|] ' '/^[|] `/ { sub(/^[|] /, ""); print $1 "/" $2 }' | paste -sd, -)"
-[ "$order" = '`agy`/`aa-model`,`agy`/`zz-model`,`muse`/`m`' ] && pass "rows with equal runs are ordered by lane, then model" \
+[ "$order" = '`gemini`/`aa-model`,`gemini`/`zz-model`,`muse`/`m`' ] && pass "rows with equal runs are ordered by lane, then model" \
   || bad "tie order: [$order]"
 case "$tie" in *'time\*out 1'*) pass "plain markdown cells escape log data" ;; *) bad "plain cell not escaped: $tie" ;; esac
 
@@ -185,8 +186,8 @@ md0="$("$TOOL" --log "$TMP/tok.log" --markdown 2>&1)"
 # A lane that reports input but no cache figure has no CACHE%, not 0%; an odd digit ("²") is not a number, not a crash.
 printf '%s\trid\tcode\tm\t1\t1\t1\t0\t0\t0\t1s\t0\t/x\tzai\tok\t5s\tprojA\t\t500\t\t50\t\n%s\trid\tcode\tm\t1\t1\t1\t0\t0\t0\t1s\t0\t/x\tzai\tok\t5s\tprojA\t\t\xc2\xb2\t\t50\t\n' "$T" "$T" > "$TMP/tok2.log"
 md0="$("$TOOL" --log "$TMP/tok2.log" --markdown 2>&1)"
-[ "$(cell zai 10)" = "-" ] && pass "CACHE% is - when no call reported a cache figure" || bad "CACHE% unreported: [$(cell zai 10)] $md0"
-[ "$(cell zai 11)" = "600" ] && pass "a non-ASCII digit is unmeasured, the rest of the report stands" || bad "TOKENS with odd digit: [$(cell zai 11)] $md0"
+[ "$(cell glm 10)" = "-" ] && pass "CACHE% is - when no call reported a cache figure" || bad "CACHE% unreported: [$(cell glm 10)] $md0"
+[ "$(cell glm 11)" = "600" ] && pass "a non-ASCII digit is unmeasured, the rest of the report stands" || bad "TOKENS with odd digit: [$(cell glm 11)] $md0"
 md0="$("$TOOL" --log "$TMP/tok.log" --markdown 2>&1)"
 [ "$(cell qwen 12)" = "2500.0" ] && pass "FIND/1M leaves out findings of reviews that reported no usage" || bad "FIND/1M: [$(cell qwen 12)]"
 
@@ -204,6 +205,53 @@ md0="$("$TOOL" --log "$TMP/or.log" --markdown 2>&1)"
 { orrow ok Parasail 0.00000276; orrow ok Parasail 1e999; } > "$TMP/or2.log"
 md0="$("$TOOL" --log "$TMP/or2.log" --markdown 2>&1)"
 [ "$(cell openrouter-mini 13)" = '\$2.8e-06' ] && pass "a sub-cent lane total keeps its digits; a non-finite cost is ignored" || bad "COST tiny: [$(cell openrouter-mini 13)] $md0"
+
+# Lane family names (Task 8). The old log rows stay as written; the table reads them as the canonical lane.
+# merge-old-new — bug caught: one lane's runs and cost split across two rows (an `agy` row and a `gemini` row).
+# Fixed dates, not the wall clock: the retirement cutoff decides which group a gemini row belongs to.
+FIX=2026-11-01T00:00:00Z
+gemrow() { # date lane cost
+  printf '%s\trid\tcode\tgemini-m\t1\t1\t2\t0\t0\t0\t1s\t0\t/x\t%s\tok\t5s\tprojA\t\t10\t\t5\t\t\t%s\tgen-1\n' "$1" "$2" "$3" >> "$4"
+}
+gemrow "$FIX" agy 0.0125 "$TMP/merge.log"
+gemrow "$FIX" gemini 0.0175 "$TMP/merge.log"
+md0="$("$TOOL" --log "$TMP/merge.log" --since 2026-10-01 --markdown 2>&1)"
+[ "$(cell gemini 4)" = "2" ] && [ "$(cell gemini 3)" = "Google Antigravity" ] && pass "merge-old-new: an agy row and a gemini row are one gemini group, runs 2" \
+  || bad "merge-old-new: RUNS [$(cell gemini 4)] PAYS [$(cell gemini 3)] $md0"
+[ "$(cell gemini 13)" = '\$0.0300' ] && pass "merge-old-new: the cost of both rows is summed in the one group" \
+  || bad "merge-old-new: COST [$(cell gemini 13)] $md0"
+case "$md0" in *'| `agy` |'*) bad "merge-old-new: the old name agy still has its own row" ;; *) pass "merge-old-new: no row is left under the old name" ;; esac
+# retired-cli-split — catches gemini rows of the retired CLI merging into the Antigravity lane.
+gemrow 2026-07-01T00:00:00Z gemini 0.0100 "$TMP/retired.log"
+cat "$TMP/merge.log" >> "$TMP/retired.log"
+md0="$("$TOOL" --log "$TMP/retired.log" --since 2026-06-01 --markdown 2>&1)"
+[ "$(cell gemini-cli-retired 4)" = "1" ] && [ "$(cell gemini 4)" = "2" ] \
+  && [ "$(cell gemini-cli-retired 3)" = "Google Gemini API (retired CLI)" ] \
+  && pass "retired-cli-split: a gemini row before 2026-08-05 is its own group, its PAYS cell says retired CLI" \
+  || bad "retired-cli-split: retired [$(cell gemini-cli-retired 4)] gemini [$(cell gemini 4)] $md0"
+rfoot="$("$TOOL" --log "$TMP/retired.log" --since 2026-06-01 2>&1 | awk 'index($0, "[gemini-cli-retired]")')"
+[ "$rfoot" = "  Google Gemini API (retired CLI)  [gemini-cli-retired]  this vendor has no usage page we know of" ] \
+  && pass "retired-cli-split: the billing footer line bills the retired group as the retired CLI" \
+  || bad "retired-cli-split: footer line [$rfoot]"
+# route-billing — bug caught: a lane named after its model (deepseek, mimo, ling, glm) was billed "unknown".
+: > "$TMP/route.log"
+for l in deepseek mimo ling glm gpt-terra cursor-agent; do
+  printf '%s\trid\tcode\tm\t1\t1\t1\t0\t0\t0\t1s\t0\t/x\t%s\tok\t5s\tprojA\n' "$T" "$l" >> "$TMP/route.log"
+done
+md0="$("$TOOL" --log "$TMP/route.log" --markdown 2>&1)"
+route_bad=""
+for pair in deepseek:BytePlus\ ModelArk mimo:OpenRouter ling:OpenRouter glm:Z.ai gpt-terra:OpenAI cursor-agent:Cursor; do
+  [ "$(cell "${pair%%:*}" 3)" = "${pair#*:}" ] || route_bad="$route_bad ${pair%%:*}=[$(cell "${pair%%:*}" 3)]"
+done
+[ -z "$route_bad" ] && pass "route-billing: deepseek, mimo, ling, glm, gpt-terra and cursor-agent are billed by their route" \
+  || bad "route-billing:$route_bad"
+# missing-table-fails-loud — bug caught: stats run without zuvo_lanes.py beside it died in a traceback (or, worse,
+# silently counted old and new names apart).
+mkdir -p "$TMP/nolanes"; cp "$TOOL" "$TMP/nolanes/adversarial-stats"
+nl_rc=0; "$TMP/nolanes/adversarial-stats" --log "$LOG" > "$TMP/nl.out" 2> "$TMP/nl.err" || nl_rc=$?
+if [ "$nl_rc" = 1 ] && grep -qF "zuvo_lanes.py missing — reinstall" "$TMP/nl.err" && ! grep -q Traceback "$TMP/nl.err"; then
+  pass "missing-table-fails-loud: no zuvo_lanes.py beside the script exits 1 with the reinstall message"
+else bad "missing-table-fails-loud: rc=$nl_rc stderr: $(head -c 300 "$TMP/nl.err")"; fi
 
 # Contracts: the column indices name the writer's fields; the docs table carries every BILLING vendor.
 # The writer's LOG_HEADER is in a module: hand python the program as one text (driver + modules).
@@ -248,6 +296,24 @@ case "$cd_out" in *"over-lane [m2]: cooldown over"*) pass "an expired one says i
 case "$cd_out" in *"long-lane [m3]: cooldown until "*) pass "4 strikes: the doubled (2 h) window still holds after 90 min" ;; *) bad "doubling: $cd_out" ;; esac
 case "$cd_out" in *"probed-lane [m4]: re-probe answered"*) pass "a probe-ok row is shown running" ;; *) bad "probe-ok: $cd_out" ;; esac
 case "$cd_out" in *fine-lane*) bad "a lane below the threshold is listed" ;; *) pass "a lane below the threshold is not listed" ;; esac
+
+# Bug caught: the report keyed the ledger on raw lane names, so after the rename it disagreed with the driver —
+# an old-name row and a new-name row listed as two lanes (or the older one shown), ZUVO_ADV_COOLDOWN_OFF=agy not
+# exempting gemini, and the retired gemini CLI's row shown as a lane the driver never cools.
+printf 'agy\tm6\t2\t%s\tempty\ngemini\tm6\t3\t%s\tempty\ngemini\tm7\t5\t1785000000\tauth\nzai\tm8\t2\t%s\tempty\n' \
+  "$NOWS" "$(( NOWS - 7200 ))" "$NOWS" > "$TMP/health-alias.tsv"
+al_out="$(env -u ZUVO_ADV_NO_COOLDOWN -u ZUVO_ADV_COOLDOWN_BASE -u ZUVO_ADV_COOLDOWN_MAX -u ZUVO_ADV_COOLDOWN_THRESHOLD \
+  ZUVO_ADV_COOLDOWN_OFF= "$TOOL" --log "$LOG" --health "$TMP/health-alias.tsv" 2>&1)"
+al_lines="$(printf '%s\n' "$al_out" | grep -cE '^ *(agy|gemini) \[m6\]' || true)"
+case "$al_out" in *"gemini [m6]: cooldown until "*"(2 x empty)"*) [ "$al_lines" = 1 ] \
+    && pass "an old-name and a new-name row are one lane, the newest row shown under the new name" \
+    || bad "alias rows listed $al_lines times: $al_out" ;;
+  *) bad "merged alias row: $al_out" ;; esac
+case "$al_out" in *"m7"*) bad "the retired gemini CLI's row is listed: $al_out" ;; *) pass "the retired gemini CLI's row is not a lane" ;; esac
+off_out="$(env -u ZUVO_ADV_NO_COOLDOWN -u ZUVO_ADV_COOLDOWN_BASE -u ZUVO_ADV_COOLDOWN_MAX -u ZUVO_ADV_COOLDOWN_THRESHOLD \
+  ZUVO_ADV_COOLDOWN_OFF="agy,glm" "$TOOL" --log "$LOG" --health "$TMP/health-alias.tsv" 2>&1)"
+case "$off_out" in *"gemini [m6]"*|*"glm [m8]"*|*"zai [m8]"*) bad "ZUVO_ADV_COOLDOWN_OFF by old/new names ignored: $off_out" ;;
+  *) pass "ZUVO_ADV_COOLDOWN_OFF exempts a lane by either of its names" ;; esac
 
 printf 'RESULT: PASS=%d FAIL=%d\n' "$npass" "$nfail"   # the verdict line mutation runners read
 exit "$fail"

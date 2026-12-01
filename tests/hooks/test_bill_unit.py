@@ -28,6 +28,7 @@ DRIVER = ROOT / "scripts" / "adversarial-review.sh"
 BROKEN_INSTALLS: dict[str, dict[str, Any]] = {
     "missing module": {"skip": "zuvo_bill_status"},
     "a module of the release before (API 2)": {"api": {"zuvo_bill_judge": 2}},
+    "missing lane table": {"skip": "zuvo_lanes"},
 }
 
 
@@ -721,10 +722,11 @@ class PrecisionTables(BillTestCase):
 
     def test_precision_by_lane(self) -> None:
         # bug: per-lane precision rested on the agents' ~6 % of verdicts while Bill's own sat unread;
-        # a lane with only uncertain verdicts must read "-", not 0 (or a ZeroDivisionError)
+        # a lane with only uncertain verdicts must read "-", not 0 (or a ZeroDivisionError); the fixture's
+        # old name `agy` is read under its new name `gemini`
         self.assertEqual(self.table("--by-lane"), {
             "codex": ["2", "3", "2", "1", "0", "0.67"], "kimi": ["2", "2", "1", "0", "1", "1.00"],
-            "agy": ["1", "1", "0", "1", "0", "0.00"], "mercury": ["1", "1", "0", "0", "1", "-"]})
+            "gemini": ["1", "1", "0", "1", "0", "0.00"], "mercury": ["1", "1", "0", "0", "1", "-"]})
 
     def test_precision_by_how_many_lanes_agreed(self) -> None:
         # bug: whether a defect raised by two lanes is likelier real than one raised by one was
@@ -736,6 +738,103 @@ class PrecisionTables(BillTestCase):
         # bug: the tables leaking into the plain --status output the bill page and the live checks parse
         self.write(os.path.join(self.zuvo, "bill-data", "defects.jsonl"), PRECISION_FIXTURE)
         self.assertNotIn("precision by", self.run_bill("--status").stdout)
+
+
+def defect_at(ts: str, run: str, lanes: list[str], verdict_: str) -> str:
+    return json.dumps({"ts": ts, "run": run, "lanes": lanes, "verdict": verdict_}) + "\n"
+
+
+class LaneNames(BillTestCase):
+    """A lane is named after its model; rows written under the old name (agy, codex-5.3 ...) are the same lane."""
+
+    def table(self, flag: str, fixture: str) -> dict[str, list[str]]:
+        self.write(os.path.join(self.zuvo, "bill-data", "defects.jsonl"), fixture)
+        out = self.run_bill("--status", flag).stdout
+        rows = out.split(f"precision {flag[2:].replace('-', ' ')}:\n", 1)[1].splitlines()[1:]
+        return {r.split()[0]: r.split()[1:] for r in rows if r.startswith("  ")}
+
+    def test_alias_rows_of_agy_and_gemini_count_as_one_lane_for_agreement(self) -> None:
+        # bug: one reviewer counted as two agreeing reviewers (lanes=2) when its findings sat under both its
+        # old and its new name, so the agreement bucket and the prompt's lane list overstated agreement
+        import zuvo_bill_judge
+        self.diff("r-1")
+        prompt = os.path.join(self.tmp, "prompt")
+        self.fake_exe("claude", f'cat > "{prompt}"; echo "{{}}"\n')
+        rows = [{**FINDING_ROW, "id": "a.py:1:x", "file": "a.py:1", "lane": "agy"},
+                {**FINDING_ROW, "id": "a.py:2:y", "file": "a.py:2", "lane": "gemini"}]
+        rec, judged_rows = zuvo_bill_judge.judge((ago(hours=2), "r-1", self.tmp, rows))
+        self.assertEqual(rec["lanes"], 1)
+        self.assertEqual({x["lane"] for x in judged_rows}, {"gemini"})
+        with open(prompt, encoding="utf-8", errors="replace") as f:
+            self.assertNotIn("lane=agy", f.read())
+
+    def test_alias_ledger_rows_reach_bill_under_the_new_lane_name(self) -> None:
+        # bug: Bill's queue kept `agy` and `codex-5.3` rows under their old names, so a defect's `lanes`
+        # in defects.jsonl split one lane's history across two names
+        self.write_ledger([finding(ago(hours=2), "r-1", "a.py:1:x", "a.py:1", "repo", lane="agy"),
+                           finding(ago(hours=2), "r-1", "a.py:2:y", "a.py:2", "repo", lane="codex-5.3")])
+        import zuvo_bill_tick
+        runs, _ = zuvo_bill_tick.read_ledger()
+        self.assertEqual(sorted(x["lane"] for x in runs["r-1"]["rows"]), ["gemini", "gpt-terra"])
+
+    def test_alias_defect_lanes_merge_in_precision_and_agreement(self) -> None:
+        # bug: per-lane precision split `agy` and `gemini` into two rows, and a defect raised by both
+        # names read as agreement 2
+        fixture = "".join([defect("r1", ["agy"], "real"), defect("r2", ["gemini"], "false_positive"),
+                           defect("r3", ["agy", "gemini"], "real")])
+        self.assertEqual(self.table("--by-lane", fixture),
+                         {"gemini": ["3", "3", "2", "1", "0", "0.67"]})
+        self.assertEqual(self.table("--by-agreement", fixture),
+                         {"1": ["3", "3", "2", "1", "0", "0.67"]})
+
+    def test_alias_lane_already_canonical_is_not_retired_by_a_pre_cutoff_date(self) -> None:
+        # bug: history_canon re-applied to a lane read_rows had already mapped (agy -> gemini) turned an
+        # Antigravity row dated before the cutoff into gemini-cli-retired in the judge and in status
+        import zuvo_bill_judge
+        import zuvo_review_ledger as led
+        old = "2026-07-01T10:00:00Z"
+        self.write_ledger([finding(old, "r-1", "a.py:1:x", "a.py:1", "repo", lane="agy")])
+        (row,) = led.read_rows()
+        self.assertEqual(row.provider, "gemini")
+        self.diff("r-1")
+        self.fake_exe("claude", 'cat >/dev/null; echo "{}"\n')
+        _, judged_rows = zuvo_bill_judge.judge(
+            (old, "r-1", self.tmp, [{**FINDING_ROW, "id": "a.py:1:x", "file": "a.py:1", "lane": row.provider}]))
+        self.assertEqual({x["lane"] for x in judged_rows}, {"gemini"})
+        fixture = defect_at(old, "r1", ["gemini"], "real") + defect_at(old, "r2", ["agy"], "real")
+        self.assertEqual(self.table("--by-lane", fixture), {"gemini": ["2", "2", "2", "0", "0", "1.00"]})
+
+    def test_alias_finding_without_a_string_lane_degrades_instead_of_raising(self) -> None:
+        # bug: a finding row with no lane (or a non-string one) raised KeyError/TypeError in the judge and
+        # the whole review was retried until given up
+        import zuvo_bill_judge
+        self.diff("r-1")
+        self.fake_exe("claude", 'cat >/dev/null; echo "{}"\n')
+        rows = [{**FINDING_ROW, "id": "a.py:1:x", "file": "a.py:1", "lane": None},
+                {**FINDING_ROW, "id": "a.py:2:y", "file": "a.py:2", "lane": 7},
+                {k: v for k, v in FINDING_ROW.items() if k != "lane"} | {"id": "a.py:3:z", "file": "a.py:3"},
+                {**FINDING_ROW, "id": "a.py:4:w", "file": "a.py:4", "lane": "agy"}]
+        rec, judged_rows = zuvo_bill_judge.judge((ago(hours=2), "r-1", self.tmp, rows))
+        self.assertEqual([x["lane"] for x in judged_rows], ["", "7", "", "gemini"])
+
+    def test_retired_gemini_cli_lane_stays_apart_in_status(self) -> None:
+        # bug: the retired CLI's name merged into the Antigravity lane, crediting it with precision it did
+        # not earn
+        fixture = (defect_at("2026-09-01T10:00:00Z", "r1", ["gemini-cli-retired"], "false_positive")
+                   + defect_at("2026-09-01T10:00:00Z", "r2", ["agy"], "real"))
+        self.assertEqual(self.table("--by-lane", fixture), {
+            "gemini": ["1", "1", "1", "0", "0", "1.00"],
+            "gemini-cli-retired": ["1", "1", "0", "1", "0", "0.00"]})
+
+    def test_retired_gemini_cli_ledger_rows_keep_their_name_and_aliases_map_at_any_date(self) -> None:
+        # bug: read_rows left every provider as written, so the cutoff and the alias map applied nowhere
+        import zuvo_review_ledger as led
+        self.write_ledger([finding("2026-07-01T10:00:00Z", "r1", "a:1:x", "a:1", "p", lane="gemini"),
+                           finding("2026-09-01T10:00:00Z", "r2", "a:1:x", "a:1", "p", lane="gemini"),
+                           finding("2026-07-01T10:00:00Z", "r3", "a:1:x", "a:1", "p", lane="agy"),
+                           finding("2026-07-01T10:00:00Z", "r4", "a:1:x", "a:1", "p", lane="kimi")])
+        self.assertEqual([r.provider for r in led.read_rows()],
+                         ["gemini-cli-retired", "gemini", "gemini", "kimi"])
 
 
 class Projects(BillTestCase):

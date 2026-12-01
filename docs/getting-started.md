@@ -107,13 +107,15 @@ Free tier: 250 requests/day, 10 RPM.
 
 Zuvo automatically detects which providers are available and uses them in priority order:
 
-| Priority | Provider | Detection |
-|----------|----------|-----------|
-| 1 | codex-fast | `codex` binary in PATH or Codex.app installed |
-| 2 | cursor-agent | `cursor-agent` binary in PATH |
-| 3 | gemini | `gemini` binary in PATH (or available via npx) |
-| 4 | claude | `claude` binary in PATH |
-| 5 | gemini-api | `GEMINI_API_KEY` environment variable set |
+| Priority | Lane | Detection |
+|----------|------|-----------|
+| 1 | cursor-agent | `cursor-agent` binary in PATH |
+| 2 | gemini | `agy` (Antigravity CLI) binary in PATH |
+| 3 | claude | `claude` binary in PATH |
+| 4 | muse | `muse` binary in PATH |
+| 5 | kimi | `kimi` binary in PATH (`kimi-api` with `MOONSHOT_API_KEY` when the CLI is absent) |
+
+Paid or plan-based lanes (`mimo`, `ling`, `deepseek`, `glm`, `openai-api`, `anthropic-api`, `qwen`) join only when you switch them on with their `ZUVO_ADV_*` flag and key. The codex lanes (`gpt-terra`, `gpt-luna`) run with `--provider`, and blind audit uses `gpt-terra`. See `docs/adversarial-providers.md`.
 
 You don't need all of them. Even one provider gives you cross-model review. Two or more providers run in parallel for diverse coverage.
 
@@ -123,11 +125,11 @@ Zuvo auto-detects your host platform and **excludes its own provider** to ensure
 
 | Your platform | Auto-excluded | You need to install (pick one or more) |
 |---|---|---|
-| **Claude Code** | `claude` | `codex`, `gemini`, or `cursor-agent` |
-| **Codex** | `codex` | `claude`, `gemini`, or `cursor-agent` |
-| **Antigravity** | `gemini` | `codex`, `claude`, or `cursor-agent` |
-| **Cursor** | `cursor-agent` | `codex`, `gemini`, or `claude` |
-| **Kimi Code** | `kimi` | `claude`, `codex`, `agy`, or `cursor-agent` |
+| **Claude Code** | none: `claude` is kept and flips Opus↔Sonnet (blind audit excludes `claude` and `anthropic-api`) | `agy` (the `gemini` lane), `cursor-agent`, or `kimi` |
+| **Codex** | every lane that can run the host's model: `gpt-terra`, `gpt-luna`, `openai-api`, and OpenRouter `openai/*` lanes | `claude`, `agy` (the `gemini` lane), or `cursor-agent` |
+| **Antigravity** | `gemini` | `claude`, `cursor-agent`, or `kimi` |
+| **Cursor** | `cursor-agent` | `agy` (the `gemini` lane), `claude`, or `kimi` |
+| **Kimi Code** | `kimi`, `kimi-api` | `claude`, `agy` (the `gemini` lane), or `cursor-agent` |
 
 Without at least one cross-provider, adversarial review and blind audit will be skipped with `no provider available`.
 

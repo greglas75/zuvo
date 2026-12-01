@@ -66,6 +66,11 @@ listed=$(env -u OPENROUTER_API_KEY HOME="$FTMP/c1" ZUVO_HOME="$FTMP/c1" ZUVO_ADV
   bash "$ADV" --list-providers 2>/dev/null | awk '$1 == "openrouter-mini"')
 assert_eq "openrouter-mini" "$listed" "still listed when named in ZUVO_ADV_OPENROUTER_LANES"
 
+# Bug caught: an old and a new name of one lane in the list ("mimo openrouter-alt") ran that lane twice.
+listed=$(env -u OPENROUTER_API_KEY HOME="$FTMP/c1" ZUVO_HOME="$FTMP/c1" ZUVO_ADV_OPENROUTER=1 ZUVO_ADV_OPENROUTER_LANES="mimo openrouter-alt" \
+  bash "$ADV" --list-providers 2>/dev/null | awk '$1 == "mimo"' | wc -l | tr -d ' ')
+assert_eq "1" "$listed" "two names of one lane are listed once"
+
 # Bug caught: the wrong model sent (a paid id, or "unknown"), or a $0 model stopped by the spend cap that bounds
 # the paid lanes — today's spend is over the cap here, and the free lane still reviews without asking /key.
 start_test "fq.2 the review goes to OpenRouter with the exact :free model id set, and the spend cap does not stop it"

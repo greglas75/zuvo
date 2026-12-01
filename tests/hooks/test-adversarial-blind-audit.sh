@@ -317,23 +317,23 @@ rc=0; drive a3ok "$MOCK_PATH" "$H1" -- "${BA[@]}" --provider mock-strict-clean |
 expect_eq "A3 control: the same run without the refused input runs its lane (exit 3)" "3" "$rc"
 expect_eq "A3 control: …the lane ran once" "mock-strict-clean" "$(calls a3ok)"
 
-rc=0; drive a4 "$MOCK_PATH" "$H1" ZUVO_REVIEW_TEST_PROVIDERS="mock-strict-clean codex-5.3 cursor-agent muse" \
+rc=0; drive a4 "$MOCK_PATH" "$H1" ZUVO_REVIEW_TEST_PROVIDERS="mock-strict-clean gpt-terra cursor-agent muse" \
   -- --list-providers --mode blind-audit || rc=$?
 expect_eq "A4 --list-providers --mode blind-audit needs no --production/--test → exit 0" "0" "$rc"
 expect_eq "A4 …and prints the panel candidates (cursor-agent/muse are never candidates here)" \
-  "mock-strict-clean codex-5.3" "$(out a4 | tr '\n' ' ' | sed 's/ $//')"
+  "mock-strict-clean gpt-terra" "$(out a4 | tr '\n' ' ' | sed 's/ $//')"
 expect_eq "A4 …and runs no lane" "0" "$(ncalls a4)"
 
-# Byte-identity with HEAD. Captured from the UNMODIFIED driver (HEAD 35b9d7cf, 2026-09-27) under
-# exactly these environments, before --mode blind-audit existed: `--list-providers` without the mode
-# must not move by a byte — reviewer-preflight.sh parses it.
+# Pins the line shape of mode-less `--list-providers` (one lane per line, fixed order), which reviewer-preflight.sh
+# parses. The names are the canonical lane names (gemini, gpt-terra). No mode is code mode, whose default roster has
+# no codex lane even with codex installed (ZUVO_CODEX_BIN); the harness list is printed as given.
 LIST_ENV=(ZUVO_CODEX_BIN="$SPY_BIN/codex" ZUVO_ADV_QWEN=1)
-HEAD_LIST_NOHOST="$(printf 'cursor-agent\nagy\ncodex-5.3\nclaude\nmuse\nkimi\nqwen\n_')"
-HEAD_LIST_HARNESS="$(printf 'codex-5.3\ncursor-agent\nmuse\nmock-strict-clean\n_')"
+HEAD_LIST_NOHOST="$(printf 'cursor-agent\ngemini\nclaude\nmuse\nkimi\nqwen\n_')"
+HEAD_LIST_HARNESS="$(printf 'gpt-terra\ncursor-agent\nmuse\nmock-strict-clean\n_')"
 for _v in nohost:: claude:CLAUDECODE=1: harness:"$H1":; do
   _tag="a5-${_v%%:*}"; _e="${_v#*:}"; _e="${_e%:}"
   _envs=("${LIST_ENV[@]}"); [ -n "$_e" ] && _envs+=("$_e")
-  [ "$_tag" = a5-harness ] && _envs+=(ZUVO_REVIEW_TEST_PROVIDERS="codex-5.3 cursor-agent muse mock-strict-clean")
+  [ "$_tag" = a5-harness ] && _envs+=(ZUVO_REVIEW_TEST_PROVIDERS="gpt-terra cursor-agent muse mock-strict-clean")
   rc=0; drive "$_tag" "$SPY_PATH" "${_envs[@]}" -- --list-providers || rc=$?
   expect_eq "A5 --list-providers (no mode, ${_v%%:*}) → exit 0" "0" "$rc"
   _want="$HEAD_LIST_NOHOST"; [ "$_tag" = a5-harness ] && _want="$HEAD_LIST_HARNESS"
@@ -363,7 +363,7 @@ expect_has "A6e …stderr says binary input and names the test file" "nul.test.s
 
 SD="$(spy_dir a7)"
 rc=0; drive a7 "$SPY_PATH" "$H1" SPY_DIR="$SD" ZUVO_CODEX_BIN="$SPY_BIN/codex" ZUVO_BLIND_AUDIT_PANEL=5 \
-  ZUVO_REVIEW_TEST_PROVIDERS="agy codex-5.3 mock-strict-clean" -- --mode blind-audit --production "$HUGE" --test "$TT" || rc=$?
+  ZUVO_REVIEW_TEST_PROVIDERS="gemini gpt-terra mock-strict-clean" -- --mode blind-audit --production "$HUGE" --test "$TT" || rc=$?
 expect_eq "A7 a 400001-byte production file → exit 6" "6" "$rc"
 expect_eq "A7 …and no mock lane was invoked" "0" "$(ncalls a7)"
 if [ -e "$(rec a7 agy)" ] || [ -e "$(rec a7 codex)" ]; then bad "A7 …and no spy lane was invoked (a .rec exists)"
@@ -529,7 +529,7 @@ prompt_of "$BIG60" "$TT" > "$T/c-expected.prompt"
 SD="$(spy_dir c1)"; mkdir -p "$T/c1-stdin"
 rc=0; drive c1 "$SPY_PATH" "$H1" SPY_DIR="$SD" MOCK_STDIN_DIR="$T/c1-stdin" ZUVO_CODEX_BIN="$SPY_BIN/codex" \
   ZUVO_BLIND_AUDIT_PANEL=5 ZUVO_AGY_MODEL=agy-test-model ZUVO_AGY_FALLBACK_MODEL= \
-  ZUVO_REVIEW_TEST_PROVIDERS="mock-echo-prompt codex-5.3 agy" -- --mode blind-audit --production "$BIG60" --test "$TT" || rc=$?
+  ZUVO_REVIEW_TEST_PROVIDERS="mock-echo-prompt gpt-terra gemini" -- --mode blind-audit --production "$BIG60" --test "$TT" || rc=$?
 expect_eq "C1 premise: the expected prompt is bigger than the code mode's 30000-char cap" "yes" \
   "$([ "$(_sz "$T/c-expected.prompt")" -gt 60000 ] && echo yes || echo no)"
 if [ -s "$T/c1-stdin/mock-echo-prompt.stdin" ]; then
@@ -568,18 +568,18 @@ for _v in d1:"$BIG130": d2:"$MBF":LC_ALL=U8; do
   fi
   SD="$(spy_dir "$_tag")"
   _envs=("$H1" SPY_DIR="$SD" ZUVO_CODEX_BIN="$SPY_BIN/codex" ZUVO_BLIND_AUDIT_PANEL=5
-         ZUVO_REVIEW_TEST_PROVIDERS="agy kimi codex-5.3 mock-strict-clean")
+         ZUVO_REVIEW_TEST_PROVIDERS="gemini kimi gpt-terra mock-strict-clean")
   [ -n "$_loc" ] && _envs+=("$_loc")
   rc=0; drive "$_tag" "$SPY_PATH" "${_envs[@]}" -- --mode blind-audit --production "$_f" --test "$TT" || rc=$?
   L="$_tag ($(basename "$_f")${_loc:+, $_loc})"
-  if [ -s "$(rec "$_tag" codex)" ]; then ok "$L the stdin lane codex-5.3 still ran (.rec present)"
-  else bad "$L the stdin lane codex-5.3 never ran — $(err "$_tag" | tail -3 | tr '\n' ' ')"; fi
+  if [ -s "$(rec "$_tag" codex)" ]; then ok "$L the stdin lane gpt-terra still ran (.rec present)"
+  else bad "$L the stdin lane gpt-terra never ran — $(err "$_tag" | tail -3 | tr '\n' ' ')"; fi
   expect_eq "$L …and the stdin mock still ran" "mock-strict-clean" "$(calls "$_tag")"
-  if [ -e "$(rec "$_tag" agy)" ] || [ -e "$(rec "$_tag" kimi)" ]; then bad "$L agy/kimi were not dispatched (a .rec exists)"
-  else ok "$L agy/kimi were not dispatched"; fi
-  _line="$(err "$_tag" | awk '/agy/ && /kimi/ && /120000/ { print; exit }')"
-  if [ -n "$_line" ]; then ok "$L one stderr line names agy, kimi and the 120000-byte limit"
-  else bad "$L no stderr line names agy + kimi + 120000 — [$(cut300 "$(err "$_tag")")]"; fi
+  if [ -e "$(rec "$_tag" agy)" ] || [ -e "$(rec "$_tag" kimi)" ]; then bad "$L gemini (agy binary)/kimi were not dispatched (a .rec exists)"
+  else ok "$L gemini (agy binary)/kimi were not dispatched"; fi
+  _line="$(err "$_tag" | awk '/gemini/ && /kimi/ && /120000/ { print; exit }')"
+  if [ -n "$_line" ]; then ok "$L one stderr line names gemini, kimi and the 120000-byte limit"
+  else bad "$L no stderr line names gemini + kimi + 120000 — [$(cut300 "$(err "$_tag")")]"; fi
   expect_eq "$L one valid answer → exit 3" "3" "$rc"
 done
 # agy's argument is the no-tools line + a blank line + the prompt: a prompt of EXACTLY 120000 bytes is
@@ -589,15 +589,23 @@ _ovh=$(( $(prompt_of "$EDGE" "$TT" | wc -c) - 1 ))
 lines100 1300 | head -c "$((120000 - _ovh))" > "$EDGE"
 expect_eq "D3 premise: the prompt is exactly 120000 bytes" "120000" "$(prompt_of "$EDGE" "$TT" | wc -c | tr -d ' ')"
 SD="$(spy_dir d3)"
-rc=0; drive d3 "$SPY_PATH" "$H1" SPY_DIR="$SD" ZUVO_BLIND_AUDIT_PANEL=5 ZUVO_REVIEW_TEST_PROVIDERS="agy kimi mock-strict-clean" \
+rc=0; drive d3 "$SPY_PATH" "$H1" SPY_DIR="$SD" ZUVO_BLIND_AUDIT_PANEL=5 ZUVO_REVIEW_TEST_PROVIDERS="gemini kimi mock-strict-clean" \
   -- --mode blind-audit --production "$EDGE" --test "$TT" || rc=$?
 if [ -s "$(rec d3 kimi)" ]; then ok "D3 kimi (argument = the prompt, 120000 bytes) still ran"
 else bad "D3 kimi never ran — $(err d3 | tail -3 | tr '\n' ' ')"; fi
 if [ -e "$(rec d3 agy)" ] || [ -e "$(rec_calls d3 agy)" ]; then bad "D3 agy ran with a $((120000 + ${#AGY_PREFIX} + 2))-byte argument"
 else ok "D3 agy (argument = no-tools line + blank line + prompt) was not dispatched"; fi
-_line="$(err d3 | awk '/excluding/ && /agy/ && /120000/ { print; exit }')"
-if [ -n "$_line" ]; then ok "D3 one stderr line names agy and the 120000-byte limit"; else bad "D3 no stderr line names agy + 120000 — [$(cut300 "$(err d3)")]"; fi
+_line="$(err d3 | awk '/excluding/ && /gemini/ && /120000/ { print; exit }')"
+if [ -n "$_line" ]; then ok "D3 one stderr line names gemini and the 120000-byte limit"; else bad "D3 no stderr line names gemini + 120000 — [$(cut300 "$(err d3)")]"; fi
 expect_not "D3 …and that line does not drop kimi" "kimi" "$_line"
+# D4: a lane handed over under its OLD spelling (agy) is still the lane the argv drop removes. Catches: the drop
+# comparing literal names, so an old spelling stays in PROVIDERS and the oversized prompt goes over argv.
+SD="$(spy_dir d4)"
+rc=0; drive d4 "$SPY_PATH" "$H1" SPY_DIR="$SD" ZUVO_BLIND_AUDIT_PANEL=5 ZUVO_REVIEW_TEST_PROVIDERS="agy kimi mock-strict-clean" \
+  -- --mode blind-audit --production "$BIG130" --test "$TT" || rc=$?
+if [ -e "$(rec d4 agy)" ] || [ -e "$(rec_calls d4 agy)" ]; then bad "D4 agy (old spelling) was dispatched over the argv limit"
+else ok "D4 agy (old spelling) was dropped, not dispatched"; fi
+expect_has "D4 …stderr names the canonical lane in the drop line" "excluding gemini kimi" "$(err d4)"
 
 # ═══ E. panel size ═══════════════════════════════════════════════════════════
 echo "-- E. ZUVO_BLIND_AUDIT_PANEL (default 3); ZUVO_REVIEW_MAX_PROVIDERS ignored"
@@ -625,21 +633,21 @@ _pin=0; _runs=0; _ok=0; _pinmsg=0
 for _i in 1 2 3 4 5 6 7 8 9 10; do
   SD="$(spy_dir "f$_i")"; cp "$FXBA/clean.txt" "$SD/agy.reply"
   rc=0; drive "f$_i" "$SPY_PATH" "$H1" SPY_DIR="$SD" \
-    ZUVO_REVIEW_TEST_PROVIDERS="mock-strict-clean mock-strict-fix mock-strict-rewrite mock-invalid-block agy" \
+    ZUVO_REVIEW_TEST_PROVIDERS="mock-strict-clean mock-strict-fix mock-strict-rewrite mock-invalid-block gemini" \
     -- "${BA[@]}" || rc=$?
   _runs=$((_runs + 1))
   [ "$rc" = 0 ] && _ok=$((_ok + 1))
   if [ -s "$(rec "f$_i" agy)" ] && [ "$(( $(ncalls "f$_i") + 1 ))" = 3 ]; then _pin=$((_pin + 1)); fi
-  [ -z "$(err "f$_i" | awk '/pinned: agy/')" ] || _pinmsg=$((_pinmsg + 1))
+  [ -z "$(err "f$_i" | awk '/pinned: gemini/')" ] || _pinmsg=$((_pinmsg + 1))
 done
-expect_eq "F1 agy ran in every one of 10 panels, each panel exactly 3 lanes" "10" "$_pin"
+expect_eq "F1 gemini (the agy binary) ran in every one of 10 panels, each panel exactly 3 lanes" "10" "$_pin"
 expect_eq "F1 …every panel had >= 2 valid answers (agy + a valid mock) → exit 0" "10" "$_ok"
-expect_eq "F1 …every run's stderr names the pin ('pinned: agy')" "10" "$_pinmsg"
+expect_eq "F1 …every run's stderr names the pin ('pinned: gemini')" "10" "$_pinmsg"
 
 # ═══ G. host exclusion by vendor ═════════════════════════════════════════════
 echo "-- G. host exclusion by vendor (--list-providers --mode blind-audit)"
-GLIST="codex-5.3 codex-5.4 claude agy cursor-agent kimi kimi-api qwen openrouter-3"
-BASELINE="codex-5.3 codex-5.4 claude agy kimi kimi-api qwen openrouter-3"
+GLIST="gpt-terra gpt-luna claude gemini cursor-agent kimi kimi-api qwen ling"
+BASELINE="gpt-terra gpt-luna claude gemini kimi kimi-api qwen ling"
 glist() { # glist <tag> [VAR=value...] — the post-exclusion candidates on one line; status = the driver's
   local tag="$1"; shift
   drive "$tag" "$MOCK_PATH" "$H1" ZUVO_REVIEW_TEST_PROVIDERS="$GLIST" "$@" -- --list-providers --mode blind-audit
@@ -649,11 +657,11 @@ expect_eq "G0 no host → exit 0" "0" "$rc"
 expect_eq "G0 no host → every isolated lane (cursor-agent is not one)" "$BASELINE" "$(out g0 | tr '\n' ' ' | sed 's/ $//')"
 without() { local x w; x=" $1 "; shift; for w in "$@"; do x="${x/ $w / }"; done; x="${x# }"; printf '%s' "${x% }"; }
 for _v in "claude|CLAUDECODE=1|claude" \
-          "codex-sandbox|CODEX_SANDBOX=seatbelt|codex-5.3 codex-5.4" \
-          "codex-desktop|CODEX_INTERNAL_ORIGINATOR_OVERRIDE=Codex Desktop|codex-5.3 codex-5.4" \
-          "codex-shell|CODEX_SHELL=1|codex-5.3 codex-5.4" \
-          "codex-bundle|__CFBundleIdentifier=com.openai.codex|codex-5.3 codex-5.4" \
-          "antigravity|ANTIGRAVITY_SESSION_ID=abc|agy" \
+          "codex-sandbox|CODEX_SANDBOX=seatbelt|gpt-terra gpt-luna" \
+          "codex-desktop|CODEX_INTERNAL_ORIGINATOR_OVERRIDE=Codex Desktop|gpt-terra gpt-luna" \
+          "codex-shell|CODEX_SHELL=1|gpt-terra gpt-luna" \
+          "codex-bundle|__CFBundleIdentifier=com.openai.codex|gpt-terra gpt-luna" \
+          "antigravity|ANTIGRAVITY_SESSION_ID=abc|gemini" \
           "qwen|QWEN_CODE=1|qwen"; do
   _n="${_v%%|*}"; _r="${_v#*|}"; _set="${_r%%|*}"; _gone="${_r#*|}"
   rc=0; glist "g-$_n" "$_set" || rc=$?
@@ -687,8 +695,8 @@ if awk '{ if (index($0, "if [[ \"${QWEN_CODE:-}\" == \"1\" ]]; then")) {
 else bad "G unmapped premise: the Qwen host line was not found exactly once in the program (looked in $_g_src)"; fi
 if [ "$_g_unmapped_premise_ok" -eq 1 ]; then
   rc=0; DRIVE_AR="$MUT/adversarial-review.sh" drive g-unmapped "$MOCK_PATH" "$H1" QWEN_CODE=1 \
-    ZUVO_REVIEW_TEST_PROVIDERS="qwen codex-5.3" -- --list-providers --mode blind-audit || rc=$?
-  expect_eq "G unmapped host → exit 0, no vendor guessed (qwen and codex-5.3 stay)" "0|qwen codex-5.3" \
+    ZUVO_REVIEW_TEST_PROVIDERS="qwen gpt-terra" -- --list-providers --mode blind-audit || rc=$?
+  expect_eq "G unmapped host → exit 0, no vendor guessed (qwen and gpt-terra stay)" "0|qwen gpt-terra" \
     "$rc|$(out g-unmapped | tr '\n' ' ' | sed 's/ $//')"
   expect_has "G unmapped …its own lane is excluded" "auto-excluding unmapped-host" "$(err g-unmapped)"
   expect_has "G unmapped …with ONE warning naming it" "unmapped-host" "$(err g-unmapped | awk '/WARN/')"
@@ -704,7 +712,7 @@ expect_has "G --mode code on a Claude host still keeps claude" "KEPT as cross-mo
 echo "-- H. isolation: every lane run through its real runner, recorded by a spy"
 SD="$(spy_dir h1)"
 rc=0; drive h1 "$SPY_PATH" "$H1" SPY_DIR="$SD" ZUVO_CODEX_BIN="$SPY_BIN/codex" ZUVO_BLIND_AUDIT_PANEL=5 \
-  ZUVO_REVIEW_TEST_PROVIDERS="codex-5.3 claude agy cursor-agent kimi" -- "${BA[@]}" || rc=$?
+  ZUVO_REVIEW_TEST_PROVIDERS="gpt-terra claude gemini cursor-agent kimi" -- "${BA[@]}" || rc=$?
 # codex-5.3 — access none: neutral cwd + OLDPWD, isolated CODEX_HOME, effort high, read-only, no tools.
 _r="$(rec h1 codex)"
 if [ -s "$_r" ]; then
@@ -724,7 +732,7 @@ if [ -s "$_r" ]; then
   # F6: the plan expects "codex effort high" provable on STDERR — config.toml (isolated CODEX_HOME)
   # is gone almost as soon as this one lane's runner subshell exits, well before a live SMOKE-B2 run
   # can look at it. One stderr line, blind-audit only, names the lane/effort/access.
-  expect_has "H codex: driver stderr names the audit effort and access (F6)" "codex-5.3: blind-audit effort=high access=none" "$(err h1)"
+  expect_has "H codex: driver stderr names the audit effort and access (F6)" "gpt-terra: blind-audit effort=high access=none" "$(err h1)"
 else bad "H codex: the spy never ran — $(err h1 | tail -3 | tr '\n' ' ')"; fi
 # claude — access none: no tools, safe mode, empty strict MCP config, no session, NOT skip-permissions.
 _r="$(rec h1 claude)"
@@ -791,7 +799,7 @@ for _v in unset:high medium:medium; do
   _extra=()
   [ "$_envval" = unset ] || _extra+=(ZUVO_BLIND_AUDIT_EFFORT="$_envval")
   rc=0; drive "$_tag" "$SPY_PATH" "$H1" SPY_DIR="$SD" ZUVO_CODEX_BIN="$SPY_BIN/codex" \
-    ${_extra[@]+"${_extra[@]}"} -- "${BA[@]}" --provider codex-5.3 || rc=$?
+    ${_extra[@]+"${_extra[@]}"} -- "${BA[@]}" --provider gpt-terra || rc=$?
   _r="$(rec "$_tag" codex)"
   if [ -s "$_r" ]; then
     ok "D2 ZUVO_BLIND_AUDIT_EFFORT=$_envval: the codex spy ran (.rec present)"
@@ -799,11 +807,11 @@ for _v in unset:high medium:medium; do
       "config=model_reasoning_effort = \"$_want\"" "$(cat "$_r")"
   else bad "D2 $_envval: the codex spy never ran — $(err "$_tag" | tail -3 | tr '\n' ' ')"; fi
   expect_has "D2 $_envval: ANNOUNCED — driver stderr says effort=$_want" \
-    "codex-5.3: blind-audit effort=$_want access=none" "$(err "$_tag")"
+    "gpt-terra: blind-audit effort=$_want access=none" "$(err "$_tag")"
   # …and LOGGED: adversarial.log's effort column (found by name) is the audit effort, not the lane's code-mode one.
-  expect_eq "D2 $_envval: LOGGED — the codex-5.3 row's effort column is $_want" "$_want" \
+  expect_eq "D2 $_envval: LOGGED — the gpt-terra row's effort column is $_want" "$_want" \
     "$(awk -F'\t' 'NR == 1 { for (i = 1; i <= NF; i++) { if ($i == "effort") e = i; if ($i == "provider") p = i }; next }
-                   e && $p == "codex-5.3" { v = $e } END { print (e ? v : "<no effort column>") }' \
+                   e && $p == "gpt-terra" { v = $e } END { print (e ? v : "<no effort column>") }' \
        "$T/home-$_tag/.zuvo/adversarial.log" 2>/dev/null)"
 done
 
@@ -814,23 +822,23 @@ echo "-- I. ZUVO_BLIND_AUDIT_ALLOWLIST"
 SD="$(spy_dir i1)"; cp "$FXBA/clean.txt" "$SD/codex.reply"; cp "$FXBA/fix.txt" "$SD/claude.reply"
 rc=0; drive i1 "$SPY_PATH" "$H1" SPY_DIR="$SD" ZUVO_CODEX_BIN="$SPY_BIN/codex" ZUVO_BLIND_AUDIT_PANEL=5 \
   ZUVO_BLIND_AUDIT_ALLOWLIST="codex-5.3 claude kimi" \
-  ZUVO_REVIEW_TEST_PROVIDERS="codex-5.3 claude agy cursor-agent kimi" -- "${BA[@]}" || rc=$?
-expect_eq "I1 the narrowed panel audited: codex-5.3 + claude valid of 3 → exit 0" "0" "$rc"
+  ZUVO_REVIEW_TEST_PROVIDERS="gpt-terra claude gemini cursor-agent kimi" -- "${BA[@]}" || rc=$?
+expect_eq "I1 the narrowed panel (allowlist spelled with the old name codex-5.3) audited: gpt-terra + claude valid of 3 → exit 0" "0" "$rc"
 expect_has "I1 …panel line: strict, 2 valid of the 3 admitted lanes" "Audit panel: strict valid=2/3" "$(out i1)"
 for _c in codex claude kimi; do
-  if [ -s "$(rec i1 "$_c")" ]; then ok "I1 narrowed to codex-5.3 claude kimi: $_c ran"; else bad "I1 $_c never ran — $(err i1 | tail -3 | tr '\n' ' ')"; fi
+  if [ -s "$(rec i1 "$_c")" ]; then ok "I1 narrowed to gpt-terra claude kimi: $_c ran"; else bad "I1 $_c never ran — $(err i1 | tail -3 | tr '\n' ' ')"; fi
 done
-for _c in agy cursor-agent; do
-  if [ -e "$(rec i1 "$_c")" ] || [ -e "$(rec_calls i1 "$_c")" ]; then bad "I1 $_c ran although the allowlist leaves it out"; else ok "I1 $_c did not run"; fi
-  expect_has "I1 …stderr names $_c as excluded" "$_c" "$(err i1 | awk '/xclud/')"
+for _c in agy:gemini cursor-agent:cursor-agent; do   # <spy binary>:<lane label>
+  if [ -e "$(rec i1 "${_c%%:*}")" ] || [ -e "$(rec_calls i1 "${_c%%:*}")" ]; then bad "I1 ${_c#*:} ran although the allowlist leaves it out"; else ok "I1 ${_c#*:} did not run"; fi
+  expect_has "I1 …stderr names ${_c#*:} as excluded" "${_c#*:}" "$(err i1 | awk '/xclud/')"
 done
 SD="$(spy_dir i2)"; cp "$FXBA/clean.txt" "$SD/agy.reply"
 rc=0; drive i2 "$SPY_PATH" "$H1" SPY_DIR="$SD" ZUVO_CODEX_BIN="$SPY_BIN/codex" ZUVO_BLIND_AUDIT_PANEL=6 \
-  ZUVO_BLIND_AUDIT_ALLOWLIST="agy cursor-agent muse" \
-  ZUVO_REVIEW_TEST_PROVIDERS="codex-5.3 claude agy cursor-agent kimi muse" -- "${BA[@]}" || rc=$?
-expect_eq "I2 agy alone admitted and valid → a panel of one, exit 3" "3" "$rc"
+  ZUVO_BLIND_AUDIT_ALLOWLIST="gemini cursor-agent muse" \
+  ZUVO_REVIEW_TEST_PROVIDERS="gpt-terra claude gemini cursor-agent kimi muse" -- "${BA[@]}" || rc=$?
+expect_eq "I2 gemini alone admitted and valid → a panel of one, exit 3" "3" "$rc"
 expect_has "I2 …panel line: degraded, 1 of 1" "Audit panel: degraded valid=1/1" "$(out i2)"
-if [ -s "$(rec i2 agy)" ]; then ok "I2 'agy cursor-agent muse': agy (on the default list) runs"; else bad "I2 agy never ran — $(err i2 | tail -3 | tr '\n' ' ')"; fi
+if [ -s "$(rec i2 agy)" ]; then ok "I2 'gemini cursor-agent muse': gemini (on the default list) runs"; else bad "I2 agy never ran — $(err i2 | tail -3 | tr '\n' ' ')"; fi
 for _c in cursor-agent muse; do
   if [ -e "$(rec i2 "$_c")" ] || [ -e "$(rec_calls i2 "$_c")" ]; then bad "I2 $_c ran — an override WIDENED the allowlist"; else ok "I2 $_c still did not run (an override cannot widen)"; fi
   expect_has "I2 …stderr names $_c as refused" "$_c" "$(err i2 | awk '/efus/')"
@@ -845,19 +853,19 @@ done
 SD="$(spy_dir i3)"
 rc=0; drive i3 "$SPY_PATH" "$H1" SPY_DIR="$SD" ZUVO_CODEX_BIN="$SPY_BIN/codex" ZUVO_BLIND_AUDIT_PANEL=5 \
   ZUVO_BLIND_AUDIT_ALLOWLIST="cursor-agent muse" \
-  ZUVO_REVIEW_TEST_PROVIDERS="codex-5.3 claude agy kimi" -- "${BA[@]}" || rc=$?
+  ZUVO_REVIEW_TEST_PROVIDERS="gpt-terra claude gemini kimi" -- "${BA[@]}" || rc=$?
 expect_eq "I3 an allowlist that refuses every lane it names → exit 1 (no lane), not an errexit crash" "1" "$rc"
 expect_has "I3 …the library's refusal line names them" "refused (isolation never proven): cursor-agent muse" "$(err i3)"
 expect_has "I3 …every candidate is dropped loudly, with the reason" \
-  "Blind audit: excluding codex-5.3 claude agy kimi — isolation not proven" "$(err i3)"
+  "Blind audit: excluding gpt-terra claude gemini kimi — isolation not proven" "$(err i3)"
 expect_has "I3 …and the run reaches the no-lane ERROR block" "No cross-provider review tool found" "$(err i3)"
-expect_has "I3 …which names this mode's own exclusions" "Excluded by the blind audit's own rules: codex-5.3 claude agy kimi" "$(err i3)"
+expect_has "I3 …which names this mode's own exclusions" "Excluded by the blind audit's own rules: gpt-terra claude gemini kimi" "$(err i3)"
 for _c in codex claude agy kimi; do
   if [ -e "$(rec i3 "$_c")" ] || [ -e "$(rec_calls i3 "$_c")" ]; then bad "I3 $_c ran with an allowlist that admits nothing"
   else ok "I3 $_c did not run"; fi
 done
 rc=0; drive i3l "$SPY_PATH" "$H1" ZUVO_BLIND_AUDIT_ALLOWLIST="cursor-agent muse" \
-  ZUVO_REVIEW_TEST_PROVIDERS="codex-5.3 claude" -- --list-providers --mode blind-audit || rc=$?
+  ZUVO_REVIEW_TEST_PROVIDERS="gpt-terra claude" -- --list-providers --mode blind-audit || rc=$?
 expect_eq "I3 --list-providers with the same allowlist → exit 0 and an EMPTY list (no crash)" "0|" "$rc|$(out i3l)"
 
 # ═══ K. agy's own allow-rules ═══════════════════════════════════════════════
@@ -867,7 +875,7 @@ for _v in k1:'{"permissions":{"allow":["Read(*)"]}}':out k2:'{"trustedWorkspaces
   _tag="${_v%%:*}"; _rest="${_v#*:}"; _json="${_rest%:*}"; _want="${_rest##*:}"
   mkdir -p "$T/home-$_tag/.gemini/antigravity-cli"; printf '%s\n' "$_json" > "$T/home-$_tag/.gemini/antigravity-cli/settings.json"
   SD="$(spy_dir "$_tag")"
-  rc=0; drive "$_tag" "$SPY_PATH" "$H1" SPY_DIR="$SD" ZUVO_REVIEW_TEST_PROVIDERS="agy mock-strict-clean" -- "${BA[@]}" || rc=$?
+  rc=0; drive "$_tag" "$SPY_PATH" "$H1" SPY_DIR="$SD" ZUVO_REVIEW_TEST_PROVIDERS="gemini mock-strict-clean" -- "${BA[@]}" || rc=$?
   expect_eq "K $_tag ($_json): the mock lane ran" "mock-strict-clean" "$(calls "$_tag")"
   if [ "$_want" = out ]; then
     if [ -e "$(rec "$_tag" agy)" ]; then bad "K $_tag agy ran despite its settings"; else ok "K $_tag agy left out"; fi
@@ -901,17 +909,17 @@ expect_has "L4 …stderr says no tool is left" "No cross-provider review tool fo
 expect_has "L4 …and names the --exclude-last removal" "--exclude-last" "$(err l4)"
 # ADV-A28: EXCLUDE_PROVIDER (user's --exclude) and HOST_EXCLUDED (the host's vendor auto-exclusion,
 # appended AFTER it) must be split apart correctly in the "no lane left" message even when they OVERLAP
-# — a codex host auto-excludes BOTH codex-5.3 and codex-5.4, but the user already named codex-5.3
-# explicitly, so the host side only ever appends codex-5.4 (the "already excluded, no change" skip at
-# line ~1653). The message must still credit codex-5.3 to --exclude and codex-5.4 to the host, not
-# double-count or misattribute either.
+# — a codex host auto-excludes BOTH gpt-terra and gpt-luna, but the user already named codex-5.3 (the OLD
+# spelling of gpt-terra, kept on purpose to cover the alias at --exclude) explicitly, so the host side only
+# ever appends gpt-luna (the "already excluded, no change" skip). The message must still credit gpt-terra
+# to --exclude and gpt-luna to the host, not double-count or misattribute either.
 rc=0; drive l5 "$MOCK_PATH" "$H1" CODEX_SANDBOX=seatbelt \
-  ZUVO_REVIEW_TEST_PROVIDERS="codex-5.3 codex-5.4" -- --mode blind-audit --production "$P" --test "$TT" --exclude codex-5.3 || rc=$?
+  ZUVO_REVIEW_TEST_PROVIDERS="gpt-terra gpt-luna" -- --mode blind-audit --production "$P" --test "$TT" --exclude codex-5.3 || rc=$?
 expect_eq "L5 blind-audit, codex host, --exclude codex-5.3 (one of the host's own two lanes) → exit 1" "1" "$rc"
-expect_has "L5 …--exclude is credited with EXACTLY codex-5.3, not codex-5.4 too" "Excluded by --exclude: codex-5.3." "$(err l5)"
-expect_not "L5 …--exclude is not credited with codex-5.4" "Excluded by --exclude: codex-5.3 codex-5.4" "$(err l5)"
-expect_has "L5 …the host is credited with EXACTLY codex-5.4, the one it actually added" \
-  "Host platform auto-excluded: codex-5.4 " "$(err l5)"
+expect_has "L5 …--exclude (old spelling codex-5.3) is credited as EXACTLY gpt-terra, not gpt-luna too" "Excluded by --exclude: gpt-terra." "$(err l5)"
+expect_not "L5 …--exclude is not credited with gpt-luna" "Excluded by --exclude: gpt-terra gpt-luna" "$(err l5)"
+_l5_host="$(err l5 | sed -n 's/^Host platform auto-excluded: \(.*\) (self-review prevention)\.$/\1/p' | tr ' ' '\n' | sort -u | tr '\n' ' ')"
+expect_eq "L5 …the host is credited with exactly gpt-luna and openai-api (never gpt-terra, which --exclude owns)" "gpt-luna openai-api " "$_l5_host"
 
 # ═══ M. collection: validate, merge, print, ledger, log ══════════════════════
 # Expected rows come from the mocks' own tables: mock-strict-clean has ONE non-FULL row (B3 PARTIAL),
@@ -957,7 +965,7 @@ expect_eq "M5 …results: every lane that ANSWERED, valid or not" "mock-echo-pro
   "$(jq -r '.results | keys | join(" ")' "$J" 2>&1)"
 expect_eq "M5 …results hold the raw reply" "Audit mode: strict" "$(jq -r '.results["mock-strict-fix"]' "$J" 2>&1 | sed -n 1p)"
 rc=0; drive m5b "$MOCK_PATH" "$H1" ZUVO_REVIEW_TEST_PROVIDERS="mock-strict-clean" -- --mode blind-audit --production "$BIG130" --test "$TT" --json || rc=$?
-expect_eq "M5b a 130000-byte file, one lane: exit 3, status degraded, excluded_argv_lanes = agy kimi" "3|degraded|agy kimi" \
+expect_eq "M5b a 130000-byte file, one lane: exit 3, status degraded, excluded_argv_lanes = gemini kimi" "3|degraded|gemini kimi" \
   "$rc|$(jq -r '.status + "|" + (.excluded_argv_lanes | join(" "))' "$T/m5b.out" 2>&1)"
 
 rc=0; drive m3 "$MOCK_PATH" "$H1" ZUVO_REVIEW_TEST_PROVIDERS="mock-strict-clean mock-invalid-block mock-fail" -- "${BA[@]}" || rc=$?

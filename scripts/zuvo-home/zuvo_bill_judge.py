@@ -13,7 +13,7 @@ from typing import Any, NamedTuple
 
 import zuvo_bill_config as C
 from zuvo_review_classes import CLASSES
-from zuvo_review_ledger import split_file
+from zuvo_review_ledger import canon, split_file
 from zuvo_review_llm import run_model
 
 API = 3
@@ -259,6 +259,8 @@ def judge(item: Item) -> tuple[dict[str, Any], list[Row]]:
     _ts, run, project, rows = item
     if not C.RUN_ID.fullmatch(run):
         raise ValueError(f"bad-run-id: {run[:80]!r}")
+    # One lane, whatever name the finding carried: two names of one reviewer must not read as two lanes agreeing.
+    rows = [{**x, "lane": canon(str(x.get("lane") or ""))} for x in rows]
     path = os.path.join(C.inputs_dir(), run + ".diff")
     diff = read_diff(path)
     added, removed = count_lines(path)

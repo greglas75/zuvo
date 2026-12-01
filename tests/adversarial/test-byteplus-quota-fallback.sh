@@ -225,9 +225,11 @@ ali_text="$(date -u -d "@$ali_reset" '+%m-%d %H:%M:%S' 2>/dev/null || date -u -r
 out=$(run_q c14 byteplus-alt BPQ_ALI_MSG="$(ali_msg "$ali_text")")
 assert_contains "$out" "Alibaba Token Plan quota exhausted until" "the lane says why"
 assert_eq "$ali_reset" "$(cut -f1 "$QTMP/c14/aquota" 2>/dev/null)" "the reset the message names (no year) is recorded"
+# The lane runs as deepseek (byteplus-alt is its input alias), so a row would be keyed deepseek.
+assert_contains "$out" "deepseek" "premise: the lane ran under its canonical name"
 case "$(cat "$QTMP/c14/health" 2>/dev/null)" in
-  *byteplus-alt*) fail "the quota stop was recorded in the provider-health ledger" "$(cat "$QTMP/c14/health")" ;;
-  *) pass "the provider-health ledger holds nothing against byteplus-alt" ;;
+  *deepseek*|*byteplus-alt*) fail "the quota stop was recorded in the provider-health ledger" "$(cat "$QTMP/c14/health")" ;;
+  *) pass "the provider-health ledger holds nothing against deepseek" ;;
 esac
 
 # Bug caught: a recorded Token Plan stop ignored, so every later run pays the refused call again.

@@ -385,7 +385,7 @@ done
 # BEFORE the client starts (named error, exit 127) and never opens the lane's stderr capture. The
 # lane's `failed (exit N): <first stderr line>` WARN then quoted nothing and ended in ": ".
 echo "-- 2b. a missing client"
-for _pair in codex-5.3:ZUVO_CODEX_BIN claude:ZUVO_CLAUDE_BIN; do
+for _pair in gpt-terra:ZUVO_CODEX_BIN claude:ZUVO_CLAUDE_BIN; do
   _p="${_pair%%:*}"; _v="${_pair#*:}"; L="2b $_v=/nonexistent, --provider $_p"
   rc=0; drive "miss-$_p" "$BASE_PATH" "$_v=/nonexistent" ZUVO_CODEX_APP_BIN=/nonexistent \
     CLAUDECODE=1 CLAUDE_MODEL=opus -- --mode code --provider "$_p" || rc=$?
@@ -410,7 +410,7 @@ done
 # pre-flight, exit 2, before any client starts — so the client capture is empty and only the runner's
 # stderr holds the reason.
 echo "-- 2c. a model id the runner rejects"
-for _pair in 'codex-5.3:ZUVO_MODEL_CODEX_53=gpt-5.5"x' 'claude:ZUVO_CLAUDE_REVIEWER_MODEL=claude-x"y'; do
+for _pair in 'gpt-terra:ZUVO_MODEL_CODEX_53=gpt-5.5"x' 'claude:ZUVO_CLAUDE_REVIEWER_MODEL=claude-x"y'; do
   _p="${_pair%%:*}"; _kv="${_pair#*:}"; L="2c ${_kv%%=*} holding a quote, --provider $_p"
   rm -rf "$T/rspy-$_p"; mkdir -p "$T/rspy-$_p"
   rc=0; drive "rej-$_p" "$SPY_BIN:$BASE_PATH" SPY_DIR="$T/rspy-$_p" "$_kv" ZUVO_CODEX_APP_BIN=/nonexistent \
@@ -427,16 +427,17 @@ done
 
 # ── 3. … and for DETECTION; a set value is final ──────────────────────────────────
 echo "-- 3. client seams: detection (--list-providers)"
-# list_providers <PATH> [VAR=value ...] — the detected lanes, space-joined. Never runs a client. The
+# list_providers <mode> <PATH> [VAR=value ...] — the detected lanes in --mode <mode> ("" = the default mode), space-joined. Never runs a client. The
 # driver's own exit status goes to $T/list.rc (the pipe below would drop it): --list-providers exits 0
 # even when it finds nothing, so a driver that CRASHED during detection prints nothing too, and every
 # "lane X is absent" case would pass on it. list_ok asserts that status after each call.
+# The codex cases run in blind-audit mode, the one mode whose default roster offers a codex lane.
 list_providers() {
-  local path="$1"; shift
+  local mode="$1" path="$2"; shift 2
   rm -f "$T/list.rc"
   ( cd "$WORK" || exit
     env -i HOME="$T/home-list" ZUVO_HOME="$T/home-list/.zuvo" TMPDIR="$T/tmp" \
-      CODEX_HOME="$FIX_CH" PATH="$path" "$@" bash "$AR" --list-providers < /dev/null 2> "$T/list.err"
+      CODEX_HOME="$FIX_CH" PATH="$path" "$@" bash "$AR" --list-providers ${mode:+--mode "$mode"} < /dev/null 2> "$T/list.err"
     echo "$?" > "$T/list.rc" ) \
     | tr '\n' ' ' | sed 's/ $//'
 }
@@ -462,32 +463,32 @@ else
 fi
 # Every absence below is paired with the driver's exit status, and 3b/3g with the OTHER lane, which the
 # same PATH does offer: a detection that died, or that dropped every lane, cannot pass as "finality".
-out="$(list_providers "$BASE_PATH" ZUVO_CODEX_BIN=/nonexistent)"
+out="$(list_providers blind-audit "$BASE_PATH" ZUVO_CODEX_BIN=/nonexistent)"
 list_ok "3a"
-expect_no_lane "3a ZUVO_CODEX_BIN=/nonexistent, no codex on PATH, default app path → codex-5.3 not offered" "codex-5.3" "$out"
-out="$(list_providers "$DECOY_BIN:$BASE_PATH" ZUVO_CODEX_BIN=/nonexistent ZUVO_CODEX_APP_BIN=/nonexistent)"
+expect_no_lane "3a ZUVO_CODEX_BIN=/nonexistent, no codex on PATH, default app path → gpt-terra not offered" "gpt-terra" "$out"
+out="$(list_providers blind-audit "$DECOY_BIN:$BASE_PATH" ZUVO_CODEX_BIN=/nonexistent ZUVO_CODEX_APP_BIN=/nonexistent)"
 list_ok "3b"
-expect_no_lane "3b ZUVO_CODEX_BIN=/nonexistent is final: a codex ON PATH does not bring codex-5.3 back" "codex-5.3" "$out"
+expect_no_lane "3b ZUVO_CODEX_BIN=/nonexistent is final: a codex ON PATH does not bring gpt-terra back" "gpt-terra" "$out"
 expect_lane "3b …while the claude on the same PATH is still offered" "claude" "$out"
-out="$(list_providers "$BASE_PATH" ZUVO_CODEX_BIN=/nonexistent ZUVO_CODEX_APP_BIN="$T/app/codex")"
+out="$(list_providers blind-audit "$BASE_PATH" ZUVO_CODEX_BIN=/nonexistent ZUVO_CODEX_APP_BIN="$T/app/codex")"
 list_ok "3c"
-expect_no_lane "3c ZUVO_CODEX_BIN=/nonexistent is final: an executable app bundle does not bring codex-5.3 back" "codex-5.3" "$out"
-out="$(list_providers "$BASE_PATH" ZUVO_CODEX_BIN="$OFF_BIN/codex" ZUVO_CODEX_APP_BIN=/nonexistent)"
+expect_no_lane "3c ZUVO_CODEX_BIN=/nonexistent is final: an executable app bundle does not bring gpt-terra back" "gpt-terra" "$out"
+out="$(list_providers blind-audit "$BASE_PATH" ZUVO_CODEX_BIN="$OFF_BIN/codex" ZUVO_CODEX_APP_BIN=/nonexistent)"
 list_ok "3d"
-expect_lane "3d ZUVO_CODEX_BIN names a codex off PATH → codex-5.3 offered" "codex-5.3" "$out"
-out="$(list_providers "$BASE_PATH" ZUVO_CODEX_APP_BIN="$T/app/codex")"
+expect_lane "3d ZUVO_CODEX_BIN names a codex off PATH → gpt-terra offered" "gpt-terra" "$out"
+out="$(list_providers blind-audit "$BASE_PATH" ZUVO_CODEX_APP_BIN="$T/app/codex")"
 list_ok "3e"
-expect_lane "3e app-bundle fallback kept: no seam, no codex on PATH, ZUVO_CODEX_APP_BIN executable → codex-5.3" "codex-5.3" "$out"
-out="$(list_providers "$BASE_PATH" ZUVO_CLAUDE_BIN="$OFF_BIN/claude" ZUVO_CODEX_APP_BIN=/nonexistent)"
+expect_lane "3e app-bundle fallback kept: no seam, no codex on PATH, ZUVO_CODEX_APP_BIN executable → gpt-terra" "gpt-terra" "$out"
+out="$(list_providers "" "$BASE_PATH" ZUVO_CLAUDE_BIN="$OFF_BIN/claude" ZUVO_CODEX_APP_BIN=/nonexistent)"
 list_ok "3f"
 expect_lane "3f ZUVO_CLAUDE_BIN names a claude off PATH → claude offered" "claude" "$out"
-out="$(list_providers "$DECOY_BIN:$BASE_PATH" ZUVO_CLAUDE_BIN=/nonexistent ZUVO_CODEX_APP_BIN=/nonexistent)"
+out="$(list_providers blind-audit "$DECOY_BIN:$BASE_PATH" ZUVO_CLAUDE_BIN=/nonexistent ZUVO_CODEX_APP_BIN=/nonexistent)"
 list_ok "3g"
 expect_no_lane "3g ZUVO_CLAUDE_BIN=/nonexistent is final: a claude ON PATH does not bring claude back" "claude" "$out"
-expect_lane "3g …while the codex on the same PATH is still offered" "codex-5.3" "$out"
-out="$(list_providers "$DECOY_BIN:$BASE_PATH" ZUVO_CODEX_APP_BIN=/nonexistent)"
+expect_lane "3g …while the codex on the same PATH is still offered" "gpt-terra" "$out"
+out="$(list_providers blind-audit "$DECOY_BIN:$BASE_PATH" ZUVO_CODEX_APP_BIN=/nonexistent)"
 list_ok "3h"
-expect_eq "3h no seams: codex and claude on PATH are both offered (positive anchor)" "codex-5.3 claude" "$out"
+expect_eq "3h no seams: codex and claude on PATH are both offered (positive anchor)" "gpt-terra claude" "$out"
 if ls "$T"/decoy.* >/dev/null 2>&1; then bad "3 detection EXECUTED a client: $(ls "$T" | awk '/^decoy\./' | tr '\n' ' ')"
 else ok "3 detection never executed a client (decided by PATH lookup / -x only)"; fi
 
@@ -555,9 +556,9 @@ n="$("$MOCK_BIN/mock-login" < /dev/null | wc -c | tr -d ' ')"
 if [ "$n" -le 600 ]; then ok "5 premise: mock-login answers a short stub ($n B)"
 else bad "5 premise: mock-login's stub is $n B — not short"; fi
 ALONE_ENV=(ZUVO_RUN_ID=golden-5-mixed ZUVO_PROVIDER_HEALTH_FILE="$T/health-5-mixed.tsv")
-rc=0; alone_run alone-mixed "codex-5.3 mock-ok mock-login" --json || rc=$?
+rc=0; alone_run alone-mixed "gpt-terra mock-ok mock-login" --json || rc=$?
 ALONE_ENV=()
-expect_eq "5 codex-5.3 + two mock lanes without the library: the run still succeeds (exit 0)" "0" "$rc"
+expect_eq "5 gpt-terra + two mock lanes without the library: the run still succeeds (exit 0)" "0" "$rc"
 n="$(awk '/model-subprocess\.sh/ {c++} END {print c+0}' "$T/alone-mixed.err")"
 expect_eq "5 exactly ONE stderr line names model-subprocess.sh (the startup warning)" "1" "$n"
 expect_has "5 …and it says short outputs are excluded as unverified" "excluded as unverified" \
@@ -574,8 +575,8 @@ expect_eq "5 …and its run-log row holds the driver's tally of the review: 0 cr
   "$(awk -F'\t' '$1 != "SUMMARY" && $14 == "mock-ok" { print $8 "|" $9 "|" $10 "|" $15 }' "$T/home-alone-mixed/.zuvo/adversarial.log" 2>/dev/null)"
 _oc="$(jq -r '.provider_outcomes // empty' "$T/alone-mixed.out" 2>/dev/null)"
 expect_has "5 the mock lane with a review longer than 600 B is ok" "mock-ok:ok" "$_oc"
-expect_has "5 the codex lane is recorded as failed, not silently dropped" "codex-5.3:" "$_oc"
-expect_not "5 …and not as ok" "codex-5.3:ok" "$_oc"
+expect_has "5 the codex lane is recorded as failed, not silently dropped" "gpt-terra:" "$_oc"
+expect_not "5 …and not as ok" "gpt-terra:ok" "$_oc"
 # Fail CLOSED, but claim no verdict it cannot make: without the runner's token list the driver cannot
 # tell a login stub from a short review, so a short answer from ANY lane is excluded — as `unverified`,
 # not `auth`. Neither cached for the run nor benched in the PERSISTENT ledger: a broken install must
@@ -606,10 +607,10 @@ expect_has "5 library loaded: …its WARN says the lane is not authenticated" "W
 expect_has "5 library loaded: …it is in the run's auth-failure cache" "mock-authstub" "$(cat "$FAILC.golden-5-lib" 2>/dev/null)"
 expect_eq "5 library loaded: …and benched in the ledger as auth (1 failure)" "1 auth" \
   "$(awk -F'\t' '$1 == "mock-authstub" {print $3, $5}' "$T/health-5-lib.tsv" 2>/dev/null)"
-rc=0; alone_run alone-both "codex-5.3 claude" || rc=$?
-expect_eq "5 codex-5.3 + claude alone without the library: no review (exit 2)" "2" "$rc"
+rc=0; alone_run alone-both "gpt-terra claude" || rc=$?
+expect_eq "5 gpt-terra + claude alone without the library: no review (exit 2)" "2" "$rc"
 ev="$(ls -d "$T/home-alone-both/.zuvo/adversarial-failures"/*/ 2>/dev/null | head -1)"
-for _pair in codex-5.3:codex claude:claude; do
+for _pair in gpt-terra:codex claude:claude; do
   _p="${_pair%%:*}"
   _e="$(cat "$ev/provider_$_p.stderr" 2>/dev/null)"
   expect_has "5 the $_p lane fails with a named error" "$_p" "$_e"
@@ -622,17 +623,17 @@ else ok "5 without the library no codex/claude client was executed"; fi
 # install is fixed. Not in the ledger, not in the run's fail cache; checked before a model is chosen, so
 # run_claude prints no "assuming Opus author" NOTE (CLAUDE_MODEL is cleared here: the NOTE's trigger).
 ALONE_ENV=(ZUVO_RUN_ID=golden-5-norunner ZUVO_PROVIDER_HEALTH_FILE="$T/health-5-norunner.tsv" CLAUDE_MODEL=)
-rc=0; alone_run alone-norunner "codex-5.3 claude" --json || rc=$?
+rc=0; alone_run alone-norunner "gpt-terra claude" --json || rc=$?
 ALONE_ENV=()
-expect_eq "5 no-runner: codex-5.3 + claude without the library, --json: no review (exit 2)" "2" "$rc"
+expect_eq "5 no-runner: gpt-terra + claude without the library, --json: no review (exit 2)" "2" "$rc"
 _oc="$(jq -r '.provider_outcomes // empty' "$T/alone-norunner.out" 2>/dev/null)"
-expect_has "5 no-runner: the codex lane's outcome is no-runner" "codex-5.3:no-runner" "$_oc"
+expect_has "5 no-runner: the codex lane's outcome is no-runner" "gpt-terra:no-runner" "$_oc"
 expect_has "5 no-runner: the claude lane's outcome is no-runner" "claude:no-runner" "$_oc"
 expect_not "5 no-runner: …neither is recorded as empty" ":empty" "$_oc"
-expect_eq "5 no-runner: the ledger holds NO row for codex-5.3 or claude" "" \
-  "$(awk -F'\t' '$1 == "codex-5.3" || $1 == "claude"' "$T/health-5-norunner.tsv" 2>/dev/null)"
+expect_eq "5 no-runner: the ledger holds NO row for gpt-terra or claude" "" \
+  "$(awk -F'\t' '$1 == "gpt-terra" || $1 == "claude"' "$T/health-5-norunner.tsv" 2>/dev/null)"
 _fc="$(cat "$FAILC.golden-5-norunner" 2>/dev/null)"
-expect_not "5 no-runner: codex-5.3 is not in the run's fail cache" "codex-5.3" "$_fc"
+expect_not "5 no-runner: gpt-terra is not in the run's fail cache" "gpt-terra" "$_fc"
 expect_not "5 no-runner: claude is not in the run's fail cache" "claude" "$_fc"
 ev="$(ls -d "$T/home-alone-norunner/.zuvo/adversarial-failures"/*/ 2>/dev/null | head -1)"
 _e="$(cat "$ev/provider_claude.stderr" 2>/dev/null)"
@@ -643,18 +644,18 @@ expect_has "5 no-runner: the run's error says no lane could run, and why" "no la
 # Anchor: the SAME ledger path does get rows — a lane that answers is recorded — so the absence above
 # is the no-runner rule, not a ledger that was never written.
 ALONE_ENV=(ZUVO_RUN_ID=golden-5-norunner-mixed ZUVO_PROVIDER_HEALTH_FILE="$T/health-5-norunner-mixed.tsv")
-rc=0; alone_run alone-norunner-mixed "codex-5.3 mock-ok" --json || rc=$?
+rc=0; alone_run alone-norunner-mixed "gpt-terra mock-ok" --json || rc=$?
 ALONE_ENV=()
-expect_eq "5 no-runner anchor: codex-5.3 + mock-ok without the library: exit 0" "0" "$rc"
-expect_has "5 no-runner anchor: codex-5.3 is no-runner beside a lane that answered" "codex-5.3:no-runner" \
+expect_eq "5 no-runner anchor: gpt-terra + mock-ok without the library: exit 0" "0" "$rc"
+expect_has "5 no-runner anchor: gpt-terra is no-runner beside a lane that answered" "gpt-terra:no-runner" \
   "$(jq -r '.provider_outcomes // empty' "$T/alone-norunner-mixed.out" 2>/dev/null)"
 _hl="$(cat "$T/health-5-norunner-mixed.tsv" 2>/dev/null)"
 expect_has "5 no-runner anchor: the ledger holds the answering lane's row" "mock-ok	" "$_hl"
-expect_eq "5 no-runner anchor: …and still none for codex-5.3" "" "$(printf '%s\n' "$_hl" | awk -F'\t' '$1 == "codex-5.3"')"
+expect_eq "5 no-runner anchor: …and still none for gpt-terra" "" "$(printf '%s\n' "$_hl" | awk -F'\t' '$1 == "gpt-terra"')"
 
 # ── 5b. where the library is found: next to the driver (flat ~/.zuvo install), else ~/.zuvo/ ──
 echo "-- 5b. library lookup"
-# lookup_run <tag> <driver> <home> — a codex-5.3 run whose client is the off-PATH spy named by
+# lookup_run <tag> <driver> <home> — a gpt-terra run whose client is the off-PATH spy named by
 # ZUVO_CODEX_BIN, a decoy codex on PATH: only a driver that LOADED the library reaches the spy.
 lookup_run() {
   local rc=0
@@ -662,7 +663,7 @@ lookup_run() {
   ( cd "$WORK" && printf '%s' "$DIFF" | env -i HOME="$3" ZUVO_HOME="$3/.zuvo" TMPDIR="$T/tmp" \
       CODEX_HOME="$FIX_CH" ZUVO_NO_CAFFEINATE=1 PATH="$DECOY_BIN:$BASE_PATH" SPY_DIR="$T/kspy-$1" \
       ZUVO_CODEX_APP_BIN=/nonexistent ZUVO_CODEX_BIN="$OFF_BIN/codex" CLAUDECODE=1 CLAUDE_MODEL=opus \
-      bash "$2" --mode code --provider codex-5.3 ) > "$T/$1.out" 2> "$T/$1.err" || rc=$?
+      bash "$2" --mode code --provider gpt-terra ) > "$T/$1.out" 2> "$T/$1.err" || rc=$?
   return "$rc"
 }
 lookup_case() { # lookup_case <label> <tag> <driver> <home>
@@ -930,7 +931,7 @@ lane_ev() { cat "$T/home-$1/.zuvo/adversarial-failures"/*/"provider_$2.stderr" 2
 # (adversarial-lanes.sh:131-133), which names the budget, never lane_failed_warn's "failed (exit 124)".
 printf '#!/bin/sh\n[ "${1:-}" = --version ] && { echo "codex-cli 0.165.0"; exit 0; }\ncat > /dev/null\nexit 124\n' > "$T/timeout-client"
 chmod +x "$T/timeout-client"
-for _pair in codex-5.3:ZUVO_CODEX_BIN claude:ZUVO_CLAUDE_BIN; do
+for _pair in gpt-terra:ZUVO_CODEX_BIN claude:ZUVO_CLAUDE_BIN; do
   _p="${_pair%%:*}"; _v="${_pair#*:}"; L="5d (1) a $_p client that exits 124"
   rc=0; drive "to-$_p" "$BASE_PATH" "$_v=$T/timeout-client" ZUVO_REVIEW_TIMEOUT=77 ZUVO_CODEX_APP_BIN=/nonexistent \
     CLAUDECODE=1 CLAUDE_MODEL=opus -- --mode code --provider "$_p" --json || rc=$?
@@ -955,7 +956,8 @@ plant_run() {
   ALONE_ENV=()
   return "$rc"
 }
-for _p in codex-5.3 claude; do
+for _pair in gpt-terra:codex claude:claude; do
+  _p="${_pair%%:*}"; _c="${_pair##*:}"
   L="5d (2) $_p, prompt_$_p.txt not writable"
   rc=0; plant_run "noprompt-$_p" "$_p" "prompt_$_p.txt" || rc=$?
   if [ -e "$T/fd.mock-plant" ]; then ok "$L: premise — mock-plant found the run's temp dir and planted the directory"
@@ -965,19 +967,18 @@ for _p in codex-5.3 claude; do
   expect_eq "$L: the lane's WARN says what it could not do" "  WARN: $_p: cannot write the prompt file" \
     "$(lane_ev "noprompt-$_p" "$_p" | awk '/WARN:/')"
   expect_has "$L: …and the driver relays it" "WARN: $_p failed or returned empty: $_p: cannot write the prompt file" "$(cat "$T/noprompt-$_p.err")"
-  _c="${_p%%-*}"
   expect_eq "$L: the client was never asked to review (no exec / --model call)" "" \
     "$(awk '$0 != "--version"' "$T/noprompt-$_p-spy/$_c.calls" 2>/dev/null)"
 done
 # (3) lane_runner's capture file cannot be created (adversarial-lanes.sh:101): the runner runs UNcaptured —
 # the review still happens, and a runner error still reaches the lane's stderr — and the status is the runner's.
-L="5d (3) codex-5.3, runnererr_codex-5.3.txt not creatable"
-rc=0; plant_run nocapture codex-5.3 runnererr_codex-5.3.txt || rc=$?
+L="5d (3) gpt-terra, runnererr_gpt-terra.txt not creatable"
+rc=0; plant_run nocapture gpt-terra runnererr_gpt-terra.txt || rc=$?
 if [ -e "$T/fd.mock-plant" ]; then ok "$L: premise — the capture path was made a directory"
 else bad "$L: premise — mock-plant could not plant — the case proves nothing"; fi
 expect_eq "$L: the review still runs (exit 0)" "0" "$rc"
-expect_eq "$L: …through the client" "mock-plant:empty,codex-5.3:ok" "$(jq -r '.provider_outcomes // empty' "$T/nocapture.out" 2>/dev/null)"
-expect_has "$L: …whose answer is the review" "SPY-REPLY codex" "$(jq -r '.results["codex-5.3"] // empty' "$T/nocapture.out" 2>/dev/null)"
+expect_eq "$L: …through the client" "mock-plant:empty,gpt-terra:ok" "$(jq -r '.provider_outcomes // empty' "$T/nocapture.out" 2>/dev/null)"
+expect_has "$L: …whose answer is the review" "SPY-REPLY codex" "$(jq -r '.results["gpt-terra"] // empty' "$T/nocapture.out" 2>/dev/null)"
 # …and the client the UNcaptured runner started was handed what the captured one is (the golden): its argv,
 # the isolated CODEX_HOME, that home's listing, auth.json and config.toml — what the driver and runner build.
 # (stdin and the cwd classes are left out: this run is a --json --single walk, whose prompt differs.)
@@ -989,11 +990,11 @@ if [ -s "$T/nocapture-spy/codex.rec" ]; then
     "$(tr '\n' ' ' < "$T/nocapture-spy/codex.calls" 2>/dev/null | sed 's/ $//')"
 else bad "$L: the codex spy left no record — $(tail -3 "$T/nocapture.err" | tr '\n' ' ')"; fi
 L="5d (3) the same, with a model id the runner refuses"
-rc=0; plant_run nocapture-rej codex-5.3 runnererr_codex-5.3.txt 'ZUVO_MODEL_CODEX_53=gpt-5.5"x' || rc=$?
+rc=0; plant_run nocapture-rej gpt-terra runnererr_gpt-terra.txt 'ZUVO_MODEL_CODEX_53=gpt-5.5"x' || rc=$?
 expect_eq "$L: no review (exit 2)" "2" "$rc"
-_e="$(lane_ev nocapture-rej codex-5.3)"
+_e="$(lane_ev nocapture-rej gpt-terra)"
 expect_has "$L: the runner's own error reached the lane's stderr uncaptured" "may not contain quotes" "$_e"
-expect_has "$L: …and the lane failed with the runner's status (2)" "  WARN: codex-5.3 failed (exit 2)" "$_e"
+expect_has "$L: …and the lane failed with the runner's status (2)" "  WARN: gpt-terra failed (exit 2)" "$_e"
 expect_eq "$L: no client was started" "" "$(cat "$T/nocapture-rej-spy/codex.calls" 2>/dev/null)"
 
 # ── 6. source: the driver delegates, it no longer carries its own copy ───────────

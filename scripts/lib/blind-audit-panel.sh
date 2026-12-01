@@ -239,7 +239,7 @@ bap_deadline() {
 
 # bap_argv_lanes — the lanes that take the prompt as an ARGUMENT. Every other lane reads stdin or
 # HTTP. Over bap_argv_max bytes the driver leaves exactly these out, with a loud stderr line.
-bap_argv_lanes() { printf '%s\n' "agy kimi"; }
+bap_argv_lanes() { printf '%s\n' "gemini kimi"; }
 
 # bap_size_class <bytes> — classify a prompt size (from bap_bytes) against the two limits; prints:
 #   ok         at most bap_argv_max bytes — every lane can take it
@@ -557,20 +557,31 @@ bap_json() (
 # codex, antigravity, cursor, kimi, qwen, codestral, openrouter, byteplus (the last three are
 # forward-compatibility arms: detect_host_platform cannot emit them today, kept in sync with
 # _BAP_ISOLATED below so a future same-vendor detection signal is not silently un-excluded; each also
-# takes its `<vendor>-*` lane spelling — openrouter-alt, byteplus-3 — the way reviewer-preflight's
-# pf_map_lane matches `codex-5.*`, so a signal naming a LANE still maps to its whole vendor); anything
-# else, or nothing, prints nothing (status 0).
+# takes its `<vendor>-*` lane spelling — openrouter-4, byteplus-3 — so a signal naming a LANE still
+# maps to its whole vendor); anything else, or nothing, prints nothing (status 0). With the driver
+# loaded, a host named by a LANE (either spelling) maps to its vendor through the driver's own
+# _ar_host_vendor, then lane_route for the openrouter/byteplus lanes it has no arm for; sourced alone
+# only the names decide.
 bap_vendor_excluded() {
-  case "${1:-}" in
-    claude)      printf '%s\n' "claude anthropic-api" ;;
-    codex)       printf '%s\n' "codex-5.3 codex-5.4 openai-api" ;;
-    antigravity) printf '%s\n' "agy gemini" ;;
-    cursor)      printf '%s\n' "cursor-agent" ;;
-    kimi)        printf '%s\n' "kimi kimi-api" ;;
+  local host="${1:-}" vendor="" route=""
+  if declare -F _ar_host_vendor >/dev/null; then
+    vendor="$(_ar_host_vendor "$host" 2>/dev/null)" || vendor=""
+    [ -z "$vendor" ] || host="$vendor"
+  fi
+  if [ -z "$vendor" ] && declare -F lane_route >/dev/null; then
+    route="$(lane_route "$host" 2>/dev/null)" || route=""
+    case "$route" in openrouter|byteplus) host="$route" ;; esac
+  fi
+  case "$host" in
+    claude|anthropic-api)  printf '%s\n' "claude anthropic-api" ;;
+    codex|openai-api)      printf '%s\n' "gpt-terra gpt-luna openai-api" ;;
+    antigravity) printf '%s\n' "gemini" ;;
+    cursor|cursor-agent)   printf '%s\n' "cursor-agent" ;;
+    kimi|kimi-api)         printf '%s\n' "kimi kimi-api" ;;
     qwen)        printf '%s\n' "qwen" ;;
     codestral|codestral-*)   printf '%s\n' "codestral" ;;
-    openrouter|openrouter-*) printf '%s\n' "openrouter openrouter-alt openrouter-3 openrouter-4 openrouter-mini openrouter-5" ;;
-    byteplus|byteplus-*)     printf '%s\n' "byteplus byteplus-alt byteplus-3" ;;
+    openrouter|openrouter-*) printf '%s\n' "openrouter mimo ling openrouter-4 openrouter-mini openrouter-5" ;;
+    byteplus|byteplus-*)     printf '%s\n' "byteplus deepseek byteplus-3" ;;
     *)           ;;
   esac
 }
@@ -578,11 +589,11 @@ bap_vendor_excluded() {
 # ── Isolation ─────────────────────────────────────────────────────────────────
 
 # The lanes a blind audit may run AT ALL — each one is isolated by construction or by a recorded probe:
-# codex-5.3/5.4 and claude through model-subprocess.sh access `none`; kimi and qwen with no tools; the
-# HTTP API lanes, which have no tool or file access; agy, proven by the 2026-09-25 spike when run
+# gpt-terra/gpt-luna and claude through model-subprocess.sh access `none`; kimi and qwen with no tools; the
+# HTTP API lanes, which have no tool or file access; gemini (the agy binary), proven by the recorded spike when run
 # WITHOUT --dangerously-skip-permissions (plan, Review Trail). cursor-agent and muse are NOT here: every
 # tested flag set let their read tool reach a path outside the workspace. A lane joins only with a proof.
-_BAP_ISOLATED='codex-5.3 codex-5.4 claude agy kimi kimi-api qwen codestral openrouter openrouter-alt openrouter-3 openrouter-4 openrouter-mini openrouter-5 byteplus byteplus-alt byteplus-3'
+_BAP_ISOLATED='gpt-terra gpt-luna claude gemini kimi kimi-api qwen codestral openrouter mimo ling openrouter-4 openrouter-mini openrouter-5 byteplus deepseek byteplus-3'
 
 # bap_allowlist — print the lanes this run may use, space-separated on one line (nothing at all when
 # none is left): ZUVO_BLIND_AUDIT_ALLOWLIST (space-separated; unset, empty or blank = the whole isolated
@@ -595,10 +606,17 @@ bap_allowlist() (
   set -f
   out=" "; refused=""; want="${ZUVO_BLIND_AUDIT_ALLOWLIST:-}"
   case "$want" in *[![:space:]]*) ;; *) want="$_BAP_ISOLATED" ;; esac
+  # Old lane spellings are canonicalized before the isolation check; without the driver the names pass unchanged.
+  if declare -F lanes_canon >/dev/null; then want="$(lanes_canon "$want")"; fi
   for l in $want; do
     case " $_BAP_ISOLATED " in
       *" $l "*) case "$out" in *" $l "*) ;; *) out="$out$l " ;; esac ;;
-      *) refused="${refused:+$refused }$l" ;;
+      *) typed="$l"
+         # name what the operator typed, with the canonical name in parentheses
+         if [ -n "${ZUVO_BLIND_AUDIT_ALLOWLIST:-}" ] && declare -F lanes_canon >/dev/null; then
+           for t in $ZUVO_BLIND_AUDIT_ALLOWLIST; do [ "$(lanes_canon "$t")" = "$l" ] && [ "$t" != "$l" ] && { typed="$t ($l)"; break; }; done
+         fi
+         refused="${refused:+$refused }$typed" ;;
     esac
   done
   if [ -n "$refused" ]; then

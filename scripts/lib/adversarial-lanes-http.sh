@@ -173,9 +173,17 @@ _zai_plan_refusal() {
 # host on any other path (BytePlus /api/v3, Z.ai /api/paas/v4: metered) WARNs, status 1. Host and path are parsed
 # and compared whole, never as substrings (api.xyz.ai is not Z.ai; `/api/v3?from=/api/coding` was once allowed).
 # A plan LANE fails closed: anything but https to its own vendor's API host is refused, so its key goes nowhere else.
+# The plan a lane needs comes from its route, so every spelling of a plan lane (byteplus-alt, deepseek) is held to it.
+# An unknown lane routes to its own name and needs no plan; it never holds a plan key, which dispatch hands out by
+# route only (an unknown route gets no client at all).
 _plan_endpoint() {
   local lane="$1" url="$2" rest host path="" plan="" want need=""
-  case "$lane" in byteplus*) need=byteplus ;; zai) need=zai ;; esac
+  # Without the route table a plan lane cannot be told from any other, so no request is allowed at all.
+  declare -F lane_route >/dev/null || {
+    echo "  WARN: $lane: lane_route is missing (adversarial-providers.sh not loaded) — refusing the plan endpoint" >&2
+    return 1
+  }
+  case "$(lane_route "$lane")" in byteplus) need=byteplus ;; zai) need=zai ;; esac
   case "$url" in *[[:space:][:cntrl:]]*)
     echo "  WARN: $lane base URL holds whitespace or a control character — refusing" >&2; return 1 ;;
   esac
@@ -533,7 +541,7 @@ openrouter_reasoning_default() {
 # else the model's default above. A value OpenRouter does not name is refused (return 1), never sent.
 openrouter_reasoning() {
   local lane="$1" model="$2" suffix v effort
-  suffix="$(printf '%s' "$lane" | tr 'a-z-' 'A-Z_')"
+  suffix="$(lane_env_suffix "$lane")"   # the variable keeps the lane's old name: OPENROUTER_ALT for mimo
   v="ZUVO_OR_REASONING_$suffix"
   if [[ -n "${!v+x}" ]]; then effort="${!v}"; else effort="$(openrouter_reasoning_default "$model")"; fi
   case "$effort" in ""|max|xhigh|high|medium|low|minimal|none) printf '%s' "$effort" ;;
@@ -560,7 +568,7 @@ openrouter_provider_routing() {
       + (if all($t[]; split("/") | length > 1) then {quantizations: ($t | map(split("/")[1]) | unique)} else {} end)'
     return
   fi
-  suffix="$(printf '%s' "$lane" | tr 'a-z-' 'A-Z_')"
+  suffix="$(lane_env_suffix "$lane")"
   v="ZUVO_OR_SORT_$suffix";   if [[ -n "${!v+x}" ]]; then sort="${!v}"; else sort=throughput; fi
   v="ZUVO_OR_QUANTS_$suffix"; if [[ -n "${!v+x}" ]]; then quants="${!v}"; else quants="$(openrouter_quants_default "$model")"; fi
   case "$sort" in ""|price|throughput|latency) ;;
@@ -829,6 +837,11 @@ run_openrouter() {
   # whole hardened body (retry policy, umask'd curl config, model-id validation) instead of
   # growing a near-copy that will drift. Defaults are exactly the previous behaviour.
   local _lane="${ZUVO_OR_LANE_LABEL:-openrouter}"
+  # The plan-host guard, streaming and routing all ask lane_route: without it no request is sent.
+  declare -F lane_route >/dev/null || {
+    echo "  WARN: $_lane: lane_route is missing (adversarial-providers.sh not loaded) — refusing to send a request" >&2
+    return 1
+  }
   rm -f -- "${JSON_TMPDIR:-/nonexistent}/or-served-$_lane" 2>/dev/null || true
   local key="${OPENROUTER_API_KEY:-}" why=""
   if [[ -z "$key" ]]; then
@@ -880,15 +893,16 @@ run_openrouter() {
   local payload_file="$JSON_TMPDIR/openrouter_${slug}_payload.json"
   # STREAMING (byteplus and zai lanes only): a plan drops a request silent for a minute while a model reasons
   # for several. Lane-tied so an exported ZUVO_OR_STREAM=1 leaves OpenRouter on its measured non-stream path.
-  local _or_stream=0
-  [[ "${ZUVO_OR_STREAM:-0}" == "1" && ( "$_lane" == byteplus* || "$_lane" == zai ) ]] && _or_stream=1
+  local _or_stream=0 _lane_route
+  _lane_route="$(lane_route "$_lane")"
+  [[ "${ZUVO_OR_STREAM:-0}" == "1" && ( "$_lane_route" == byteplus || "$_lane_route" == zai ) ]] && _or_stream=1
   # Z.ai: reasoning_effort LOW by default (ZUVO_ZAI_REASONING=low|medium|high, or off = thinking disabled). Measured
   # 2026-10-18 on the plan, glm-5.3-flash, one 3k-char diff: default reasoning 158 s (8,000 reasoning chunks to 480
   # of content) — on real review prompts every 300 s lane budget ran out, four timeouts in a row benched the lane
   # for 6 h; thinking off 11 s with no reasoning at all; effort low 11 s with ~190 reasoning chunks kept. A token
   # budget (thinking.budget_tokens) is ignored by the API (106 s).
   local _or_extra=""
-  if [[ "$_lane" == zai ]]; then
+  if [[ "$_lane_route" == zai ]]; then
     # ZUVO_ZAI_THINKING (v1.6.91, on/off) still counts when the new name is unset: off → off, on → high.
     local _zr="${ZUVO_ZAI_REASONING:-}"
     if [[ -z "$_zr" && -n "${ZUVO_ZAI_THINKING:-}" ]]; then
@@ -904,14 +918,14 @@ run_openrouter() {
   fi
   # Provider routing is OpenRouter's own field: only for an OpenRouter lane (or the BytePlus lanes' OpenRouter step,
   # whose guard lane is `openrouter`), never for a plan — the BytePlus and Z.ai lanes share this body, not that API.
-  if [[ -z "$_plan" && "${ZUVO_OR_GUARD_LANE:-$_lane}" == openrouter* ]]; then
+  if [[ -z "$_plan" && "$(lane_route "${ZUVO_OR_GUARD_LANE:-$_lane}")" == openrouter ]]; then
     local _route
     _route="$(openrouter_provider_routing "$_lane" "$model")" || return 1
     [[ -z "$_route" ]] || _or_extra="$(jq -cn --argjson a "${_or_extra:-null}" --argjson r "$_route" '($a // {}) + {provider: $r}')" || return 1
   fi
   # Reasoning effort (openrouter_reasoning): an OpenRouter lane only — the BytePlus fallback keeps the plan model's
   # default — and recorded for the log's effort column.
-  if [[ -z "$_plan" && "$_lane" == openrouter* ]]; then
+  if [[ -z "$_plan" && "$_lane_route" == openrouter ]]; then
     local _effort
     _effort="$(openrouter_reasoning "$_lane" "$model")" || return 1
     record_lane_effort "$_lane" "$_effort"

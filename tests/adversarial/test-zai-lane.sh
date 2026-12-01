@@ -41,7 +41,7 @@ printf '%s\n%s' "${Z_BODY:-$ok}" "${Z_CODE:-200}"
 EOF
 chmod +x "$ZTMP/bin/curl"
 
-# run_zai <case> <base-url, "" = unset> [driver] -> the lane's captured stderr (the driver files a failed
+# run_zai <case> <base-url, "" = unset> [driver, "" = the repo's] [lane, default zai] -> the lane's captured stderr (the driver files a failed
 # provider's stderr under $ZUVO_HOME/adversarial-failures/). Exit code in <home>/rc. One home per case: a
 # shared one lets a case read another case's evidence (see test-byteplus-billing-guard.sh).
 run_zai() {
@@ -50,7 +50,7 @@ run_zai() {
   env -u ZUVO_ZAI_BASE_URL -u ZAI_API_KEY ${2:+"ZUVO_ZAI_BASE_URL=$2"} PATH="$ZTMP/bin:$PATH" Z_REC="$home" \
     ZUVO_ZAI_KEY_FILE="$KEYFILE" HOME="$home" ZUVO_HOME="$home" \
     ZUVO_PROVIDER_BENCH=0 ZUVO_REVIEW_TIMEOUT=40 \
-    bash "${3:-$ADV}" --provider zai --mode code --files "$EMPTY" >/dev/null 2>&1
+    bash "${3:-$ADV}" --provider "${4:-zai}" --mode code --files "$EMPTY" >/dev/null 2>&1
   echo "$?" > "$home/rc"
   cat "$home"/adversarial-failures/*/provider_*.stderr 2>/dev/null
 }
@@ -125,25 +125,25 @@ assert_eq "glm-5.3-flash" "$(jq -r '.model' "$ZTMP/c6/payload.json" 2>/dev/null)
 # ─── 7. opt-in: a key on disk is not consent to spend a shared plan ───────
 start_test "zai.7 the key alone does not enable the lane; ZUVO_ADV_ZAI=1 does"
 mkdir -p "$ZTMP/c7"
-zai_listed() { # zai_listed <ZUVO_ADV_ZAI value> -> "zai" when detection offers the lane
+zai_listed() { # zai_listed <ZUVO_ADV_ZAI value> -> "glm" when detection offers the lane
   env -u ZAI_API_KEY ZUVO_ZAI_KEY_FILE="$KEYFILE" HOME="$ZTMP/c7" ZUVO_HOME="$ZTMP/c7" \
-    ZUVO_ADV_ZAI="$1" bash "$ADV" --list-providers 2>/dev/null | awk '$1 == "zai"' | tr -d '\n'
+    ZUVO_ADV_ZAI="$1" bash "$ADV" --list-providers 2>/dev/null | awk '$1 == "glm"' | tr -d '\n'
 }
 assert_eq "" "$(zai_listed 0)" "without ZUVO_ADV_ZAI=1 the lane is not detected"
-assert_eq "zai" "$(zai_listed 1)" "with it (and the key) the lane is"
+assert_eq "glm" "$(zai_listed 1)" "with it (and the key) the lane is"
 
 # Bug caught: the opt-in lived only in the environment, so a cron job, a timer or an older session started
 # without it reviewed with the plan lanes missing — agents' PR panels down to one reviewer (2026-10-18).
 start_test "zai.7b the owner's opt-in file enables the lane for a process without the variable; the variable still wins"
 mkdir -p "$ZTMP/c7b"
 printf '# owner\nZUVO_ADV_ZAI=0\nexport ZUVO_ADV_ZAI = "1"  # plan paid; the last line wins\nPATH=/nowhere\n' > "$ZTMP/c7b/review-lanes.conf"
-zai_conf() { # zai_conf [VAR=value…] -> "zai" when detection offers the lane, the opt-in file in place
+zai_conf() { # zai_conf [VAR=value…] -> "glm" when detection offers the lane, the opt-in file in place
   env -u ZAI_API_KEY -u ZUVO_ADV_ZAI ZUVO_ZAI_KEY_FILE="$KEYFILE" HOME="$ZTMP/c7b" ZUVO_HOME="$ZTMP/c7b" "$@" \
-    bash "$ADV" --list-providers 2>/dev/null | awk '$1 == "zai"' | tr -d '\n'
+    bash "$ADV" --list-providers 2>/dev/null | awk '$1 == "glm"' | tr -d '\n'
 }
-assert_eq "zai" "$(zai_conf)" "no variable: the file turns the lane on"
+assert_eq "glm" "$(zai_conf)" "no variable: the file turns the lane on"
 assert_eq "" "$(zai_conf ZUVO_ADV_ZAI=0)" "ZUVO_ADV_ZAI=0 overrides the file"
-assert_eq "zai" "$(zai_conf ZUVO_ADV_ZAI=)" "an empty variable is unset, not a veto"
+assert_eq "glm" "$(zai_conf ZUVO_ADV_ZAI=)" "an empty variable is unset, not a veto"
 
 # ─── 8-9. a spent plan is not asked again; a rate limit is ────────────────
 start_test "zai.8 a spent 5-hour window (code 1308) is one request, not retried"
@@ -187,4 +187,17 @@ start_test "zai.13 weekly window, no package, extra-usage cap, model outside the
 for code in 1310 1113 1321 1311; do
   Z_CODE=429 Z_BODY="{\"error\":{\"code\":\"$code\",\"message\":\"plan refusal $code\"}}" run_zai "c13-$code" "$PLAN_URL" >/dev/null
   assert_eq "1" "$(requests "c13-$code")" "code $code: not retried"
+done
+
+# ─── 14. every spelling of the Z.ai lane is held to the plan host ─────────
+# Bug caught: the guard keyed on the lane's NAME (`zai`), so the lane under its new name (`glm`) met no rule and
+# sent the plan key to the metered API or to BytePlus's plan host.
+start_test "zai.14 zai and glm each refuse the metered URL and BytePlus's plan host"
+for lane in zai glm; do
+  out=$(run_zai "c14-$lane-metered" "https://api.z.ai/api/paas/v4" "" "$lane")
+  assert_contains "$out" "refusing" "$lane: the metered path is refused"
+  refused_without_request "c14-$lane-metered"
+  out=$(run_zai "c14-$lane-foreign" "https://ark.ap-southeast.bytepluses.com/api/coding/v3" "" "$lane")
+  assert_contains "$out" "refusing to send the plan key" "$lane: BytePlus's plan host is refused"
+  refused_without_request "c14-$lane-foreign"
 done

@@ -80,7 +80,8 @@ while [[ $# -gt 0 ]]; do
   case $1 in
     --doctor)    DOCTOR=true; shift ;;
     --list-providers) LIST_PROVIDERS=true; shift ;;
-    --provider)  _need_value any 'a provider name' "${@:1:2}"; PROVIDER="$2"; shift 2 ;;
+    # Lane names are canonicalized where they enter (lane_canon, adversarial-providers.sh): old names stay accepted.
+    --provider)  _need_value any 'a provider name' "${@:1:2}"; PROVIDER="$(lane_canon "$2")"; shift 2 ;;
     --multi)     MULTI_MODE="multi"; shift ;;
     --single)    MULTI_MODE="single"; shift ;;
     --rotate)    MULTI_MODE="rotate"; shift ;;
@@ -89,12 +90,12 @@ while [[ $# -gt 0 ]]; do
       _need_value any 'a value (provider name or empty string)' "${@:1:2}"
       # Accumulate — repeated --exclude flags form a SET, they do not overwrite.
       # Empty string stays a noop (test contract) and must not append a stray separator.
-      [[ -n "$2" ]] && EXCLUDE_PROVIDER="${EXCLUDE_PROVIDER:+$EXCLUDE_PROVIDER }$2"
+      [[ -n "$2" ]] && EXCLUDE_PROVIDER="${EXCLUDE_PROVIDER:+$EXCLUDE_PROVIDER }$(lanes_canon "$2")"
       shift 2 ;;
     --exclude-last)
       # Empty string = explicit noop (test contract).
       _need_value any 'a value (provider name or empty string)' "${@:1:2}"
-      EXCLUDE_LAST="$2"; shift 2 ;;
+      EXCLUDE_LAST="$(lanes_canon "$2")"; shift 2 ;;
     --mode)      _need_value any 'a mode name' "${@:1:2}"; REVIEW_MODE="$2"; shift 2 ;;
     --json)      OUTPUT_FORMAT="json"; shift ;;
     --chunk-plan) CHUNK_PLAN=true; shift ;;
@@ -167,8 +168,9 @@ Provider options:
   --exclude P      Skip provider P (e.g. host self-exclusion)
   --exclude-last P Cross-call rotation: skip P (caller threads providers_used[0]
                    from prior JSON). Stale value → stderr warning, proceeds.
-  --provider P     Auto: codex-5.3, agy, cursor-agent, kimi, claude
-                   Manual: codex-5.4, codestral
+  --provider P     Auto: gemini, cursor-agent, claude, muse, kimi (+ gpt-terra in --mode blind-audit)
+                   Manual: gpt-terra, gpt-luna, codestral
+                   Old lane names (agy, codex-5.3, zai, …) are accepted.
 
 Exit codes:
   0    success (or partial: some providers timed out, others succeeded)
@@ -298,11 +300,11 @@ Environment variables:
   ZUVO_PROVIDER_HEALTH_LOCK_WAIT Seconds to wait for the provider-health ledger's lock (default: 10)
   ZUVO_ARTIFACT_LOCK_WAIT  Seconds --append-artifact waits for the artifact's lock (default: 30)
   ZUVO_ADV_MAX_INPUT_BYTES Most review input read; more is refused, exit 2 (default: 8388608)
-  ZUVO_SHARED_HOST=1       Skip the lanes whose client gets the diff as an argument (agy, kimi): on a
+  ZUVO_SHARED_HOST=1       Skip the lanes whose client gets the diff as an argument (gemini, kimi): on a
                            shared host any user can read it through ps
   ZUVO_NO_CAFFEINATE=1     Do not hold off idle sleep for the duration of the run (macOS)
-  ZUVO_AGY_MODEL           agy (Antigravity CLI) model — the sanctioned paid Gemini channel, and the
-                           only Gemini lane this script supports (Google killed the free `gemini` CLI
+  ZUVO_AGY_MODEL           `gemini` lane model (the agy Antigravity CLI) — the sanctioned paid Gemini channel, and
+                           the only Gemini lane this script supports (Google killed the free gemini CLI
                            for individuals — IneligibleTierError).
                            Display name from 'agy models'. Setting it (or ZUVO_MODEL_AGY) pins ONE model;
                            unset, each run draws at random from ZUVO_MODEL_AGY_POOL ('|'-separated,
@@ -336,8 +338,8 @@ Environment variables:
                            the window ends, then re-probed with the --doctor canary first.
   ZUVO_ADV_COOLDOWN_BASE / _MAX  First window / cap in seconds (1800 / 14400); doubles per further failure.
   ZUVO_ADV_COOLDOWN_PROBE_TIMEOUT  The re-probe canary's timeout in seconds (default 30).
-  ZUVO_ADV_COOLDOWN_OFF    Lanes never put on cooldown, space- or comma-separated.
-  ZUVO_ADV_NO_COOLDOWN=1   The old bench instead: 3 failures, 45 min / 6 h, no canary; agy keeps a quota
+  ZUVO_ADV_COOLDOWN_OFF    Lanes never put on cooldown, space- or comma-separated (old lane names accepted).
+  ZUVO_ADV_NO_COOLDOWN=1   The old bench instead: 3 failures, 45 min / 6 h, no canary; gemini keeps a quota
                            stop's stated reset (else capped at ZUVO_ADV_COOLDOWN_MAX).
   CODESTRAL_API_KEY        Required for codestral provider (manual: --provider codestral)
   ZUVO_CODESTRAL_MODEL     Codestral model (default: codestral-latest)
@@ -356,12 +358,12 @@ Environment variables:
   ZUVO_QWEN_MODEL          qwen lane model (default: qwen3.8-flash; qwen3.8-max finds more at ~375 s/diff)
   ZUVO_ADV_OPENROUTER=1    Opt IN to the PAID OpenRouter lane (default off). Requires a key in
                            OPENROUTER_API_KEY or ~/.zuvo/openrouter.key (must be mode 600/400).
-                           Adds `openrouter-alt openrouter-3` (ZUVO_ADV_OPENROUTER_LANES
-                           overrides, e.g. "openrouter openrouter-alt openrouter-3 openrouter-4"). Key presence alone
+                           Adds `mimo ling` (ZUVO_ADV_OPENROUTER_LANES overrides, e.g.
+                           "openrouter mimo ling openrouter-4"). Key presence alone
                            does NOT enable it — spending is an explicit decision.
   ZUVO_OPENROUTER_MODEL    Primary OpenRouter model (default: ZUVO_MODEL_OPENROUTER from model-registry.sh, z-ai/glm-5.3-flashx)
-  ZUVO_MODEL_OPENROUTER_ALT  Provider `openrouter-alt` (default: xiaomi/mimo-v2.6-flash)
-  ZUVO_MODEL_OPENROUTER_3    Provider `openrouter-3`   (default: inclusionai/ling-3.1-flash)
+  ZUVO_MODEL_OPENROUTER_ALT  Provider `mimo`, formerly openrouter-alt (default: xiaomi/mimo-v2.6-flash)
+  ZUVO_MODEL_OPENROUTER_3    Provider `ling`, formerly openrouter-3 (default: inclusionai/ling-3.1-flash)
   ZUVO_MODEL_OPENROUTER_4    Provider `openrouter-4`   (default: thinkingmachines/inkling-small)
   ZUVO_MODEL_OPENROUTER_MINI Provider `openrouter-mini` (default: minimax/minimax-m3.1-flash, paid, pinned hosts). A
                            `:free` model set here costs $0 and skips the daily cap; its 429 (ration spent) is
@@ -375,7 +377,7 @@ Environment variables:
   ZUVO_OPENROUTER_DAILY_USD  Daily spend cap on the OpenRouter key, USD (default 5; "off" lifts it). At or over
                            it, or when /key cannot be read, OpenRouter lanes are not run (BytePlus is exempt).
   ZUVO_BYTEPLUS_FALLBACK_<LANE>  Alibaba Token Plan model (qwen CLI, needs ZUVO_ADV_QWEN=1) a BytePlus lane
-                           (BYTEPLUS, BYTEPLUS_ALT, BYTEPLUS_3) runs while the plan's quota is spent (default:
+                           (BYTEPLUS, BYTEPLUS_ALT for deepseek, BYTEPLUS_3) runs while the plan's quota is spent (default:
                            glm-5.3-flash -> glm-5.3, deepseek-v4-1-flash -> deepseek-v4.1-flash, none for the
                            rest). Set but empty = no Token Plan step. The reset is kept in
                            ~/.zuvo/byteplus-quota-until.
@@ -385,16 +387,16 @@ Environment variables:
                            wafer/nvfp4; deepseek: deepseek/deepseek-v4.1-flash-1017 on inference-net/fp8,
                            parasail/fp8,atlas-cloud/fp8). Needs ZUVO_ADV_OPENROUTER=1; priced against the daily
                            cap. Set but empty = no step 3.
-  ZUVO_OR_SORT_<LANE> / ZUVO_OR_QUANTS_<LANE>
+  ZUVO_OR_SORT_<LANE> / ZUVO_OR_QUANTS_<LANE>   (<LANE> keeps the old spelling: OPENROUTER_ALT for mimo, …)
                            OpenRouter routing of a model with no host pin (openrouter_pin_order pins mimo,
                            ling-3.1-flash, minimax-m3.1-flash and the step-3 models): sort
                            price|throughput|latency (default throughput) and the allowed quantizations (default
                            fp8,fp16,bf16,fp32 for a model with such endpoints, else none). Empty = not sent.
-  ZUVO_ADV_ZAI=1           Opt IN to the `zai` lane: Z.ai GLM Coding Plan (prepaid). Key in ZAI_API_KEY or
+  ZUVO_ADV_ZAI=1           Opt IN to the `glm` lane (formerly zai): Z.ai GLM Coding Plan (prepaid). Key in ZAI_API_KEY or
                            ~/.zuvo/zai.key (ZUVO_ZAI_KEY_FILE; mode 600/400, the full {id}.{secret}). Key
                            presence alone does NOT enable it — the plan's quota is shared.
-  ZUVO_ZAI_MODEL           zai lane model (default: ZUVO_MODEL_ZAI from model-registry.sh, glm-5.3-flash, reasoning effort low — ZUVO_ZAI_REASONING=low|medium|high|off)
-  ZUVO_ZAI_BASE_URL        zai endpoint (default: https://api.z.ai/api/coding/paas/v4). Any other z.ai or
+  ZUVO_ZAI_MODEL           glm lane model (default: ZUVO_MODEL_ZAI from model-registry.sh, glm-5.3-flash, reasoning effort low — ZUVO_ZAI_REASONING=low|medium|high|off)
+  ZUVO_ZAI_BASE_URL        glm lane endpoint (default: https://api.z.ai/api/coding/paas/v4). Any other z.ai or
                            bigmodel.cn path is refused: it is not the plan.
   ZUVO_ADV_OPENAI_API=1    Opt IN to the `openai-api` lane: the OpenAI API paid from the ChatGPT subscriber API
                            credits (never Codex, which the credits do not cover). Key in ZUVO_OPENAI_API_KEY or
@@ -416,12 +418,12 @@ Environment variables:
   ZUVO_ANTHROPIC_DAILY_USD anthropic-api spend cap per host per UTC day (default 100; off = none)
   CLAUDE_MODEL             Used for opposite-model detection (claude provider)
   --mode blind-audit only (ZUVO_REVIEW_MAX_PROVIDERS, ZUVO_REVIEW_TIMEOUT and ZUVO_RUN_DEADLINE do not apply):
-  ZUVO_BLIND_AUDIT_PANEL     Panel size (default 3; agy pinned, the rest random)
+  ZUVO_BLIND_AUDIT_PANEL     Panel size (default 3; gemini pinned, the rest random)
   ZUVO_BLIND_AUDIT_ALLOWLIST Lanes a panel may use; can only NARROW the isolated default
   ZUVO_BLIND_AUDIT_TIMEOUT   Per-lane seconds (default 480; above 510 clamped, with a WARN — and
                              shortened so timeout + ZUVO_TIMEOUT_GRACE + 60 never passes 585)
   ZUVO_BLIND_AUDIT_EFFORT    Codex effort override (default ZUVO_CODEX_EFFORT_AUDIT, high)
-  ZUVO_BLIND_AUDIT_ARGV_MAX  Prompt bytes above which agy/kimi are left out (default 120000)
+  ZUVO_BLIND_AUDIT_ARGV_MAX  Prompt bytes above which gemini/kimi are left out (default 120000)
   ZUVO_BLIND_AUDIT_MAX_BYTES Prompt bytes above which nothing runs, exit 6 (default 400000)
 HELP
       exit 0
@@ -455,7 +457,7 @@ ar_resolve_provider_env() {
 if [[ -z "$PROVIDER" && -n "${ZUVO_REVIEW_PROVIDER:-}" && "$REVIEW_MODE" == blind-audit ]]; then
   echo "  NOTE: ZUVO_REVIEW_PROVIDER='$ZUVO_REVIEW_PROVIDER' is ignored in --mode blind-audit (a panel; --provider picks one lane)" >&2
 else
-  PROVIDER="${PROVIDER:-${ZUVO_REVIEW_PROVIDER:-}}"
+  PROVIDER="${PROVIDER:-$(lane_canon "${ZUVO_REVIEW_PROVIDER:-}")}"
 fi
 _ar_load_lane_optins
 return 0

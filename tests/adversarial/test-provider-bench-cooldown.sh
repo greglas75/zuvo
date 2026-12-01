@@ -121,7 +121,8 @@ line=$(PATH="$MOCKS:$PATH" ZUVO_PROVIDER_HEALTH_FILE="$HF" ZUVO_PROVIDER_BENCH=1
   ZUVO_MODEL_CODEX_53=gpt-6.1-terra ZUVO_MODEL_CODEX_ALT=gpt-6-luna \
   ZUVO_REVIEW_TEST_PROVIDERS="codex-5.3 codex-5.4 mock-success" \
   bash "$ADV" --multi --dry-run --files "$EMPTY" 2>&1 >/dev/null | grep -F "Benched" || true)
-assert_eq "codex-5.3" "${line##*: }" "only codex-5.3 (3 auth failures at gpt-6.1-terra) is benched"
+# The seed keeps the lane's old name: the bench reads it as gpt-terra (an exact-name reader missed it).
+assert_eq "gpt-terra" "${line##*: }" "only gpt-terra (3 auth failures at gpt-6.1-terra, recorded as codex-5.3) is benched"
 
 # ─── 8. an exhausted plan (quota) keeps the full cooldown ─────────────────
 # The cooldown choice in ar_bench_failing_lanes — `quota` is kimi's 5-hour window at best, its weekly one at
