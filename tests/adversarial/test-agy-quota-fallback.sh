@@ -377,8 +377,8 @@ out=$(ZUVO_AGY_TOKEN_FILE="$AGYHOME/tok-live" MOCK_AGY_FLAG="$AGYHOME/flag13" ZU
 assert_eq "Gemini 3.8 Flash (High)|Gemini 3.8 Flash (High)" "$(tr '\n' '|' < "$CALLS" | sed 's/|$//')" "the primary twice: spent, then on the new account — never the fallback"
 assert_contains "$out" "mock finding from Gemini 3.8 Flash (High)" "the review is the primary's"
 
-# ─── 14. unpinned, each call runs ONE pool model, and the row names that one ──
-# Owner's decision 2026-12-01: agy rotates Hydrogen and Neon per call. Bugs caught: the draw not reaching the
+# ─── 14. unpinned, each run calls ONE pool model, and the row names that one ──
+# Bugs caught: the draw not reaching the
 # CLI (lane_model's first entry every time), and the log row naming a model other than the one asked for.
 # HOME is the test's own: the driver sources ~/.zuvo/model-registry.sh FIRST, and an installed pre-rotation
 # registry pins ZUVO_MODEL_AGY — that would test the machine, not this checkout.
@@ -428,7 +428,7 @@ else fail "the rotation never drew one of the two pool entries"; fi
 # ─── 17. a drawn model on quota cooldown gives way to the other pool model ─────
 # Through the driver, so ar_draw_agy_model sees the lanes module's stops: Neon is filtered out of the draw and
 # pick 1 lands on what is left.
-# Bug caught (review 2026-12-01): a spent Neon still drawn on half the runs — an account switch or a skipped lane
+# Bug caught: a spent Neon still drawn on half the runs — an account switch or a skipped lane
 # while Hydrogen had quota. The row must name the model that ran.
 start_test "agy.17 unpinned: a drawn model on cooldown runs the other pool model instead"
 reset_calls; LOGF="$AGYHOME/adv17.log"; : > "$LOGF"
@@ -440,7 +440,7 @@ assert_eq "Gemini 4 Hydrogen (Medium)" "$(cat "$CALLS")" "draw 1 (Neon, cooling)
 assert_eq "Gemini 4 Hydrogen (Medium)|medium" "$(agy_effort_row "$LOGF")" "…and the row names Hydrogen"
 
 # ─── 18. the health bench asks about the model this run drew ───────────────────
-# Bug caught (review 2026-12-01): a per-call draw recorded Neon's failures as agy@Neon while the bench, asking
+# Bug caught: a per-call draw recorded Neon's failures as agy@Neon while the bench, asking
 # before the run, looked up agy@Hydrogen — a failing Neon was never benched. One draw per run, read by all.
 start_test "agy.18 lane_model, ledger_model and the call agree on one draw"
 for pick in 0 1; do

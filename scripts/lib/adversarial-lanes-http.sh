@@ -1299,7 +1299,7 @@ _credit_price_override() {
 openai_price() {
   if [[ -n "${ZUVO_OPENAI_PRICE:-}" ]]; then _credit_price_override ZUVO_OPENAI_PRICE; return; fi
   case "$1" in
-    gpt-6.2-sol|gpt-6.2-sol-20[0-9][0-9]-*)     echo "2 0.10 10" ;;   # list price 2026-12-01, same as 6.1
+    gpt-6.2-sol|gpt-6.2-sol-20[0-9][0-9]-*)     echo "2 0.10 10" ;;   # list price, same as 6.1
     gpt-6.1-sol|gpt-6.1-sol-20[0-9][0-9]-*)     echo "2 0.10 10" ;;
     gpt-6.1-terra|gpt-6.1-terra-20[0-9][0-9]-*) echo "1 0.05 5" ;;
     gpt-6-sol|gpt-6-sol-20[0-9][0-9]-*)         echo "2 0.20 10" ;;

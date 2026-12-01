@@ -402,9 +402,8 @@ detect_providers() {
       # OpenRouter endpoints, and leaves dola-seed out. glm (`byteplus`) is no longer a default lane: the owner has its own
       # Z.ai account for glm-5.3-flash (lane `zai`), and on the plan it timed out 87 of 94 calls (2026-10-26).
       # ZUVO_ADV_BYTEPLUS_LANES="byteplus byteplus-alt byteplus-3" brings it back.
-      # 2026-12-01: byteplus-3 (dola-seed-2.0-code) left the default too, by the owner's decision: on the shared
-      # 20-diff bench 52% precision (53 real / 48 false), +14 over the reference set — about every second finding
-      # sent an agent after a defect that is not there. --provider byteplus-3 or the variable above still run it.
+      # byteplus-3 (dola-seed-2.0-code) is out of the default too: about every second finding it raises is false
+      # (model-registry.sh has the bench). --provider byteplus-3 or the variable above still run it.
       providers="${providers:+$providers }${ZUVO_ADV_BYTEPLUS_LANES:-byteplus-alt}"
     else
       echo "  NOTE: ZUVO_ADV_BYTEPLUS=1 but no key (~/.zuvo/byteplus.key) — lane skipped" >&2
@@ -665,9 +664,7 @@ agy_model_pool() {
   return 0
 }
 
-# _agy_draw_pool — one uniformly random pool entry, among those not on quota cooldown once the lanes module (which
-# keeps the stops) is loaded; all cooling -> the whole pool. Under the test harness ZUVO_TEST_AGY_PICK=<index>
-# fixes it.
+# _agy_draw_pool — a random pool entry not on quota cooldown (all cooling -> any). ZUVO_TEST_AGY_PICK fixes it in tests.
 _agy_draw_pool() {
   local -a pool=() live=()
   local m i
@@ -683,17 +680,12 @@ _agy_draw_pool() {
   printf '%s\n' "${pool[$i]}"
 }
 
-# ar_draw_agy_model — the driver's phase that takes this run's ONE draw, in the main shell, after the options are
-# read and every module is loaded (the cooldown stops live in the lanes module). Every reader of the lane's model
-# must agree on it: the health bench and the cooldown rows look the (lane, model) pair up through ledger_model
-# BEFORE the run. A draw per call let a failing Neon be recorded as agy@Neon while every run's bench checked
-# agy@Hydrogen (the pool's first), so Neon was never benched (review 2026-12-01). With one draw per run, the next
-# run that draws Neon reads Neon's rows. Runs, not calls, rotate. The lane subshells inherit _AGY_DRAW.
+# ar_draw_agy_model — this run's ONE draw, taken in the main shell once every module is loaded (the quota stops
+# live in the lanes module). One per run, not per call: the health bench keys the (lane, model) pair through
+# ledger_model before the run, so it must ask about the model the run then records.
 ar_draw_agy_model() { _AGY_DRAW="$(_agy_draw_pool)"; }
 
-# agy_pick_model — the model the agy lane runs: the pin when there is one (read at call time: --model and the
-# bench set it), else this run's draw; a caller outside the driver (no draw taken) gets a fresh one.
-# lane_model agy, the bench and run_agy all ask it.
+# agy_pick_model — the pin (read at call time), else this run's draw; outside the driver a fresh draw.
 agy_pick_model() {
   local pin
   pin="$(agy_pinned_model)"
