@@ -297,5 +297,23 @@ case "$cd_out" in *"long-lane [m3]: cooldown until "*) pass "4 strikes: the doub
 case "$cd_out" in *"probed-lane [m4]: re-probe answered"*) pass "a probe-ok row is shown running" ;; *) bad "probe-ok: $cd_out" ;; esac
 case "$cd_out" in *fine-lane*) bad "a lane below the threshold is listed" ;; *) pass "a lane below the threshold is not listed" ;; esac
 
+# Bug caught: the report keyed the ledger on raw lane names, so after the rename it disagreed with the driver —
+# an old-name row and a new-name row listed as two lanes (or the older one shown), ZUVO_ADV_COOLDOWN_OFF=agy not
+# exempting gemini, and the retired gemini CLI's row shown as a lane the driver never cools.
+printf 'agy\tm6\t2\t%s\tempty\ngemini\tm6\t3\t%s\tempty\ngemini\tm7\t5\t1785000000\tauth\nzai\tm8\t2\t%s\tempty\n' \
+  "$NOWS" "$(( NOWS - 7200 ))" "$NOWS" > "$TMP/health-alias.tsv"
+al_out="$(env -u ZUVO_ADV_NO_COOLDOWN -u ZUVO_ADV_COOLDOWN_BASE -u ZUVO_ADV_COOLDOWN_MAX -u ZUVO_ADV_COOLDOWN_THRESHOLD \
+  ZUVO_ADV_COOLDOWN_OFF= "$TOOL" --log "$LOG" --health "$TMP/health-alias.tsv" 2>&1)"
+al_lines="$(printf '%s\n' "$al_out" | grep -cE '^ *(agy|gemini) \[m6\]' || true)"
+case "$al_out" in *"gemini [m6]: cooldown until "*"(2 x empty)"*) [ "$al_lines" = 1 ] \
+    && pass "an old-name and a new-name row are one lane, the newest row shown under the new name" \
+    || bad "alias rows listed $al_lines times: $al_out" ;;
+  *) bad "merged alias row: $al_out" ;; esac
+case "$al_out" in *"m7"*) bad "the retired gemini CLI's row is listed: $al_out" ;; *) pass "the retired gemini CLI's row is not a lane" ;; esac
+off_out="$(env -u ZUVO_ADV_NO_COOLDOWN -u ZUVO_ADV_COOLDOWN_BASE -u ZUVO_ADV_COOLDOWN_MAX -u ZUVO_ADV_COOLDOWN_THRESHOLD \
+  ZUVO_ADV_COOLDOWN_OFF="agy,glm" "$TOOL" --log "$LOG" --health "$TMP/health-alias.tsv" 2>&1)"
+case "$off_out" in *"gemini [m6]"*|*"glm [m8]"*|*"zai [m8]"*) bad "ZUVO_ADV_COOLDOWN_OFF by old/new names ignored: $off_out" ;;
+  *) pass "ZUVO_ADV_COOLDOWN_OFF exempts a lane by either of its names" ;; esac
+
 printf 'RESULT: PASS=%d FAIL=%d\n' "$npass" "$nfail"   # the verdict line mutation runners read
 exit "$fail"

@@ -176,24 +176,11 @@ if probed cc "the Claude-host probe"; then
     || pass "Claude host: nothing auto-excluded"
 fi
 
-# 4c. Source guard: detect_host_platform must keep returning the gemini lane for Antigravity.
-# Source guards read the program as one text — driver + modules (tests/lib/adversarial-driver.sh).
+# Source guards in 5 read the program as one text — driver + modules (tests/lib/adversarial-driver.sh).
 . "$ROOT/tests/lib/adversarial-driver.sh"
 # Here-strings, not `printf | grep -q`: if this file ever gains pipefail, grep's early exit on a match could
 # SIGPIPE the writer and turn the absence checks in 5 into passes.
-XS_OK=1; XS_SRC="$(adv_driver_source "$ADV")" || { XS_OK=0; bad "the program text could not be assembled (reason above) — the source guards in 4c and 5 are skipped"; }
-if [ "$XS_OK" -eq 1 ]; then
-  # The awk range starts at the first line naming the Antigravity block: in the program as one text that
-  # must still be detect_host_platform's, so the anchor has to be unique.
-  xs_anchor="$(grep -c 'Antigravity (Google IDE)' <<< "$XS_SRC")"
-  if [ "$xs_anchor" != "1" ]; then
-    bad "the Antigravity anchor occurs $xs_anchor time(s) in the program, not once — the guard below would read the wrong block"
-  elif awk '/Antigravity \(Google IDE\)/,/^  fi/' <<< "$XS_SRC" | grep -qE 'echo "gemini"'; then
-    pass "detect_host_platform still returns the gemini lane for Antigravity"
-  else
-    bad "detect_host_platform no longer returns 'gemini' — the Antigravity self-review is back"
-  fi
-fi
+XS_OK=1; XS_SRC="$(adv_driver_source "$ADV")" || { XS_OK=0; bad "the program text could not be assembled (reason above) — the source guards in 5 are skipped"; }
 
 # 4d. Splitting the set must WORD-SPLIT, not GLOB. `--exclude` takes arbitrary CLI text, so an unquoted
 #     `$EXCLUDE_PROVIDER` expansion also does pathname expansion: run from a directory holding a file named

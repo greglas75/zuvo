@@ -475,7 +475,7 @@ detect_providers() {
   # 8.8 for byteplus-alt; ~$34/week, ~$0.10 per real finding, 12% empty answers.
   if [[ "${ZUVO_ADV_OPENROUTER:-0}" == "1" ]]; then
     if [[ -n "${OPENROUTER_API_KEY:-}" || -f "$HOME/.zuvo/openrouter.key" ]]; then
-      providers="${providers:+$providers }$(lanes_canon "${ZUVO_ADV_OPENROUTER_LANES:-mimo ling}")"
+      providers="${providers:+$providers }$(lanes_uniq "$(lanes_canon "${ZUVO_ADV_OPENROUTER_LANES:-mimo ling}")")"   # "mimo openrouter-alt" is one lane
     else
       echo "  NOTE: ZUVO_ADV_OPENROUTER=1 but no key (env OPENROUTER_API_KEY or ~/.zuvo/openrouter.key) — lane skipped" >&2
     fi
@@ -499,7 +499,7 @@ detect_providers() {
       # ZUVO_ADV_BYTEPLUS_LANES="byteplus deepseek byteplus-3" brings it back.
       # byteplus-3 (dola-seed-2.0-code) is out of the default too: about every second finding it raises is false
       # (model-registry.sh has the bench). --provider byteplus-3 or the variable above still run it.
-      providers="${providers:+$providers }$(lanes_canon "${ZUVO_ADV_BYTEPLUS_LANES:-deepseek}")"
+      providers="${providers:+$providers }$(lanes_uniq "$(lanes_canon "${ZUVO_ADV_BYTEPLUS_LANES:-deepseek}")")"   # "deepseek byteplus-alt" is one lane
     else
       echo "  NOTE: ZUVO_ADV_BYTEPLUS=1 but no key (~/.zuvo/byteplus.key) — lane skipped" >&2
     fi
@@ -1359,7 +1359,8 @@ if [[ -z "$PROVIDER" && -n "$PROVIDERS" ]]; then
     # of qwen3.8-flash, which timed out at 500 s on 3 of 4 real 24-30k-char diffs: a pinned lane
     # that hangs sets the wall clock of EVERY run. Bench numbers on smaller inputs did not show it.
     # Override with ZUVO_REVIEW_PIN_PROVIDERS="a b" (old lane names accepted) or "" to pin nothing.
-    _ar_pin="$(lanes_canon "${ZUVO_REVIEW_PIN_PROVIDERS-gemini cursor-agent}")"
+    # Commas too, as _ar_rows reads them: "agy,cursor-agent" is one word to lanes_canon and would lose the gemini pin.
+    _ar_pin="$(lanes_canon "$(printf '%s' "${ZUVO_REVIEW_PIN_PROVIDERS-gemini cursor-agent}" | tr ',' ' ')")"
     if [[ "${ZUVO_REVIEW_PROVIDER_PICK:-random}" == "ranked" ]]; then
       _ar_keep_idx=$(printf '%s\n' "$_ar_idx" | head -n "$_AR_MAX_PROVIDERS" | cut -f1)
     else

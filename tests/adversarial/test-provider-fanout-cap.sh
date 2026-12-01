@@ -166,6 +166,16 @@ assert_eq "  Fan-out cap: 2 of 3 (mock-success mock-empty) — pinned: mock-succ
 assert_eq "mock-success:ok,mock-empty:empty" "$(printf '%s' "$out" | jq -r '.provider_outcomes' 2>/dev/null)" \
   "exactly the two pins were dispatched, in ranking order"
 
+# Bug caught: a comma-separated pin list ("agy,cursor-agent", the form _ar_rows reads) reached the canonicalizer
+# as one word, so the old name agy never became gemini and the default-pinned lane fell back to the random draw.
+start_test "CAP.1o a comma-separated pin list with an old lane name pins the renamed lane"
+mkdir -p "$HERE/.tmp/cap1o-bin"; printf '#!/bin/sh\nexit 1\n' > "$HERE/.tmp/cap1o-bin/agy"; chmod +x "$HERE/.tmp/cap1o-bin/agy"
+PATH="$HERE/.tmp/cap1o-bin:$PATH" ZUVO_PROVIDER_HEALTH_FILE="$HERE/.tmp/cap1o.health" \
+  ZUVO_REVIEW_MAX_PROVIDERS=1 ZUVO_REVIEW_PIN_PROVIDERS="agy,mock-nothing" \
+  ZUVO_REVIEW_TEST_PROVIDERS="mock-success mock-fail gemini" \
+  bash "$ADV" --single --json --files "$EMPTY" 2>"$HERE/.tmp/cap1o.err" >/dev/null
+assert_contains "$(grep 'Fan-out cap:' "$HERE/.tmp/cap1o.err")" "(gemini) — pinned: gemini," "the old name in a comma list pins gemini"
+
 # ─── Case 1f: a provider with a failure record is benched, its slot reassigned ──
 # The run-scoped auth cache never caught these: cursor-agent answered "You're out of usage"
 # and codex-5.4 "gpt-5.4 is not supported ... ChatGPT account" — both exit 0 with the refusal

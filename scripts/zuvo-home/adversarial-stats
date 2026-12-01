@@ -78,7 +78,7 @@ BILLING = [
     ("cursor", "Cursor", "https://cursor.com/dashboard?tab=usage"),
     ("codestral", "Mistral", "https://console.mistral.ai/usage"),
     ("agy", "Google Antigravity", None),
-    ("gemini-api", "Google Gemini API", None),
+    ("gemini-api", "Google Gemini API", None),  # no lane since 2026-08-04; rows logged before that still bill here
     ("kimi-api", "Moonshot API (per token)", None),  # a different bill from the Kimi Code plan
     ("kimi", "Moonshot Kimi Code", None),
     ("muse", "Muse", None),
@@ -174,7 +174,8 @@ def cooldowns(path, now=None):
     thr = env_int("ZUVO_ADV_COOLDOWN_THRESHOLD", 2)
     base = env_int("ZUVO_ADV_COOLDOWN_BASE", 1800)
     cap = max(env_int("ZUVO_ADV_COOLDOWN_MAX", 14400), base)
-    off = set(os.environ.get("ZUVO_ADV_COOLDOWN_OFF", "").replace(",", " ").split())
+    # Old lane names count as their new ones, as in the driver (ZUVO_ADV_COOLDOWN_OFF=agy exempts gemini).
+    off = {zuvo_lanes.canon(n) for n in os.environ.get("ZUVO_ADV_COOLDOWN_OFF", "").replace(",", " ").split()}
     now = int(time.time()) if now is None else now
     out = []
     try:
@@ -183,11 +184,27 @@ def cooldowns(path, now=None):
     except OSError:
         return []
     rows = {}
-    # one row per (lane, model), the last one written wins — as the driver's awk keys them
+    # One row per canonical (lane, model), as LANE_AWK's hl_load keys them: an old-name row and a new-name row
+    # are one lane, the newest epoch wins, at equal epochs the row already under the canonical name. A raw
+    # `gemini` row before the cutoff is the retired CLI's, which the driver never cools: left out.
     for line in lines:
         f = line.split("\t")
-        if len(f) >= 4:
-            rows[(f[0], f[1])] = f
+        if len(f) < 4:
+            continue
+        ep = int(f[3]) if re.fullmatch(r"[0-9]{1,12}", f[3]) else None
+        try:
+            day = time.strftime("%Y-%m-%d", time.gmtime(ep)) if ep is not None else ""
+        except (OverflowError, OSError, ValueError):
+            day = ""
+        lane = zuvo_lanes.history_canon(f[0], day)
+        if lane == zuvo_lanes.GEMINI_CLI_RETIRED:
+            continue
+        key, e = (lane, f[1]), ep if ep is not None else -1
+        old = rows.get(key)
+        if old is not None and (e < old[0] or (e == old[0] and not (old[1] != lane and f[0] == lane))):
+            continue
+        rows[key] = (e, f[0], [lane] + f[1:])
+    rows = {k: v[2] for k, v in rows.items()}
     for key in sorted(rows):
         f = rows[key]
         if not re.fullmatch(r"[0-9]+", f[2]) or not re.fullmatch(r"[0-9]+", f[3]) or int(f[2]) < thr:

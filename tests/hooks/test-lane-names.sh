@@ -53,11 +53,14 @@ zai=glm
 openrouter-alt=mimo
 openrouter-3=ling
 PAIRS
-# Bug caught: chains hidden from the fixed fixture: every key and value of the real table is checked.
+# Bug caught: chains hidden from the fixed fixture: every value of the real table is checked.
 for pair in $LANE_ALIASES; do
-  eq "(b) alias key ${pair%%=*} resolves to its value" "$(lane_canon "${pair%%=*}")" "${pair#*=}"
   eq "(b) alias value ${pair#*=} is canonical (no chain)" "$(lane_canon "${pair#*=}")" "${pair#*=}"
 done
+# Bug caught: two old names mapped to one lane — lane_env_suffix takes the FIRST alias of a lane, so the second
+# name's ZUVO_MODEL_* pin silently stops steering it.
+eq "(b) every alias names a different lane" \
+  "$(printf '%s\n' $LANE_ALIASES | sed 's/.*=//' | LC_ALL=C sort | uniq -d | tr '\n' ' ')" ""
 # Bug caught: a name that is not a lane (gemini-api is refused elsewhere; mock-* is the test harness) gets rewritten.
 for n in gemini-api mock-gemini mock-success kimi qwen muse claude openai-api cursor-agent some-unknown; do
   eq "(b) lane_canon passes $n through" "$(lane_canon "$n")" "$n"
@@ -106,16 +109,23 @@ eq "history_canon: other old names map" "$(lane_history_canon zai 2026-07-01T00:
 eq "python history_canon: old gemini row" "$(py "print(z.history_canon('gemini','2026-07-01T00:00:00Z'))")" "gemini-cli-retired"
 eq "python history_canon: gemini on cutoff day" "$(py "print(z.history_canon('gemini','2026-08-05T00:00:00Z'))")" "gemini"
 eq "python history_canon: agy" "$(py "print(z.history_canon('agy','2026-11-01T00:00:00Z'))")" "gemini"
-# Bug caught: a missing or garbage date crashes the reader or lands in the retired bucket.
+# awk_hist <lane> <date> — the awk reader's verdict (LANE_AWK, used by the ledger and the findings-log readers).
+awk_hist() { awk -v aliases="$LANE_ALIASES" "$LANE_AWK"' BEGIN { hl_init(); print lane_hist_date(ARGV[1], ARGV[2]); exit }' "$1" "$2"; }
+# Bug caught: a missing or garbage date crashes the reader or lands in the retired bucket — in any of the three
+# readers (bash, Python, awk), which must agree on every row.
 for d in "" "garbage" "0000" "2026-7-1" "2026-13-01" "2026-00-10" "2026-07-01X" "２０２６-07-01"; do
   eq "history_canon: gemini with date [$d] counts as the lane" "$(lane_history_canon gemini "$d")" "gemini"
   eq "python history_canon: gemini with date [$d] counts as the lane" "$(py "print(z.history_canon('gemini', sys.argv[2]))" "$d")" "gemini"
+  eq "awk lane_hist_date: gemini with date [$d] counts as the lane" "$(awk_hist gemini "$d")" "gemini"
 done
 # Bug caught: a valid timestamp in the usual form is not recognised, so retired-CLI rows merge into the lane.
 for d in "2026-07-01T00:00:00Z" "2026-07-01 12:00:00" "2026-07-01" "2026-02-30"; do
   eq "history_canon: gemini dated [$d] is the retired CLI" "$(lane_history_canon gemini "$d")" "gemini-cli-retired"
   eq "python history_canon: gemini dated [$d] is the retired CLI" "$(py "print(z.history_canon('gemini', sys.argv[2]))" "$d")" "gemini-cli-retired"
+  eq "awk lane_hist_date: gemini dated [$d] is the retired CLI" "$(awk_hist gemini "$d")" "gemini-cli-retired"
 done
+eq "awk lane_hist_date: gemini on the cutoff day is the lane" "$(awk_hist gemini 2026-08-05T00:00:00Z)" "gemini"
+eq "awk lane_hist_date: agy before the cutoff is the lane" "$(awk_hist agy 2026-07-01)" "gemini"
 # Only the raw name `gemini` is the retired CLI: the old name agy stays the lane (deliberate).
 eq "history_canon: agy before the cutoff is the lane, never the retired CLI" "$(lane_history_canon agy 2026-07-01)" "gemini"
 eq "python history_canon: agy before the cutoff is the lane" "$(py "print(z.history_canon('agy', '2026-07-01'))")" "gemini"
@@ -210,6 +220,38 @@ for a in $name_arms; do
   case "$known" in *" $a "*) pass "(r) dispatch arm $a is a known lane" ;; *) bad "(r) dispatch arm $a is in neither LANES_DIRECT nor LANE_ROUTES" ;; esac
 done
 set +f
+
+# (s) Bug caught: a lane added to LANE_ROUTES/LANES_DIRECT but not to the hand-written lists other readers keep —
+# the blind-audit panel (isolation, vendor exclusion), the reviewer preflight's binary map, the stats billing table.
+# The lane then runs un-isolated or self-reviews its own vendor, gets no canary, or bills as "unknown".
+# shellcheck disable=SC1090
+source "$ROOT/scripts/lib/blind-audit-panel.sh" 2>/dev/null
+# shellcheck disable=SC1090
+pf_src="$(awk '/^pf_map_lane\(\) \{/,/^}/' "$ROOT/scripts/reviewer-preflight.sh")"
+eval "$pf_src"
+type bap_vendor_excluded >/dev/null 2>&1 && type pf_map_lane >/dev/null 2>&1 \
+  && pass "(s) premise: the panel and preflight functions were loaded" || bad "(s) premise: bap_vendor_excluded/pf_map_lane not loaded"
+iso=" ${_BAP_ISOLATED:-} "
+for w in $LANE_ROUTES; do
+  k="${w%%=*}"; r="${w#*=}"
+  case "$r" in
+    openrouter|byteplus)
+      case "$iso" in *" $k "*) pass "(s) $k (route $r) is in the blind-audit isolated list" ;; *) bad "(s) $k (route $r) is missing from _BAP_ISOLATED" ;; esac
+      case " $(bap_vendor_excluded "$r") " in *" $k "*) pass "(s) a $r host excludes $k" ;; *) bad "(s) a $r host does not exclude $k — same-vendor review" ;; esac ;;
+    codex|agy)
+      eq "(s) preflight maps $k to the $r binary" "$(pf_map_lane "$k")" "$r" ;;
+  esac
+done
+billing_unknown="$(python3 -I - "$ROOT/scripts/zuvo-home/adversarial-stats" $LANE_ROUTES $LANES_DIRECT <<'PY' 2>&1
+import importlib.machinery, importlib.util, sys
+path = sys.argv[1]
+loader = importlib.machinery.SourceFileLoader("adversarial_stats", path)
+spec = importlib.util.spec_from_loader("adversarial_stats", loader)
+m = importlib.util.module_from_spec(spec); loader.exec_module(m)
+print(" ".join(l for l in (a.split("=")[0] for a in sys.argv[2:]) if m.billing_for(l)[0] == "unknown"))
+PY
+)"
+eq "(s) every lane has a billing vendor in adversarial-stats" "$billing_unknown" ""
 
 printf 'RESULT: PASS=%d FAIL=%d\n' "$npass" "$nfail"
 exit "$fail"

@@ -168,8 +168,8 @@ Provider options:
   --exclude P      Skip provider P (e.g. host self-exclusion)
   --exclude-last P Cross-call rotation: skip P (caller threads providers_used[0]
                    from prior JSON). Stale value → stderr warning, proceeds.
-  --provider P     Auto: gpt-terra, gemini, cursor-agent, kimi, claude
-                   Manual: gpt-luna, codestral
+  --provider P     Auto: gemini, cursor-agent, claude, muse, kimi (+ gpt-terra in --mode blind-audit)
+                   Manual: gpt-terra, gpt-luna, codestral
                    Old lane names (agy, codex-5.3, zai, …) are accepted.
 
 Exit codes:
