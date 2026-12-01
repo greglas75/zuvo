@@ -354,7 +354,9 @@ isolated_path() {
   chmod +x "$TMPDIR_TEST/app/codex"
   export ZUVO_CODEX_APP_BIN="$TMPDIR_TEST/app/codex"
 
-  run bash -c "'$SCRIPT' --list-providers 2>/dev/null"
+  # Blind audit is the one mode that still adds the codex lane (gpt-terra left the default
+  # review roster 2026-12-01), so it is where the app channel shows.
+  run bash -c "'$SCRIPT' --list-providers --mode blind-audit 2>/dev/null"
   [ "$status" -eq 0 ]
   [ "$output" = "gpt-terra" ]
   [ ! -e "$TMPDIR_TEST/app.ran" ]
@@ -370,11 +372,15 @@ isolated_path() {
   [[ "$output" == *"AGY_DETECTED"* ]] || false
 }
 
-@test "detects codex when command exists" {
+@test "codex on PATH adds no default review lane; --provider gpt-terra still runs it" {
+  # Bug caught: terra creeping back into the default roster, or the lane lost along with it.
   create_mock "codex" "CODEX_DETECTED"
   isolated_path
 
-  run bash -c "echo '$SAMPLE_DIFF' | '$SCRIPT' --single"
+  run bash -c "'$SCRIPT' --list-providers 2>/dev/null"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  run bash -c "echo '$SAMPLE_DIFF' | '$SCRIPT' --provider gpt-terra"
   [ "$status" -eq 0 ]
   [[ "$output" == *"CODEX_DETECTED"* ]] || false
 }
@@ -383,6 +389,8 @@ isolated_path() {
   create_mock "agy" "AGY_MULTI"
   create_mock "codex" "CODEX_MULTI"
   isolated_path
+  # gpt-terra is out of the default roster, so the two-lane panel is named explicitly.
+  export ZUVO_REVIEW_TEST_PROVIDERS="gemini gpt-terra"
 
   run bash -c "echo '$SAMPLE_DIFF' | '$SCRIPT'"
   [ "$status" -eq 0 ]
@@ -399,7 +407,7 @@ isolated_path() {
 
 @test "single mode stops after first successful provider" {
   # The mock assignment encodes detect_providers()' order, which is the MEASURED ranking
-  # (cursor-agent > gemini > gpt-terra > claude > kimi — see docs/adversarial-providers.md).
+  # (cursor-agent > gemini > claude > muse > kimi — see docs/adversarial-providers.md).
   # With cursor-agent absent from the isolated PATH, the gemini lane (`agy` CLI) is the first candidate, so it is
   # the one that must answer and `codex` the one that must never be reached. This assertion
   # therefore pins two contracts at once: single mode stops at the first success, AND the
@@ -418,6 +426,7 @@ isolated_path() {
   create_failing_mock "mock-gemini"
   create_mock "codex" "CODEX_SURVIVED"
   isolated_path
+  export ZUVO_REVIEW_TEST_PROVIDERS="mock-gemini gpt-terra"
 
   run bash -c "echo '$SAMPLE_DIFF' | '$SCRIPT'"
   [ "$status" -eq 0 ]
@@ -472,6 +481,7 @@ isolated_path() {
   create_mock "agy" "G_RESULT"
   create_mock "codex" "C_RESULT"
   isolated_path
+  export ZUVO_REVIEW_TEST_PROVIDERS="gemini gpt-terra"
 
   run bash -c "echo '$SAMPLE_DIFF' | '$SCRIPT'"
   [ "$status" -eq 0 ]
