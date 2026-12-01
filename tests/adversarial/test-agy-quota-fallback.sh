@@ -426,6 +426,8 @@ if grep -qx 'Mock A (Medium)' "$CALLS" && grep -qx 'Mock B (Medium)' "$CALLS"; t
 else fail "the rotation never drew one of the two pool entries"; fi
 
 # ─── 17. a drawn model on quota cooldown gives way to the other pool model ─────
+# Through the driver, so ar_draw_agy_model sees the lanes module's stops: Neon is filtered out of the draw and
+# pick 1 lands on what is left.
 # Bug caught (review 2026-12-01): a spent Neon still drawn on half the runs — an account switch or a skipped lane
 # while Hydrogen had quota. The row must name the model that ran.
 start_test "agy.17 unpinned: a drawn model on cooldown runs the other pool model instead"

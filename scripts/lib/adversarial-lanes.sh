@@ -506,9 +506,9 @@ run_agy() {
   local _AGY_ROTATED=""   # one account switch per lane call
   primary="$(agy_pick_model)"   # the pin, else this run's draw from the pool (agy_model_pool)
   fallback="${ZUVO_AGY_FALLBACK_MODEL-${ZUVO_MODEL_AGY_FALLBACK-}}"
-  # Unpinned and the drawn model went out of quota during this run (the draw skips models already cooling): another
-  # pool model that is not, before an account switch or the fallback — the quota stop is per model. The row names
-  # the one that ran, so the next run that draws it reads its rows.
+  # Unpinned and the drawn model is cooling — a stop that started during this run (the draw skips models already
+  # cooling, unless every pool model was): another pool model that is not, before an account switch or the
+  # fallback — the quota stop is per model. The row names the one that ran, so the next run that draws it reads it.
   if [[ -z "$(agy_pinned_model)" ]] && _agy_on_cooldown "$primary" 2>/dev/null; then
     while IFS= read -r m; do
       if [[ "$m" != "$primary" ]] && ! _agy_on_cooldown "$m" 2>/dev/null; then
