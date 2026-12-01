@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # run-lane.sh <label> <provider> [ENV=value ...]
 #
-# Runs one driver lane (cursor-agent, codex-5.3, kimi, qwen, byteplus, claude, agy, muse, …) on the
+# Runs one driver lane (cursor-agent, gpt-terra, kimi, qwen, byteplus, claude, gemini, muse, …) on the
 # benchmark corpus through a FROZEN copy of adversarial-review.sh, one packet at a time, and records
 # per packet: subs/<label>-<id>.{out,err,art} and a row in subs/results-<label>.tsv
 # (provider group input status findings sec). Packets with a non-empty .out are skipped, so an
@@ -11,13 +11,15 @@
 # "luna high" and "luna max" under one label overwrite each other and one measurement poses as two.
 #
 #   run-lane.sh cursor-grok-4.7-high cursor-agent ZUVO_CURSOR_MODEL=grok-4.7-high
-#   run-lane.sh sol-light codex-5.3 ZUVO_MODEL_CODEX_53=gpt-6-sol ZUVO_CODEX_EFFORT_PRIMARY=none
+#   run-lane.sh sol-light gpt-terra ZUVO_MODEL_CODEX_53=gpt-6-sol ZUVO_CODEX_EFFORT_PRIMARY=none
 #   run-lane.sh tp-qwen3.8-max qwen ZUVO_ADV_QWEN=1 ZUVO_QWEN_MODEL=qwen3.8-max
 #   run-lane.sh glm-5.3-flash-byteplus byteplus
 #
 # Env: BENCH_HOME (default ~/.zuvo/bench); ADV = REQUIRED frozen driver copy (runbook pitfall 1 —
 # the live repo driver and ~/.zuvo/adversarial-review are refused); BENCH_TIMEOUT (default 900 s,
 # the same for every lane so a timeout means the same thing everywhere).
+# The provider goes to the driver as typed (a FROZEN driver may know only the old name); the canonical name only
+# matches its row in the artifact. <label> names a run, not a lane, and is never canonicalized.
 set -uo pipefail
 
 LAB="${1:-}"; PROV="${2:-}"
@@ -25,6 +27,20 @@ if [ -z "$LAB" ] || [ -z "$PROV" ]; then
   echo "usage: run-lane.sh <label> <provider> [ENV=value ...]" >&2; exit 2
 fi
 shift 2
+# Lane table, loaded by path; without it old and new names would count as two lanes, so a missing file stops the run.
+_real() { python3 -c 'import os,sys;print(os.path.realpath(os.path.expanduser(sys.argv[1])))' "$1"; }
+_lanes_py=""
+for _c in "$(dirname "$(_real "$0")")/../zuvo-home/zuvo_lanes.py" "$HOME/.zuvo/zuvo_lanes.py"; do
+  [ -f "$_c" ] && { _lanes_py="$_c"; break; }
+done
+[ -n "$_lanes_py" ] || { echo "ERROR: zuvo_lanes.py missing — reinstall (./scripts/install.sh)" >&2; exit 1; }
+_lane_py() {
+  local src="$1"; shift
+  python3 -c 'import importlib.util as u, sys
+s = u.spec_from_file_location("zuvo_lanes", sys.argv[1]); lanes = u.module_from_spec(s); s.loader.exec_module(lanes)
+exec(sys.argv[2])' "$_lanes_py" "$src" "$@"
+}
+PROV_CANON=$(_lane_py 'print(lanes.canon(sys.argv[3]))' "$PROV") || { echo "ERROR: zuvo_lanes.py cannot be loaded — reinstall (./scripts/install.sh)" >&2; exit 1; }
 case "$LAB" in */*|*" "*|*"	"*) echo "run-lane.sh: label must not contain '/', spaces or tabs: $LAB" >&2; exit 2 ;; esac
 for kv in "$@"; do
   case "$kv" in [A-Z_]*=*) ;; *) echo "run-lane.sh: extra arguments must be ENV=value, got: $kv" >&2; exit 2 ;; esac
@@ -35,7 +51,6 @@ D="${BENCH_HOME:-$HOME/.zuvo/bench}"
 ADV="${ADV:-}"
 [ -n "$ADV" ] || { echo "run-lane.sh: set ADV to a FROZEN copy of adversarial-review.sh" >&2; exit 2; }
 [ -f "$ADV" ] || { echo "run-lane.sh: ADV=$ADV does not exist" >&2; exit 2; }
-_real() { python3 -c 'import os,sys;print(os.path.realpath(os.path.expanduser(sys.argv[1])))' "$1"; }
 _here=$(cd "$(dirname "$0")/.." && pwd)
 for live in "$_here/adversarial-review.sh" "$HOME/.zuvo/adversarial-review"; do
   if [ -e "$live" ] && [ "$(_real "$ADV")" = "$(_real "$live")" ]; then
@@ -90,9 +105,9 @@ PY
   [ -f "$diff" ] || { echo "run-lane.sh: packet $iid has no diff (sel.json path nor judge2/$iid/CODE.diff)" >&2; exit 3; }
   # Resume on the RECORDED status, not on a non-empty .out: the driver writes its report header
   # even when the provider never answered, and that packet was never retried. `none` = no provider
-  # outcome at all (infrastructure) → run again; ok / timeout / empty / failed are results → keep.
+  # outcome at all (infrastructure) or `parse-error` (harness fault) → run again; ok / timeout / empty / failed → keep.
   last=$(awk -F'\t' -v id="$iid" 'NR>1 && $3==id {s=$4} END {print s}' "$OUT")
-  if [ -n "$last" ] && [ "$last" != "none" ] && [ -s "$S/$LAB-$iid.out" ]; then continue; fi
+  if [ -n "$last" ] && [ "$last" != "none" ] && [ "$last" != "parse-error" ] && [ -s "$S/$LAB-$iid.out" ]; then continue; fi
   rm -f "$S/$LAB-$iid.art"       # a re-run must not read the previous attempt's outcome
   t0=$(date +%s)
   # Each call is its own review session (the caller's ZUVO_ADV_SESSION=… in "$@" still wins). Without one the driver
@@ -103,7 +118,18 @@ PY
     bash "$ADV" --provider "$PROV" --mode code --artifact "$S/$LAB-$iid.art" \
     < "$diff" > "$S/$LAB-$iid.out" 2>"$S/$LAB-$iid.err"
   t1=$(date +%s)
-  st=$(awk -F= -v p="$PROV" '/^provider_outcomes=/{n=split($2,a,","); for(i=1;i<=n;i++){split(a[i],b,":"); if(b[1]==p){print b[2]; exit}}}' "$S/$LAB-$iid.art" 2>/dev/null)
+  # Missing artifact = `none`; a parser failure = `parse-error` (reason in <label>-<id>.parse.err).
+  st=$(_lane_py '
+import os
+if not os.path.isfile(sys.argv[4]):
+    raise SystemExit
+for line in open(sys.argv[4], errors="ignore"):
+    if line.startswith("provider_outcomes="):
+        for item in line.rstrip("\n").split("=", 1)[1].split(","):
+            name, _, kind = item.partition(":")
+            if lanes.canon(name) == sys.argv[3]:
+                print(kind.split(":")[0]); raise SystemExit
+        break' "$PROV_CANON" "$S/$LAB-$iid.art" 2>"$S/$LAB-$iid.parse.err") || st=parse-error
   fnd=$(awk -F= '/^total_findings=/{print $2; exit}' "$S/$LAB-$iid.art" 2>/dev/null)
   printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$LAB" "$grp" "$iid" "${st:-none}" "${fnd:-0}" "$((t1-t0))" >> "$OUT"
   echo "$LAB $iid ${st:-none} findings=${fnd:-0} $((t1-t0))s"

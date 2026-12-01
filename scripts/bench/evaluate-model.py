@@ -17,10 +17,24 @@ import glob
 import os
 import re
 import sys
+from importlib import util as _importlib_util
+
+# A model label read from the verdict files may still carry an old lane name; the lane table (loaded by path,
+# so no same-named module shadows it) maps it to the current one. Without the table the run stops, rather than count one lane twice.
+for _cand in (os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "zuvo-home", "zuvo_lanes.py"),
+              os.path.expanduser("~/.zuvo/zuvo_lanes.py")):
+    if os.path.isfile(_cand):
+        _spec = _importlib_util.spec_from_file_location("zuvo_lanes", _cand)
+        lanes = _importlib_util.module_from_spec(_spec)
+        _spec.loader.exec_module(lanes)
+        break
+else:
+    sys.exit("ERROR: zuvo_lanes.py missing — reinstall (./scripts/install.sh)")
 
 BENCH = os.path.expanduser(os.environ.get("BENCH_HOME", "~/.zuvo/bench"))
 PKG = os.path.join(BENCH, "judge2")
-OTHERS = {"cursor-agent", "codex-5.3", "gpt-5.4", "kimi", "z-ai/glm-5.3", "qwen/qwen3.8-flash"}
+# Canonical by construction: each name goes through the lane table, so a rename cannot drop a lane from the set.
+OTHERS = {lanes.canon(m) for m in ("cursor-agent", "gpt-terra", "gpt-5.4", "kimi", "z-ai/glm-5.3", "qwen/qwen3.8-flash")}
 PACKET_SOURCES = ("VERDICT_OPUS.tsv", "VERDICT_TOPUP.tsv")
 
 # The driver wraps every CLI-lane answer in a report header/footer. A wrapped "NO ISSUES FOUND."
@@ -170,7 +184,7 @@ def main(argv):
     n_packets = len(packet_ids())
     # The reference set never contains the candidate: "kimi" judged again later was being
     # compared with its own round-1 verdicts and showed almost no marginal coverage.
-    others, _, _ = from_packets(lambda m: m in OTHERS and m != label)
+    others, _, _ = from_packets(lambda m: lanes.canon(m) in OTHERS and lanes.canon(m) != lanes.canon(label))
     cand, cand_fp, cand_inputs = defects(label)
 
     print(f"Kandydat: {label}")
