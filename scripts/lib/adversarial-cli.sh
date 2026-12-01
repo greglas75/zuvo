@@ -305,7 +305,7 @@ Environment variables:
                            only Gemini lane this script supports (Google killed the free `gemini` CLI
                            for individuals — IneligibleTierError).
                            Display name from 'agy models'. Setting it (or ZUVO_MODEL_AGY) pins ONE model;
-                           unset, each call draws at random from ZUVO_MODEL_AGY_POOL ('|'-separated,
+                           unset, each run draws at random from ZUVO_MODEL_AGY_POOL ('|'-separated,
                            default "Gemini 4 Hydrogen (Medium)|Gemini 4 Neon (Medium)").
                            3.1 Pro is NOT a deeper alternative here: measured 7/20 answered
                            vs 20/20 for Flash, at 3.5x the latency. See model-registry.sh.

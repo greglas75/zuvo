@@ -648,30 +648,48 @@ review_access_name() {
 agy_pinned_model() { printf '%s' "${ZUVO_AGY_MODEL:-${ZUVO_MODEL_AGY:-}}"; }
 
 # agy_model_pool — the models the agy lane rotates between when nothing pins it, one per line, from the
-# '|'-separated ZUVO_MODEL_AGY_POOL (model-registry.sh says why these two). Blank entries are dropped.
+# '|'-separated ZUVO_MODEL_AGY_POOL (model-registry.sh says why these two). Entries are trimmed, blank ones
+# dropped; split by `read -a`, never an unquoted expansion, so an entry with * ? or [ stays literal. A pool
+# with no entry left yields the one default, so every caller sees the same model (status always 0).
 agy_model_pool() {
-  local pool="${ZUVO_MODEL_AGY_POOL:-Gemini 4 Hydrogen (Medium)|Gemini 4 Neon (Medium)}" m
-  local IFS='|'
-  for m in $pool; do
+  local pool="${ZUVO_MODEL_AGY_POOL:-Gemini 4 Hydrogen (Medium)|Gemini 4 Neon (Medium)}" m n=0
+  local -a parts=()
+  IFS='|' read -r -a parts <<< "$pool" || true
+  for m in ${parts[@]+"${parts[@]}"}; do
     m="${m#"${m%%[![:space:]]*}"}"; m="${m%"${m##*[![:space:]]}"}"
-    [[ -n "$m" ]] && printf '%s\n' "$m"
+    [[ -n "$m" ]] || continue
+    printf '%s\n' "$m"; n=$((n + 1))
   done
+  [[ "$n" -gt 0 ]] || printf '%s\n' "Gemini 4 Hydrogen (Medium)"
+  return 0
 }
 
-# agy_pick_model — the model ONE agy call runs: the pin when there is one, else a uniformly random pool entry.
-# Called once per lane call (run_agy); lane_model agy stays deterministic (the pin, else the pool's first) for
-# the callers that ask before a run. Under the test harness ZUVO_TEST_AGY_PICK=<index> fixes the draw.
-agy_pick_model() {
-  local pin pool=() m i
-  pin="$(agy_pinned_model)"
-  if [[ -n "$pin" ]]; then printf '%s\n' "$pin"; return 0; fi
+# _agy_draw_pool — one uniformly random pool entry. Under the test harness ZUVO_TEST_AGY_PICK=<index> fixes it.
+_agy_draw_pool() {
+  local -a pool=()
+  local m i
   while IFS= read -r m; do pool+=("$m"); done < <(agy_model_pool)
-  if [[ ${#pool[@]} -eq 0 ]]; then printf '%s\n' "Gemini 4 Hydrogen (Medium)"; return 0; fi
   i=$(( RANDOM % ${#pool[@]} ))
-  if [[ -n "${ZUVO_ADVERSARIAL_TEST_HARNESS:-}" && "${ZUVO_TEST_AGY_PICK:-}" =~ ^[0-9]+$ ]]; then
+  if [[ "${ZUVO_ADVERSARIAL_TEST_HARNESS:-}" == "1" && "${ZUVO_TEST_AGY_PICK:-}" =~ ^[0-9]+$ ]]; then
     i=$(( ZUVO_TEST_AGY_PICK % ${#pool[@]} ))
   fi
   printf '%s\n' "${pool[$i]}"
+}
+
+# ONE draw per driver run, taken here in the main shell when this module loads — not one per call. Every
+# reader of the lane's model must agree on it: the health bench and the cooldown rows look the (lane, model)
+# pair up through ledger_model BEFORE the run, the failure is recorded under the model that ran AFTER it. A
+# draw per call let a failing Neon be recorded as agy@Neon while the bench checked agy@Hydrogen, so the lane
+# was never benched (review 2026-12-01). Runs are what rotate: half of them on each model.
+_AGY_DRAW="$(_agy_draw_pool)"
+
+# agy_pick_model — the model the agy lane runs: the pin when there is one (read at call time: --model and the
+# bench set it after this module loaded), else this run's draw. lane_model agy, the bench and run_agy all ask it.
+agy_pick_model() {
+  local pin
+  pin="$(agy_pinned_model)"
+  if [[ -n "$pin" ]]; then printf '%s\n' "$pin"; return 0; fi
+  if [[ -n "${_AGY_DRAW:-}" ]]; then printf '%s\n' "$_AGY_DRAW"; else _agy_draw_pool; fi
 }
 
 # lane_model <lane> — the model a lane is CONFIGURED to run: its env variable, which model-registry.sh sets to
@@ -681,7 +699,7 @@ lane_model() {
   case "$1" in
     codex-5.4)    echo "${ZUVO_MODEL_CODEX_ALT:-gpt-6-luna}" ;;
     codex-5.3)    echo "${ZUVO_MODEL_CODEX_53:-gpt-6.1-terra}" ;;
-    agy)          local _pin; _pin="$(agy_pinned_model)"; if [[ -n "$_pin" ]]; then echo "$_pin"; else agy_model_pool | head -n 1; fi ;;
+    agy)          agy_pick_model ;;
     openrouter)   echo "${ZUVO_OPENROUTER_MODEL:-${ZUVO_MODEL_OPENROUTER:-z-ai/glm-5.3-flashx}}" ;;
     openrouter-alt) echo "${ZUVO_MODEL_OPENROUTER_ALT:-xiaomi/mimo-v2.6-flash}" ;;
     openrouter-3) echo "${ZUVO_MODEL_OPENROUTER_3:-inclusionai/ling-3.1-flash}" ;;

@@ -202,8 +202,9 @@ ZUVO_MODEL_CODEX_REVIEW_ALT="${ZUVO_MODEL_CODEX_REVIEW_ALT:-$ZUVO_MODEL_CODEX_AL
 # Hydrogen Low said "no issues" on 9/20 diffs. $ = tokens x the
 # OpenRouter list price — agy runs on the Antigravity subscription, so it is quota spent, not a bill.
 #
-# Hydrogen (Medium) AND Neon (Medium) since 2026-12-01 (owner's decision) — each agy call draws one of the two at
-# random (agy_pick_model). Same 20 diffs, same Opus judge, reference set 215, run 2026-11-30:
+# Hydrogen (Medium) AND Neon (Medium) since 2026-12-01 (owner's decision) — each driver run draws one of the two
+# at random (_AGY_DRAW in adversarial-providers.sh: one per run, so the health bench and the log agree on it).
+# Same 20 diffs, same Opus judge, reference set 215, run 2026-11-30:
 #                         unique over others(215)  precision  REAL/FP  "no issues"  avg/diff
 #   Neon Low                       17                  94%      49/3       4/20        46s
 #   Neon Medium                    25                  94%      81/5       3/20       102s
@@ -214,7 +215,7 @@ ZUVO_MODEL_CODEX_REVIEW_ALT="${ZUVO_MODEL_CODEX_REVIEW_ALT:-$ZUVO_MODEL_CODEX_AL
 # Empty here on purpose: a default would read as a pin.
 ZUVO_MODEL_AGY="${ZUVO_MODEL_AGY-}"
 ZUVO_MODEL_AGY_POOL="${ZUVO_MODEL_AGY_POOL:-Gemini 4 Hydrogen (Medium)|Gemini 4 Neon (Medium)}"
-# Same value as the default. High is not deeper in what the set gains (+4 over Medium, inside the noise) and costs
+# Fixed to Hydrogen Medium, NOT the rotation (it was the lane's default when this was written). High is not deeper in what the set gains (+4 over Medium, inside the noise) and costs
 # 2.3x the time, so pointing the DEEP lane at it buys latency, not coverage.
 ZUVO_MODEL_AGY_DEEP="${ZUVO_MODEL_AGY_DEEP:-Gemini 4 Hydrogen (Medium)}"
 # FALLBACK, used only when the primary model above is out of quota. Antigravity meters each
