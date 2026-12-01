@@ -31,6 +31,62 @@ lanes_filter() {
   printf '%s' "$out"
 }
 
+# Lane names: old names (agy, codex-5.3, ...) stay accepted as aliases; entry points canonicalize them.
+# Transport decisions (plan endpoint, billing, plan-host guard) ask lane_route, never the lane's name.
+# zuvo_lanes.py mirrors both tables. Comparisons use test builtins: shopt nocasematch must not change a lane.
+LANE_ALIASES="agy=gemini codex-5.3=gpt-terra codex-5.4=gpt-luna byteplus-alt=deepseek zai=glm openrouter-alt=mimo openrouter-3=ling"
+LANE_ROUTES="gpt-terra=codex gpt-luna=codex gemini=agy byteplus=byteplus deepseek=byteplus byteplus-3=byteplus glm=zai openrouter=openrouter mimo=openrouter ling=openrouter openrouter-4=openrouter openrouter-mini=openrouter openrouter-5=openrouter"
+
+# _lane_kv <table> <key> — the value of <key> in a `k=v k=v` table; status 1 when absent.
+_lane_kv() {
+  local w noglob=0 rc=1 IFS=$' \t\n'
+  case $- in *f*) noglob=1 ;; esac
+  set -f
+  for w in $1; do
+    [ "${w%%=*}" = "$2" ] && { printf '%s' "${w#*=}"; rc=0; break; }
+  done
+  [[ "$noglob" -eq 1 ]] || set +f
+  return "$rc"
+}
+
+lane_canon() { _lane_kv "$LANE_ALIASES" "$1" || printf '%s' "$1"; }
+
+# lanes_canon <list> — lane_canon over a space-separated list; "agy *" stays two words.
+lanes_canon() {
+  local l out="" noglob=0 IFS=$' \t\n'
+  case $- in *f*) noglob=1 ;; esac
+  set -f
+  for l in $1; do out="${out:+$out }$(lane_canon "$l")"; done
+  [[ "$noglob" -eq 1 ]] || set +f
+  printf '%s' "$out"
+}
+
+# lane_route <lane> — a TRANSPORT (mock-* -> mock), never a lane identity: do not pass it to per-lane lookups.
+# An unknown lane routes to itself, matching no transport rule.
+lane_route() {
+  local c
+  c="$(lane_canon "$1")"
+  [ "${c:0:5}" = "mock-" ] && { printf 'mock'; return 0; }
+  _lane_kv "$LANE_ROUTES" "$c" || printf '%s' "$c"
+}
+
+# _lane_before_cutoff <date> — true for a full ASCII YYYY-MM-DD (then end, `T` or a space) before the cutoff.
+_lane_before_cutoff() {
+  local LC_ALL=C nocase=0 re='^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])($|[T ])' rc=1
+  shopt -q nocasematch && nocase=1
+  shopt -u nocasematch
+  [[ "$1" =~ $re ]] && [[ "${1:0:10}" < "2026-08-05" ]] && rc=0
+  [[ "$nocase" -eq 0 ]] || shopt -s nocasematch
+  return "$rc"
+}
+
+# lane_history_canon <lane> <iso-date> — only the raw name `gemini` before the cutoff is the retired CLI
+# (the old name `agy` is the Antigravity lane at any date). A missing or malformed date counts as after it.
+lane_history_canon() {
+  if [ "$1" = gemini ] && _lane_before_cutoff "${2:-}"; then printf 'gemini-cli-retired'; return 0; fi
+  lane_canon "$1"
+}
+
 ar_init_failure_cache() {
 # Run-scoped provider-failure cache. A rotation is N separate invocations of this script, so a
 # provider whose auth/subscription is dead costs the full per-provider timeout on EVERY pass
