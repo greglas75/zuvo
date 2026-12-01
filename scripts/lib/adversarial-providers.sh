@@ -654,6 +654,7 @@ agy_pinned_model() { printf '%s' "${ZUVO_AGY_MODEL:-${ZUVO_MODEL_AGY:-}}"; }
 agy_model_pool() {
   local pool="${ZUVO_MODEL_AGY_POOL:-Gemini 4 Hydrogen (Medium)|Gemini 4 Neon (Medium)}" m n=0
   local -a parts=()
+  pool="${pool//$'\n'/|}"   # read reads ONE line: a newline in the value separates entries too
   IFS='|' read -r -a parts <<< "$pool" || true
   for m in ${parts[@]+"${parts[@]}"}; do
     m="${m#"${m%%[![:space:]]*}"}"; m="${m%"${m##*[![:space:]]}"}"
@@ -664,11 +665,17 @@ agy_model_pool() {
   return 0
 }
 
-# _agy_draw_pool — one uniformly random pool entry. Under the test harness ZUVO_TEST_AGY_PICK=<index> fixes it.
+# _agy_draw_pool — one uniformly random pool entry, among those not on quota cooldown once the lanes module (which
+# keeps the stops) is loaded; all cooling -> the whole pool. Under the test harness ZUVO_TEST_AGY_PICK=<index>
+# fixes it.
 _agy_draw_pool() {
-  local -a pool=()
+  local -a pool=() live=()
   local m i
   while IFS= read -r m; do pool+=("$m"); done < <(agy_model_pool)
+  if declare -F _agy_on_cooldown >/dev/null; then
+    for m in "${pool[@]}"; do _agy_on_cooldown "$m" 2>/dev/null || live+=("$m"); done
+    [[ ${#live[@]} -eq 0 ]] || pool=("${live[@]}")
+  fi
   i=$(( RANDOM % ${#pool[@]} ))
   if [[ "${ZUVO_ADVERSARIAL_TEST_HARNESS:-}" == "1" && "${ZUVO_TEST_AGY_PICK:-}" =~ ^[0-9]+$ ]]; then
     i=$(( ZUVO_TEST_AGY_PICK % ${#pool[@]} ))
@@ -676,15 +683,17 @@ _agy_draw_pool() {
   printf '%s\n' "${pool[$i]}"
 }
 
-# ONE draw per driver run, taken here in the main shell when this module loads — not one per call. Every
-# reader of the lane's model must agree on it: the health bench and the cooldown rows look the (lane, model)
-# pair up through ledger_model BEFORE the run, the failure is recorded under the model that ran AFTER it. A
-# draw per call let a failing Neon be recorded as agy@Neon while the bench checked agy@Hydrogen, so the lane
-# was never benched (review 2026-12-01). Runs are what rotate: half of them on each model.
-_AGY_DRAW="$(_agy_draw_pool)"
+# ar_draw_agy_model — the driver's phase that takes this run's ONE draw, in the main shell, after the options are
+# read and every module is loaded (the cooldown stops live in the lanes module). Every reader of the lane's model
+# must agree on it: the health bench and the cooldown rows look the (lane, model) pair up through ledger_model
+# BEFORE the run. A draw per call let a failing Neon be recorded as agy@Neon while every run's bench checked
+# agy@Hydrogen (the pool's first), so Neon was never benched (review 2026-12-01). With one draw per run, the next
+# run that draws Neon reads Neon's rows. Runs, not calls, rotate. The lane subshells inherit _AGY_DRAW.
+ar_draw_agy_model() { _AGY_DRAW="$(_agy_draw_pool)"; }
 
 # agy_pick_model — the model the agy lane runs: the pin when there is one (read at call time: --model and the
-# bench set it after this module loaded), else this run's draw. lane_model agy, the bench and run_agy all ask it.
+# bench set it), else this run's draw; a caller outside the driver (no draw taken) gets a fresh one.
+# lane_model agy, the bench and run_agy all ask it.
 agy_pick_model() {
   local pin
   pin="$(agy_pinned_model)"

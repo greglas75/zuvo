@@ -448,3 +448,6 @@ for pick in 0 1; do
   m=$([[ $pick == 0 ]] && echo "Gemini 4 Hydrogen (Medium)" || echo "Gemini 4 Neon (Medium)")
   assert_eq "$m|$m|$m" "$got" "draw $pick: one model everywhere"
 done
+got=$(env -u ZUVO_AGY_MODEL -u ZUVO_MODEL_AGY HOME="$AGYHOME" ZUVO_MODEL_AGY_POOL=$'\nMock A (Medium)\nMock B (Medium)|' \
+  bash -c '. "$1/lib/adversarial-providers.sh"; agy_model_pool | tr "\n" "/"' _ "$(dirname "$ADV")" 2>/dev/null)
+assert_eq "Mock A (Medium)/Mock B (Medium)/" "$got" "a newline in the pool separates entries — none lost to the default"

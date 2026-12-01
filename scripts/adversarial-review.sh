@@ -281,7 +281,7 @@ client_available() {
 AR_MODULES="adversarial-cli.sh adversarial-ledger.sh adversarial-input.sh adversarial-packing.sh adversarial-prompt.sh
   adversarial-providers.sh adversarial-lanes.sh adversarial-lanes-http.sh adversarial-dispatch.sh
   adversarial-run.sh adversarial-blind-audit.sh adversarial-agreement.sh adversarial-report.sh"
-AR_REQUIRED_FNS="ar_init_options ar_init_failure_cache ar_parse_args ar_reconcile_append_artifact
+AR_REQUIRED_FNS="ar_init_options ar_init_failure_cache ar_draw_agy_model ar_parse_args ar_reconcile_append_artifact
   ar_init_findings_ledger ar_cmd_record_disposition ar_cmd_effectiveness ar_resolve_provider_env
   ar_validate_mode ar_ba_setup ar_check_plan_budget ar_guard_file_list ar_collect_input
   ar_set_input_cap ar_set_chunk_boundary ar_check_material ar_emit_chunk_plan ar_check_pass_cap ar_omit_oversized_content
@@ -377,6 +377,7 @@ ar_init_findings_ledger           # ledger
 ar_cmd_record_disposition         # ledger
 ar_cmd_effectiveness              # ledger
 ar_resolve_provider_env           # cli
+ar_draw_agy_model                 # providers
 ar_validate_mode                  # cli
 ar_ba_setup                       # blind-audit
 ar_check_plan_budget              # cli
