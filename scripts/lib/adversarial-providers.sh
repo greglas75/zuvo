@@ -35,6 +35,10 @@ lanes_filter() {
 # Transport decisions (plan endpoint, billing, plan-host guard) ask lane_route, never the lane's name.
 # zuvo_lanes.py mirrors both tables. Comparisons use test builtins: shopt nocasematch must not change a lane.
 LANE_ALIASES="agy=gemini codex-5.3=gpt-terra codex-5.4=gpt-luna byteplus-alt=deepseek zai=glm openrouter-alt=mimo openrouter-3=ling"
+# Rows under the raw name `gemini` older than this are the retired gemini CLI's (lane_history_canon, LANE_AWK).
+# The epoch is the date at 00:00 UTC; a test checks the two agree.
+LANE_GEMINI_CLI_CUTOFF_DATE="2026-08-05"
+LANE_GEMINI_CLI_CUTOFF_EPOCH=1785888000
 LANE_ROUTES="gpt-terra=codex gpt-luna=codex gemini=agy byteplus=byteplus deepseek=byteplus byteplus-3=byteplus glm=zai openrouter=openrouter mimo=openrouter ling=openrouter openrouter-4=openrouter openrouter-mini=openrouter openrouter-5=openrouter"
 
 # _lane_kv <table> <key> — the value of <key> in a `k=v k=v` table; status 1 when absent.
@@ -86,7 +90,7 @@ _lane_before_cutoff() {
   local LC_ALL=C nocase=0 re='^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])($|[T ])' rc=1
   shopt -q nocasematch && nocase=1
   shopt -u nocasematch
-  [[ "$1" =~ $re ]] && [[ "${1:0:10}" < "2026-08-05" ]] && rc=0
+  [[ "$1" =~ $re ]] && [[ "${1:0:10}" < "$LANE_GEMINI_CLI_CUTOFF_DATE" ]] && rc=0
   [[ "$nocase" -eq 0 ]] || shopt -s nocasematch
   return "$rc"
 }
@@ -97,6 +101,43 @@ lane_history_canon() {
   if [ "$1" = gemini ] && _lane_before_cutoff "${2:-}"; then printf 'gemini-cli-retired'; return 0; fi
   lane_canon "$1"
 }
+
+# LANE_AWK — awk functions for history readers; the program takes -v aliases="$LANE_ALIASES", calls hl_init(), and
+# runs under LC_ALL=C. The cutoff is lane_history_canon's: a date in the findings log, an epoch in the health ledger.
+# hl_load: one row per canonical (lane, model), the newest epoch winning the whole row. At equal epochs the row
+# already under the canonical name wins, else the first row read (two rows of one spelling: newest, then first).
+# An old name of gemini (agy) dated before the cutoff is stored at the cutoff, so a rewritten row is never read back
+# as the retired CLI's. HL_RENAMED: some row's lane is not its canonical name. HL_READ_ERR: the read failed (or the
+# file is missing): what was loaded may be partial.
+LANE_AWK='
+function hl_init(   n, i, a, kv) {
+  n = split(aliases, a, " "); for (i = 1; i <= n; i++) { split(a[i], kv, "="); HL_A[kv[1]] = kv[2] }
+  HL_CUT_DATE = "'"$LANE_GEMINI_CLI_CUTOFF_DATE"'"; HL_CUT_EPOCH = '"$LANE_GEMINI_CLI_CUTOFF_EPOCH"'
+}
+function lane_canon_awk(l) { return (l in HL_A) ? HL_A[l] : l }
+# Findings-log dates are written in UTC (date -u), so comparing the date part needs no offset.
+function lane_date_before_cutoff(d,   r) {
+  r = substr(d, 11, 1)
+  return (substr(d, 1, 10) ~ /^[0-9][0-9][0-9][0-9]-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/) && (r == "" || r == "T" || r == " ") && (substr(d, 1, 10) < HL_CUT_DATE)
+}
+function lane_epoch_before_cutoff(e) { return e ~ /^[0-9]+$/ && e + 0 < HL_CUT_EPOCH }
+function lane_hist_date(l, d) { return (l == "gemini" && lane_date_before_cutoff(d)) ? "gemini-cli-retired" : lane_canon_awk(l) }
+function lane_hist_epoch(l, e) { return (l == "gemini" && lane_epoch_before_cutoff(e)) ? "gemini-cli-retired" : lane_canon_awk(l) }
+function hl_load(file,   l, n, f, c, k, e, i, rc) {
+  while ((rc = (getline l < file)) > 0) {
+    n = split(l, f, "\t"); if (n < 4) continue
+    c = lane_hist_epoch(f[1], f[4]); k = c SUBSEP f[2]; e = f[4] + 0
+    if (f[1] != c) HL_RENAMED = 1
+    if ((k in HL_ROW) && (e < HL_E[k] || (e == HL_E[k] && !(HL_RAW[k] != c && f[1] == c)))) continue
+    # Compared on the epoch as written; only the emitted row carries the clamped one.
+    if (f[1] != "gemini" && c == "gemini" && lane_epoch_before_cutoff(f[4])) f[4] = HL_CUT_EPOCH
+    l = c; for (i = 2; i <= n; i++) l = l "\t" f[i]
+    HL_ROW[k] = l; HL_E[k] = e; HL_RAW[k] = f[1]
+  }
+  if (rc < 0) HL_READ_ERR = 1
+  close(file)
+}
+'
 
 ar_init_failure_cache() {
 # Run-scoped provider-failure cache. A rotation is N separate invocations of this script, so a
@@ -925,26 +966,26 @@ _ar_cooldown_rows() {
   max="$(_ar_cooldown_cap)"
   for p in $PROVIDERS; do pairs="${pairs}${p}	$(ledger_model "$p")
 "; done
-  printf '%s' "$pairs" | awk -F'\t' -v thr="$thr" -v base="$base" -v max="$max" -v now="$(date +%s)" \
-      -v hf="$PROVIDER_HEALTH_FILE" '
-    BEGIN{ while((getline l < hf) > 0){ n=split(l, f, "\t")
-             if(n<4 || f[3]+0 < thr) continue
+  printf '%s' "$pairs" | LC_ALL=C awk -F'\t' -v thr="$thr" -v base="$base" -v max="$max" -v now="$(date +%s)" \
+      -v hf="$PROVIDER_HEALTH_FILE" -v aliases="$LANE_ALIASES" "$LANE_AWK"'
+    BEGIN{ hl_init(); hl_load(hf)
+           for(k in HL_ROW){ n=split(HL_ROW[k], f, "\t")
+             if(f[3]+0 < thr) continue
              last = (n>=5 ? f[5] : "")
              # A row dated after now (the clock was set back) cools nothing.
              if(last == "probe-ok" || f[4]+0 > now) continue
              w = base; for(i = thr; i < f[3]+0 && w < max; i++) w *= 2
              if(w > max || last == "auth") w = max
-             k = f[1] SUBSEP f[2]
              st[k] = ((now - f[4]) < w) ? "cool" : "probe"; un[k] = f[4] + w; ts[k] = f[4]+0
-             rs[k] = (f[3]+0) " x " (last == "" ? "failure" : last) }
-           close(hf) }
-    NF>=2 && (($1 SUBSEP $2) in st) { k=$1 SUBSEP $2; print $1 "\t" st[k] "\t" un[k] "\t" rs[k] "\t" ts[k] }'
+             rs[k] = (f[3]+0) " x " (last == "" ? "failure" : last) } }
+    NF>=2 { k = lane_canon_awk($1) SUBSEP $2; if (k in st) print $1 "\t" st[k] "\t" un[k] "\t" rs[k] "\t" ts[k] }'
 }
 
 # _ar_cooldown_row_now <lane> — the pair's ledger row as it is NOW: "<count> TAB <epoch> TAB <last>".
 _ar_cooldown_row_now() {
-  awk -F'\t' -v l="$1" -v m="$(ledger_model "$1")" '$1==l && $2==m { print $3 "\t" $4 "\t" $5; exit }' \
-    "$PROVIDER_HEALTH_FILE" 2>/dev/null
+  LC_ALL=C awk -F'\t' -v l="$1" -v m="$(ledger_model "$1")" -v hf="$PROVIDER_HEALTH_FILE" -v aliases="$LANE_ALIASES" "$LANE_AWK"'
+    BEGIN { hl_init(); hl_load(hf); k = lane_canon_awk(l) SUBSEP m
+            if (k in HL_ROW) { split(HL_ROW[k], f, "\t"); print f[3] "\t" f[4] "\t" f[5] } }'
 }
 
 # _ar_cooldown_slug <lane> — the (lane, model) pair as a file-name part: lock and result files.
@@ -1145,18 +1186,18 @@ if [[ "${ZUVO_PROVIDER_BENCH:-1}" == "1" && -s "$PROVIDER_HEALTH_FILE" && -n "$P
   # Column 5 (last outcome) is OPTIONAL: rows written before it existed have four fields and
   # get the soft cooldown, which is the safe direction — a healthy lane returns sooner and a
   # broken one re-benches itself on its next failure at the cost of one cheap call.
-  _benched=$(printf '%s' "$_pairs" | awk -F'\t' -v thr="$_bench_thr" -v cd="$_bench_cd" \
+  _benched=$(printf '%s' "$_pairs" | LC_ALL=C awk -F'\t' -v thr="$_bench_thr" -v cd="$_bench_cd" \
       -v cds="$_bench_cd_soft" -v hard="$_bench_hard_at" \
-      -v now="$_now" -v hf="$PROVIDER_HEALTH_FILE" '
-    BEGIN{ while((getline l < hf) > 0){ n=split(l, f, "\t")
-             if(n<4 || f[3]+0 < thr) continue
+      -v now="$_now" -v hf="$PROVIDER_HEALTH_FILE" -v aliases="$LANE_ALIASES" "$LANE_AWK"'
+    BEGIN{ hl_init(); hl_load(hf)
+           for(k in HL_ROW){ n=split(HL_ROW[k], f, "\t")
+             if(f[3]+0 < thr) continue
              last = (n>=5 ? f[5] : "")
              wait = (last=="timeout" || last=="auth" || last=="quota" || f[3]+0 >= hard) ? cd : cds
              # A failure dated after now (written before the clock was set back) does not bench the
              # lane: its "age" is negative, which passed `< wait` for however far the clock had moved.
-             if(f[4]+0 <= now && (now - f[4]) < wait) bad[f[1] SUBSEP f[2]]=1 }
-           close(hf) }
-    NF>=2 && (($1 SUBSEP $2) in bad) { print $1 }')
+             if(f[4]+0 <= now && (now - f[4]) < wait) bad[k]=1 } }
+    NF>=2 && ((lane_canon_awk($1) SUBSEP $2) in bad) { print $1 }')
   if [[ -n "$_benched" ]]; then
     _healthy="$(lanes_filter drop "$PROVIDERS" "$_benched")"
     _dropped="$(lanes_filter keep "$PROVIDERS" "$_benched")"

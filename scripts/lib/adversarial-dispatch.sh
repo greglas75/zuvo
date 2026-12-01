@@ -307,10 +307,10 @@ is_auth_failure_output() {
 _ar_auth_cached_lanes() {
   [[ -s "$PROVIDER_FAIL_CACHE" ]] || return 0
   # An entry an older driver wrote under an old lane name counts for the lane's canonical name.
-  awk -F'\t' -v now="$(date +%s)" -v ttl="$(ar_env_int ZUVO_AUTH_CACHE_TTL 21600)" -v aliases="$LANE_ALIASES" '
-    BEGIN { n = split(aliases, a, " "); for (i = 1; i <= n; i++) { split(a[i], kv, "="); A[kv[1]] = kv[2] } }
-    NF >= 2 && $2 ~ /^[0-9]+$/ && $2 <= now && now - $2 < ttl { print (($1 in A) ? A[$1] : $1) }' \
-    "$PROVIDER_FAIL_CACHE" 2>/dev/null | sort -u
+  LC_ALL=C awk -F'\t' -v now="$(date +%s)" -v ttl="$(ar_env_int ZUVO_AUTH_CACHE_TTL 21600)" -v aliases="$LANE_ALIASES" "$LANE_AWK"'
+    BEGIN { hl_init() }
+    NF >= 2 && $2 ~ /^[0-9]+$/ && $2 <= now && now - $2 < ttl { print lane_hist_epoch($1, $2) }' \
+    "$PROVIDER_FAIL_CACHE" | sort -u
 }
 
 exclude_auth_stub() {

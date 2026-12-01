@@ -34,6 +34,8 @@ for t in ALIASES ROUTES; do
   p="$(py "print('\\n'.join(f'{k}={v}' for k, v in z.$t.items()))" 2>&1 | LC_ALL=C sort | tr '\n' ' ')"
   eq "(a) $t: bash table equals the Python mirror" "$p" "$b"
 done
+# Bug caught: the cutoffs drift, so Python readers file a gemini row under the retired CLI that the driver does not.
+eq "(a) gemini CLI cutoff: bash date equals the Python mirror" "$(py "print(z.GEMINI_CLI_RETIRED_BEFORE)" 2>&1)" "${LANE_GEMINI_CLI_CUTOFF_DATE:-unset}"
 
 # (b) Bug caught: an alias collides with a canonical name, or an old name maps to a chain (a -> b -> c),
 # so the same lane is counted under two names.
