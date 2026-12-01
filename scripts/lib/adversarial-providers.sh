@@ -402,7 +402,10 @@ detect_providers() {
       # OpenRouter endpoints, and leaves dola-seed out. glm (`byteplus`) is no longer a default lane: the owner has its own
       # Z.ai account for glm-5.3-flash (lane `zai`), and on the plan it timed out 87 of 94 calls (2026-10-26).
       # ZUVO_ADV_BYTEPLUS_LANES="byteplus byteplus-alt byteplus-3" brings it back.
-      providers="${providers:+$providers }${ZUVO_ADV_BYTEPLUS_LANES:-byteplus-alt byteplus-3}"
+      # 2026-12-01: byteplus-3 (dola-seed-2.0-code) left the default too, by the owner's decision: on the shared
+      # 20-diff bench 52% precision (53 real / 48 false), +14 over the reference set — about every second finding
+      # sent an agent after a defect that is not there. --provider byteplus-3 or the variable above still run it.
+      providers="${providers:+$providers }${ZUVO_ADV_BYTEPLUS_LANES:-byteplus-alt}"
     else
       echo "  NOTE: ZUVO_ADV_BYTEPLUS=1 but no key (~/.zuvo/byteplus.key) — lane skipped" >&2
     fi
@@ -640,6 +643,37 @@ review_access_name() {
   case "${ZUVO_REVIEW_ACCESS:-agent}" in agent|none|read) echo "${ZUVO_REVIEW_ACCESS:-agent}" ;; *) echo read ;; esac
 }
 
+# agy_pinned_model — the one model a caller pinned the agy lane to (ZUVO_AGY_MODEL, else ZUVO_MODEL_AGY), or nothing.
+# A pin turns the rotation below off: the model bench measures one model per label and sets one of these.
+agy_pinned_model() { printf '%s' "${ZUVO_AGY_MODEL:-${ZUVO_MODEL_AGY:-}}"; }
+
+# agy_model_pool — the models the agy lane rotates between when nothing pins it, one per line, from the
+# '|'-separated ZUVO_MODEL_AGY_POOL (model-registry.sh says why these two). Blank entries are dropped.
+agy_model_pool() {
+  local pool="${ZUVO_MODEL_AGY_POOL:-Gemini 4 Hydrogen (Medium)|Gemini 4 Neon (Medium)}" m
+  local IFS='|'
+  for m in $pool; do
+    m="${m#"${m%%[![:space:]]*}"}"; m="${m%"${m##*[![:space:]]}"}"
+    [[ -n "$m" ]] && printf '%s\n' "$m"
+  done
+}
+
+# agy_pick_model — the model ONE agy call runs: the pin when there is one, else a uniformly random pool entry.
+# Called once per lane call (run_agy); lane_model agy stays deterministic (the pin, else the pool's first) for
+# the callers that ask before a run. Under the test harness ZUVO_TEST_AGY_PICK=<index> fixes the draw.
+agy_pick_model() {
+  local pin pool=() m i
+  pin="$(agy_pinned_model)"
+  if [[ -n "$pin" ]]; then printf '%s\n' "$pin"; return 0; fi
+  while IFS= read -r m; do pool+=("$m"); done < <(agy_model_pool)
+  if [[ ${#pool[@]} -eq 0 ]]; then printf '%s\n' "Gemini 4 Hydrogen (Medium)"; return 0; fi
+  i=$(( RANDOM % ${#pool[@]} ))
+  if [[ -n "${ZUVO_ADVERSARIAL_TEST_HARNESS:-}" && "${ZUVO_TEST_AGY_PICK:-}" =~ ^[0-9]+$ ]]; then
+    i=$(( ZUVO_TEST_AGY_PICK % ${#pool[@]} ))
+  fi
+  printf '%s\n' "${pool[$i]}"
+}
+
 # lane_model <lane> — the model a lane is CONFIGURED to run: its env variable, which model-registry.sh sets to
 # the measured default (and says why), else the fallback written here for a run whose registry did not load.
 # The lanes, the router and provider_model all read it.
@@ -647,7 +681,7 @@ lane_model() {
   case "$1" in
     codex-5.4)    echo "${ZUVO_MODEL_CODEX_ALT:-gpt-6-luna}" ;;
     codex-5.3)    echo "${ZUVO_MODEL_CODEX_53:-gpt-6.1-terra}" ;;
-    agy)          echo "${ZUVO_AGY_MODEL:-${ZUVO_MODEL_AGY:-Gemini 4 Hydrogen (Medium)}}" ;;
+    agy)          local _pin; _pin="$(agy_pinned_model)"; if [[ -n "$_pin" ]]; then echo "$_pin"; else agy_model_pool | head -n 1; fi ;;
     openrouter)   echo "${ZUVO_OPENROUTER_MODEL:-${ZUVO_MODEL_OPENROUTER:-z-ai/glm-5.3-flashx}}" ;;
     openrouter-alt) echo "${ZUVO_MODEL_OPENROUTER_ALT:-xiaomi/mimo-v2.6-flash}" ;;
     openrouter-3) echo "${ZUVO_MODEL_OPENROUTER_3:-inclusionai/ling-3.1-flash}" ;;
@@ -658,7 +692,7 @@ lane_model() {
     byteplus-alt) echo "${ZUVO_MODEL_BYTEPLUS_ALT:-deepseek-v4-1-flash-260910}" ;;
     byteplus-3)   echo "${ZUVO_MODEL_BYTEPLUS_3:-dola-seed-2.0-code}" ;;
     zai)          echo "${ZUVO_ZAI_MODEL:-${ZUVO_MODEL_ZAI:-glm-5.3-flash}}" ;;
-    openai-api)   echo "${ZUVO_OPENAI_MODEL:-${ZUVO_MODEL_OPENAI_API:-gpt-6.1-sol}}" ;;
+    openai-api)   echo "${ZUVO_OPENAI_MODEL:-${ZUVO_MODEL_OPENAI_API:-gpt-6.2-sol}}" ;;
     anthropic-api) if [[ -n "${ZUVO_ANTHROPIC_MODEL:-}" ]]; then echo "$ZUVO_ANTHROPIC_MODEL"; else claude_reviewer_model; fi ;;
     muse)        echo "${ZUVO_MUSE_MODEL:-${ZUVO_MODEL_MUSE:-muse-spark-1.3}}" ;;
     qwen)         echo "${ZUVO_QWEN_MODEL:-${ZUVO_MODEL_QWEN:-qwen3.8-flash}}" ;;

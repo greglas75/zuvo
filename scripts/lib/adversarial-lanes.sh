@@ -504,7 +504,7 @@ run_agy() {
   local primary fallback m attempted=0 cooled=0 cd t0=$SECONDS left tried_primary=0
   _AGY_CLASS=""
   local _AGY_ROTATED=""   # one account switch per lane call
-  primary="$(lane_model agy)"
+  primary="$(agy_pick_model)"   # one draw per call: the pin, else a random pool model (agy_model_pool)
   fallback="${ZUVO_AGY_FALLBACK_MODEL-${ZUVO_MODEL_AGY_FALLBACK-}}"
   # The primary is spent on the live account: another stored account first, the fallback model only after.
   if [[ -z "${_AGY_ROTATED:-}" ]] && _agy_on_cooldown "$primary" 2>/dev/null; then

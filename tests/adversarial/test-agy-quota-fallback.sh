@@ -376,3 +376,47 @@ out=$(ZUVO_AGY_TOKEN_FILE="$AGYHOME/tok-live" MOCK_AGY_FLAG="$AGYHOME/flag13" ZU
   run_adv quota-primary)
 assert_eq "Gemini 3.8 Flash (High)|Gemini 3.8 Flash (High)" "$(tr '\n' '|' < "$CALLS" | sed 's/|$//')" "the primary twice: spent, then on the new account — never the fallback"
 assert_contains "$out" "mock finding from Gemini 3.8 Flash (High)" "the review is the primary's"
+
+# ─── 14. unpinned, each call runs ONE pool model, and the row names that one ──
+# Owner's decision 2026-12-01: agy rotates Hydrogen and Neon per call. Bugs caught: the draw not reaching the
+# CLI (lane_model's first entry every time), and the log row naming a model other than the one asked for.
+# HOME is the test's own: the driver sources ~/.zuvo/model-registry.sh FIRST, and an installed pre-rotation
+# registry pins ZUVO_MODEL_AGY — that would test the machine, not this checkout.
+start_test "agy.14 unpinned: the drawn pool model is the one called and the one logged"
+agy_run_unpinned() { # agy_run_unpinned <pick index> <log> — no pin anywhere, the default pool, a fixed draw
+  env -u ZUVO_AGY_MODEL -u ZUVO_MODEL_AGY -u ZUVO_MODEL_AGY_POOL \
+    MOCK_AGY_MODE=ok MOCK_AGY_CALLS="$CALLS" PATH="$BIN:$PATH" HOME="$AGYHOME" ZUVO_HOME="$AGYHOME" ZUVO_ADVERSARIAL_LOG_FILE="$2" \
+    ZUVO_PROVIDER_BENCH=0 ZUVO_REVIEW_TIMEOUT=20 ZUVO_AGY_FALLBACK_MODEL="" ZUVO_TEST_AGY_PICK="$1" \
+    bash "$ADV" --provider agy --mode code --files "$EMPTY" 2>/dev/null
+}
+reset_calls; LOGF="$AGYHOME/adv14a.log"; : > "$LOGF"
+out=$(agy_run_unpinned 0 "$LOGF")
+assert_eq "Gemini 4 Hydrogen (Medium)" "$(cat "$CALLS")" "draw 0 calls Hydrogen, once"
+assert_eq "Gemini 4 Hydrogen (Medium)|medium" "$(agy_effort_row "$LOGF")" "…and the row names Hydrogen"
+reset_calls; LOGF="$AGYHOME/adv14b.log"; : > "$LOGF"
+out=$(agy_run_unpinned 1 "$LOGF")
+assert_eq "Gemini 4 Neon (Medium)" "$(cat "$CALLS")" "draw 1 calls Neon, once"
+assert_eq "Gemini 4 Neon (Medium)|medium" "$(agy_effort_row "$LOGF")" "…and the row names Neon"
+assert_contains "$out" "mock finding from Gemini 4 Neon (Medium)" "the review is Neon's"
+
+# ─── 15. a pin turns the rotation off ───────────────────────────────────────
+# Bug caught: a bench label measuring one model while the lane silently rotated to the other.
+start_test "agy.15 ZUVO_MODEL_AGY pins one model whatever the draw"
+reset_calls
+for pick in 0 1; do
+  env -u ZUVO_AGY_MODEL MOCK_AGY_MODE=ok MOCK_AGY_CALLS="$CALLS" PATH="$BIN:$PATH" HOME="$AGYHOME" ZUVO_HOME="$AGYHOME" \
+    ZUVO_PROVIDER_BENCH=0 ZUVO_REVIEW_TIMEOUT=20 ZUVO_AGY_FALLBACK_MODEL="" ZUVO_TEST_AGY_PICK="$pick" \
+    ZUVO_MODEL_AGY="Gemini 4 Neon (Low)" bash "$ADV" --provider agy --mode code --files "$EMPTY" >/dev/null 2>&1
+done
+assert_eq "Gemini 4 Neon (Low)|Gemini 4 Neon (Low)" "$(tr '\n' '|' < "$CALLS" | sed 's/|$//')" "both draws call the pinned model"
+
+# ─── 16. without the test seam, every draw stays inside the pool ────────────
+start_test "agy.16 an unseeded draw is always a pool model"
+reset_calls
+for _ in 1 2 3 4 5 6; do
+  env -u ZUVO_AGY_MODEL -u ZUVO_MODEL_AGY -u ZUVO_TEST_AGY_PICK MOCK_AGY_MODE=ok MOCK_AGY_CALLS="$CALLS" PATH="$BIN:$PATH" \
+    HOME="$AGYHOME" ZUVO_HOME="$AGYHOME" ZUVO_PROVIDER_BENCH=0 ZUVO_REVIEW_TIMEOUT=20 ZUVO_AGY_FALLBACK_MODEL="" \
+    ZUVO_MODEL_AGY_POOL="Mock A (Medium)| Mock B (Medium) |" bash "$ADV" --provider agy --mode code --files "$EMPTY" >/dev/null 2>&1
+done
+assert_eq "6" "$(grep -c . "$CALLS")" "six calls"
+assert_eq "0" "$(grep -cvxE 'Mock A \(Medium\)|Mock B \(Medium\)' "$CALLS")" "every call asked for a pool entry, trimmed, never a blank one"
