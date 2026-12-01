@@ -370,7 +370,7 @@ expect_eq "knob: a 20-digit ARGV_MAX is capped, never wraps negative (5 bytes st
 run with_env ZUVO_BLIND_AUDIT_ARGV_MAX=99999999999999999999 bap_argv_max
 expect_eq "knob: …capped at 999999999" "999999999" "$OUT"
 run bap_argv_lanes
-expect_eq "gate: the argv lanes dropped over the limit are agy and kimi" "agy kimi" "$OUT"
+expect_eq "gate: the argv lanes dropped over the limit are gemini (the agy binary) and kimi" "gemini kimi" "$OUT"
 
 echo "-- bap_validate --"
 for _f in clean fix rewrite; do
@@ -1193,19 +1193,67 @@ echo "-- bap_vendor_excluded --"
 # A vendor's API lane (anthropic-api, openai-api) is the same model family as its CLI lanes: excluded with them,
 # or a Claude-written change would be "blind"-audited by Claude through the API.
 # The three forward-compatibility vendors also take a `<vendor>-*` LANE spelling (a future detection
-# signal may name the lane, as pf_map_lane's `codex-5.*` does) — but only with the dash: a longer word
+# signal may name the lane) — but only with the dash: a longer word
 # that merely starts with the vendor's name is not that vendor.
-for _p in "claude=claude anthropic-api" "codex=codex-5.3 codex-5.4 openai-api" "antigravity=agy gemini" "cursor=cursor-agent" \
+for _p in "claude=claude anthropic-api" "codex=gpt-terra gpt-luna openai-api" "antigravity=gemini" "cursor=cursor-agent" \
           "kimi=kimi kimi-api" "qwen=qwen" "unknown-host=" "=" \
           "codestral=codestral" "codestral-latest=codestral" \
-          "openrouter=openrouter openrouter-alt openrouter-3 openrouter-4 openrouter-mini openrouter-5" \
-          "openrouter-alt=openrouter openrouter-alt openrouter-3 openrouter-4 openrouter-mini openrouter-5" \
-          "openrouter-4=openrouter openrouter-alt openrouter-3 openrouter-4 openrouter-mini openrouter-5" \
-          "byteplus=byteplus byteplus-alt byteplus-3" "byteplus-3=byteplus byteplus-alt byteplus-3" \
+          "openrouter=openrouter mimo ling openrouter-4 openrouter-mini openrouter-5" \
+          "openrouter-alt=openrouter mimo ling openrouter-4 openrouter-mini openrouter-5" \
+          "openrouter-4=openrouter mimo ling openrouter-4 openrouter-mini openrouter-5" \
+          "byteplus=byteplus deepseek byteplus-3" "byteplus-3=byteplus deepseek byteplus-3" \
           "openrouterx=" "byteplusplus=" "codestralish="; do
   run bap_vendor_excluded "${_p%%=*}"
   expect_eq "vendor: host [${_p%%=*}] excludes [${_p#*=}]" "${_p#*=}|0" "$OUT|$RC"
 done
+
+# with_driver <cmd...> — <cmd> in a subshell that has the driver's lane table loaded, as in production
+# (ar_ba_setup runs inside the driver). The panel alone, sourced above, has no lanes_canon / lane_route.
+# A load error stays on stderr (status 98); a partial load that lacks a function the tests use is status 99.
+with_driver() {
+  ( . "$ROOT/scripts/lib/adversarial-providers.sh" >/dev/null || exit 98
+    declare -F lanes_canon >/dev/null && declare -F lane_route >/dev/null && declare -F _ar_host_vendor >/dev/null || exit 99
+    "$@" )
+}
+# vendor-codex-host / vendor-antigravity: an old name left in an arm lets a renamed lane stay a candidate, so the host reviews itself.
+run with_driver bap_vendor_excluded codex
+expect_eq "vendor-codex-host: driver loaded, host [codex] excludes [gpt-terra gpt-luna openai-api]" "gpt-terra gpt-luna openai-api|0" "$OUT|$RC"
+run with_driver bap_vendor_excluded antigravity
+expect_eq "vendor-antigravity: driver loaded, host [antigravity] excludes [gemini]" "gemini|0" "$OUT|$RC"
+# vendor-host-lane-spelling: a host named by a lane (either spelling) excluded nothing before lane_route mapped it to its vendor.
+for _p in "codex-5.3=gpt-terra gpt-luna openai-api" "gpt-luna=gpt-terra gpt-luna openai-api" "agy=gemini" "gemini=gemini" \
+          "openrouter-alt=openrouter mimo ling openrouter-4 openrouter-mini openrouter-5" "mimo=openrouter mimo ling openrouter-4 openrouter-mini openrouter-5" \
+          "byteplus-alt=byteplus deepseek byteplus-3" "deepseek=byteplus deepseek byteplus-3"; do
+  run with_driver bap_vendor_excluded "${_p%%=*}"
+  expect_eq "vendor-host-lane-spelling: driver loaded, host lane [${_p%%=*}] excludes [${_p#*=}]" "${_p#*=}|0" "$OUT|$RC"
+done
+# vendor-every-driver-host: every lane detect_host_platform can emit (first lane of a multi-lane host), and the API
+#   lanes, must yield a non-empty exclusion set holding the host lane itself. Catches: a host named by a lane that
+#   maps to no vendor, so the audit keeps the host's own model (fail-open; the base a72fdfa4 returned nothing for these).
+for _h in claude gpt-terra gpt-luna gemini cursor-agent qwen kimi kimi-api anthropic-api openai-api; do
+  run with_driver bap_vendor_excluded "$_h"
+  case " $OUT " in *" $_h "*) _has=yes ;; *) _has=no ;; esac
+  expect_eq "vendor-every-driver-host: host lane [$_h] → non-empty set containing it, status 0" "yes|0" "$_has|$RC"
+done
+# gemini-name-reuse: `gemini` is isolated by the agy proof, so nothing but agy may resolve to it.
+run with_driver lane_route gemini
+expect_eq "gemini-name-reuse: lane_route gemini is the agy transport" "agy|0" "$OUT|$RC"
+for _o in codex-5.3 codex-5.4 byteplus-alt zai openrouter-alt openrouter-3 gemini-api gemini-cli; do
+  run with_driver lanes_canon "$_o"
+  expect_eq "gemini-name-reuse: old/other name [$_o] never canonicalizes to gemini" "yes" "$([ "$OUT" != gemini ] && echo yes || echo no)"
+done
+run with_driver with_env ZUVO_BLIND_AUDIT_ALLOWLIST=gemini-api bap_allowlist
+expect_eq "gemini-name-reuse: allowlist [gemini-api] admits nothing (status 1)" "|1" "$OUT|$RC"
+# standalone-no-driver: without lanes_canon an unguarded call would die; the old spelling is refused by the allowlist
+# (exact stderr, so no other error text can hide in it) and maps to no vendor (empty output, empty stderr, status 0).
+for _fn in lanes_canon lane_route; do
+  expect_eq "standalone-no-driver: the panel alone does not define $_fn" "undefined" "$(declare -F "$_fn" >/dev/null 2>&1 && echo defined || echo undefined)"
+done
+run with_env ZUVO_BLIND_AUDIT_ALLOWLIST=codex-5.3 bap_allowlist
+expect_eq "standalone-no-driver: allowlist [codex-5.3] → refused unchanged, status 1, that one stderr line and nothing else" \
+  "|1|blind-audit-panel: bap_allowlist: ZUVO_BLIND_AUDIT_ALLOWLIST can only narrow the isolated default — refused (isolation never proven): codex-5.3" "$OUT|$RC|$ERR"
+run bap_vendor_excluded codex-5.3
+expect_eq "standalone-no-driver: vendor table on a lane spelling → empty output, status 0, empty stderr" "|0|" "$OUT|$RC|$ERR"
 
 echo "-- bap_build_prompt: binary input --"
 # A NUL byte cannot travel through a bash variable (the driver holds the prompt in one): everything after
@@ -1234,7 +1282,7 @@ run with_env LC_ALL=C bap_build_prompt "$PROTO" "$T/utf8.sh" "$FX/fix.txt"
 expect_eq "prompt: multi-byte UTF-8 text is NOT binary under LC_ALL=C either (status 0)" "0" "$RC"
 
 echo "-- bap_allowlist --"
-ISOLATED='codex-5.3 codex-5.4 claude agy kimi kimi-api qwen codestral openrouter openrouter-alt openrouter-3 openrouter-4 openrouter-mini openrouter-5 byteplus byteplus-alt byteplus-3'
+ISOLATED='gpt-terra gpt-luna claude gemini kimi kimi-api qwen codestral openrouter mimo ling openrouter-4 openrouter-mini openrouter-5 byteplus deepseek byteplus-3'
 without_allow() { ( unset ZUVO_BLIND_AUDIT_ALLOWLIST; "$@" ); }
 in_dir() { local d="$1"; shift; ( cd "$d" && "$@" ); }
 run without_allow bap_allowlist
@@ -1245,24 +1293,31 @@ for _v in "" "   " "$(printf ' \t ')"; do
   run with_env "ZUVO_BLIND_AUDIT_ALLOWLIST=$_v" bap_allowlist
   expect_eq "allow: an empty or blank override [$(printf '%s' "$_v" | od -An -c | tr -s ' ')] → the default" "$ISOLATED|0|" "$OUT|$RC|$ERR"
 done
-run with_env "ZUVO_BLIND_AUDIT_ALLOWLIST=codex-5.3 claude kimi" bap_allowlist
-expect_eq "allow: narrows to the named isolated lanes, in the override's order" "codex-5.3 claude kimi|0|" "$OUT|$RC|$ERR"
+run with_env "ZUVO_BLIND_AUDIT_ALLOWLIST=gpt-terra claude kimi" bap_allowlist
+expect_eq "allow: narrows to the named isolated lanes, in the override's order" "gpt-terra claude kimi|0|" "$OUT|$RC|$ERR"
+# vendor-allowlist-alias: a saved ALLOWLIST=codex-5.3 resolves through the lane table to its canonical lane, not a refusal.
+run with_driver with_env "ZUVO_BLIND_AUDIT_ALLOWLIST=codex-5.3 claude agy openrouter-alt" bap_allowlist
+expect_eq "vendor-allowlist-alias: driver loaded, [codex-5.3 claude agy openrouter-alt] → [gpt-terra claude gemini mimo]" "gpt-terra claude gemini mimo|0|" "$OUT|$RC|$ERR"
+# A refusal names what the operator typed, canonical name in parentheses; a typo stays as typed.
+run with_driver with_env "ZUVO_BLIND_AUDIT_ALLOWLIST=zai muse" bap_allowlist
+expect_eq "vendor-allowlist-alias: wholly refused [zai muse] admits nothing: empty stdout, status 1" "|1" "$OUT|$RC"
+expect_has "vendor-allowlist-alias: refusal names the typed spelling, with the canonical one in parentheses" "refused (isolation never proven): zai (glm) muse" "$ERR"
 run with_env "ZUVO_BLIND_AUDIT_ALLOWLIST=kimi claude kimi" bap_allowlist
 expect_eq "allow: a lane named twice is listed once" "kimi claude|0" "$OUT|$RC"
-run with_env "ZUVO_BLIND_AUDIT_ALLOWLIST=agy cursor-agent muse" bap_allowlist
-expect_eq "allow: cursor-agent and muse are never admitted (an override cannot widen)" "agy|0" "$OUT|$RC"
+run with_env "ZUVO_BLIND_AUDIT_ALLOWLIST=gemini cursor-agent muse" bap_allowlist
+expect_eq "allow: cursor-agent and muse are never admitted (an override cannot widen)" "gemini|0" "$OUT|$RC"
 expect_has "allow: …ONE stderr line refuses both by name" "refused (isolation never proven): cursor-agent muse" "$ERR"
 expect_eq "allow: …exactly one line" "1" "$(printf '%s' "$ERR" | awk 'END { print NR }')"
 run with_env "ZUVO_BLIND_AUDIT_ALLOWLIST=unknown-lane" bap_allowlist
 expect_eq "allow: an unknown lane admits nothing, status 1 (wholly refused, not the silent-empty default)" "|1" "$OUT|$RC"
 expect_has "allow: …and is refused by name" "unknown-lane" "$ERR"
 # `*` must stay a word: expanded in a directory holding files named after lanes it would admit them.
-mkdir -p "$T/globdir"; : > "$T/globdir/agy"; : > "$T/globdir/claude"
+mkdir -p "$T/globdir"; : > "$T/globdir/gemini"; : > "$T/globdir/claude"
 run with_env "ZUVO_BLIND_AUDIT_ALLOWLIST=*" in_dir "$T/globdir" bap_allowlist
-expect_eq "allow: '*' (in a dir holding files 'agy', 'claude') admits nothing — never glob-expanded" "|1" "$OUT|$RC"
+expect_eq "allow: '*' (in a dir holding files 'gemini', 'claude') admits nothing — never glob-expanded" "|1" "$OUT|$RC"
 expect_has "allow: …and is refused as the literal '*'" "refused (isolation never proven): *" "$ERR"
-run with_env "ZUVO_BLIND_AUDIT_ALLOWLIST=agy*" in_dir "$T/globdir" bap_allowlist
-expect_eq "allow: 'agy*' is not agy" "|1" "$OUT|$RC"
+run with_env "ZUVO_BLIND_AUDIT_ALLOWLIST=gemini*" in_dir "$T/globdir" bap_allowlist
+expect_eq "allow: 'gemini*' is not gemini" "|1" "$OUT|$RC"
 case "$-" in *f*) _pre=noglob ;; *) _pre=glob ;; esac
 bap_allowlist > /dev/null 2>&1   # in THIS shell: its `set -f` must stay inside it
 case "$-" in *f*) _post=noglob ;; *) _post=glob ;; esac
