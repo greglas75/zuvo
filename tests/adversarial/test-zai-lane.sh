@@ -41,7 +41,7 @@ printf '%s\n%s' "${Z_BODY:-$ok}" "${Z_CODE:-200}"
 EOF
 chmod +x "$ZTMP/bin/curl"
 
-# run_zai <case> <base-url, "" = unset> [driver] -> the lane's captured stderr (the driver files a failed
+# run_zai <case> <base-url, "" = unset> [driver, "" = the repo's] [lane, default zai] -> the lane's captured stderr (the driver files a failed
 # provider's stderr under $ZUVO_HOME/adversarial-failures/). Exit code in <home>/rc. One home per case: a
 # shared one lets a case read another case's evidence (see test-byteplus-billing-guard.sh).
 run_zai() {
@@ -50,7 +50,7 @@ run_zai() {
   env -u ZUVO_ZAI_BASE_URL -u ZAI_API_KEY ${2:+"ZUVO_ZAI_BASE_URL=$2"} PATH="$ZTMP/bin:$PATH" Z_REC="$home" \
     ZUVO_ZAI_KEY_FILE="$KEYFILE" HOME="$home" ZUVO_HOME="$home" \
     ZUVO_PROVIDER_BENCH=0 ZUVO_REVIEW_TIMEOUT=40 \
-    bash "${3:-$ADV}" --provider zai --mode code --files "$EMPTY" >/dev/null 2>&1
+    bash "${3:-$ADV}" --provider "${4:-zai}" --mode code --files "$EMPTY" >/dev/null 2>&1
   echo "$?" > "$home/rc"
   cat "$home"/adversarial-failures/*/provider_*.stderr 2>/dev/null
 }
@@ -187,4 +187,17 @@ start_test "zai.13 weekly window, no package, extra-usage cap, model outside the
 for code in 1310 1113 1321 1311; do
   Z_CODE=429 Z_BODY="{\"error\":{\"code\":\"$code\",\"message\":\"plan refusal $code\"}}" run_zai "c13-$code" "$PLAN_URL" >/dev/null
   assert_eq "1" "$(requests "c13-$code")" "code $code: not retried"
+done
+
+# ─── 14. every spelling of the Z.ai lane is held to the plan host ─────────
+# Bug caught: the guard keyed on the lane's NAME (`zai`), so the lane under its new name (`glm`) met no rule and
+# sent the plan key to the metered API or to BytePlus's plan host.
+start_test "zai.14 zai and glm each refuse the metered URL and BytePlus's plan host"
+for lane in zai glm; do
+  out=$(run_zai "c14-$lane-metered" "https://api.z.ai/api/paas/v4" "" "$lane")
+  assert_contains "$out" "refusing" "$lane: the metered path is refused"
+  refused_without_request "c14-$lane-metered"
+  out=$(run_zai "c14-$lane-foreign" "https://ark.ap-southeast.bytepluses.com/api/coding/v3" "" "$lane")
+  assert_contains "$out" "refusing to send the plan key" "$lane: BytePlus's plan host is refused"
+  refused_without_request "c14-$lane-foreign"
 done

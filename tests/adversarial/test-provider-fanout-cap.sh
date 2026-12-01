@@ -571,3 +571,23 @@ assert_eq "2 2" "$(printf '%s' "$out" | python3 -c 'import sys,json;d=json.load(
 _ran=$(printf '%s' "$out" | python3 -c 'import sys,json;print(json.load(sys.stdin).get("providers_used","?"))' 2>/dev/null)
 assert_eq "mock-success, mock-success" "$_ran" "only the working lanes ran"
 rm -rf "$_st"
+
+# Bug caught: _ar_lane_stop keyed on lane NAMES, so a BytePlus or OpenRouter lane under its new name (deepseek, mimo,
+# ling) had no stop on record and was drawn into a slot it could only end as "not run". glm has no case: a Z.ai lane
+# has no stop on record under any name.
+start_test "CAP.STOP2 deepseek, mimo and ling are stopped like their transport's lanes"
+_st="$HERE/.tmp/capstop2.$$"; mkdir -p "$_st"
+printf '%s\n' "$(( $(date +%s) + 86400 ))" > "$_st/bp"
+printf '%s 11.0000\n' "$(date +%s)" > "$_st/or"
+out=$(ZUVO_REVIEW_PROVIDER_PICK=ranked ZUVO_REVIEW_MAX_PROVIDERS=2 ZUVO_OPENROUTER_DAILY_USD=5 \
+  ZUVO_BYTEPLUS_QUOTA_FILE="$_st/bp" ZUVO_OPENROUTER_USAGE_FILE="$_st/or" ZUVO_ADV_QWEN=0 \
+  ZUVO_REVIEW_TEST_PROVIDERS="deepseek mimo ling mock-success mock-success" \
+  bash "$ADV" --multi --json --files "$EMPTY" 2>"$_st/err")
+# The stop line alone: a lane name followed by " (" elsewhere in stderr must not count as a stop.
+stops=$(grep 'Known stops, left out before the fan-out draw' "$_st/err")
+for lane in deepseek mimo ling; do
+  assert_contains "$stops" "$lane (" "$lane is named among the known stops"
+done
+_ran=$(printf '%s' "$out" | python3 -c 'import sys,json;print(json.load(sys.stdin).get("providers_used","?"))' 2>/dev/null)
+assert_eq "mock-success, mock-success" "$_ran" "only the working lanes ran"
+rm -rf "$_st"

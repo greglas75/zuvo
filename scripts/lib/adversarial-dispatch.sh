@@ -249,22 +249,6 @@ _dispatch_provider_inner() {
     cursor-agent)  run_cursor_agent ;;
     agy)           run_agy ;;
     openrouter)    run_openrouter ;;
-    # Second OpenRouter model as its own provider id, not a flag: the run log, the artifact
-    # and the exclusion logic all key on the provider NAME, so two models sharing one id
-    # would be indistinguishable afterwards — which is exactly the mistake this whole
-    # measurement exercise had to unpick (a provider label that was not the model).
-    # Its own label too, so its WARNs (which end the driver's line on a failed lane) name the lane.
-    openrouter-alt|openrouter-3|openrouter-4|openrouter-mini|openrouter-5)
-                   ZUVO_OR_LANE_LABEL="$provider" ZUVO_OPENROUTER_MODEL="$(lane_model "$provider")" run_openrouter ;;
-    byteplus|byteplus-alt|byteplus-3)
-                   run_byteplus "$provider" "$(lane_model "$provider")" ;;
-    # The OpenRouter client on the Z.ai GLM Coding Plan endpoint, with the plan's key: ZAI_API_KEY or the key
-    # file, never OPENROUTER_API_KEY (the client reads that first, and it would go to Z.ai). The fallback base
-    # URL is the plan's, for a driver that finds no model-registry.sh.
-    zai)           ZUVO_OR_LANE_LABEL=zai ZUVO_OR_GUARD_LANE=zai ZUVO_OR_KEY_FILE="${ZUVO_ZAI_KEY_FILE:-$HOME/.zuvo/zai.key}" \
-                     OPENROUTER_API_KEY="${ZAI_API_KEY:-}" \
-                     ZUVO_OPENROUTER_BASE_URL="${ZUVO_ZAI_BASE_URL:-https://api.z.ai/api/coding/paas/v4}" \
-                     ZUVO_OPENROUTER_MODEL="$(lane_model zai)" ZUVO_OR_STREAM=1 run_openrouter ;;
     openai-api)    run_openai_api ;;
     anthropic-api) run_anthropic_api ;;
     claude)        run_claude ;;
@@ -273,7 +257,28 @@ _dispatch_provider_inner() {
     muse)          run_muse ;;
     qwen)          run_qwen ;;
     codestral)     run_codestral ;;
-    *) return 1 ;;
+    # The HTTP lanes that share one client go by transport, so every spelling of a lane (byteplus-alt or deepseek)
+    # reaches the same client, guard and key. An unknown lane routes to its own name, which matches no arm here, so
+    # no client and no plan key is chosen for it: status 1. Model lookups keep the lane's own name.
+    *)
+      case "$(lane_route "$provider")" in
+        # Each further OpenRouter model is its own provider id, not a flag: the run log, the artifact and the
+        # exclusion logic all key on the provider NAME, so two models sharing one id could not be told apart
+        # afterwards. Its own label too, so its WARNs (which end the driver's line on a failed lane) name the lane.
+        openrouter)
+          ZUVO_OR_LANE_LABEL="$provider" ZUVO_OPENROUTER_MODEL="$(lane_model "$provider")" run_openrouter ;;
+        byteplus)
+          run_byteplus "$provider" "$(lane_model "$provider")" ;;
+        # The OpenRouter client on the Z.ai GLM Coding Plan endpoint, with the plan's key: ZAI_API_KEY or the key
+        # file, never OPENROUTER_API_KEY (the client reads that first, and it would go to Z.ai). The fallback base
+        # URL is the plan's, for a driver that finds no model-registry.sh.
+        zai)
+          ZUVO_OR_LANE_LABEL="$provider" ZUVO_OR_GUARD_LANE="$provider" ZUVO_OR_KEY_FILE="${ZUVO_ZAI_KEY_FILE:-$HOME/.zuvo/zai.key}" \
+            OPENROUTER_API_KEY="${ZAI_API_KEY:-}" \
+            ZUVO_OPENROUTER_BASE_URL="${ZUVO_ZAI_BASE_URL:-https://api.z.ai/api/coding/paas/v4}" \
+            ZUVO_OPENROUTER_MODEL="$(lane_model "$provider")" ZUVO_OR_STREAM=1 run_openrouter ;;
+        *) return 1 ;;
+      esac ;;
   esac
 }
 
@@ -470,8 +475,8 @@ if [[ "$MULTI_MODE" == "multi" ]]; then
     # before a live smoke run could read it; this line is the durable, cheap proof instead. Blind-audit
     # only, so --mode code's byte-identical golden output is untouched.
     if [[ "$REVIEW_MODE" == blind-audit ]]; then
-      case "$p" in
-        codex-*)
+      case "$(lane_route "$p")" in
+        codex)
           echo "  ${p}: blind-audit effort=$(blind_audit_codex_effort) access=none" >&2 ;;
       esac
     fi

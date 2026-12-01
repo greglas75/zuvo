@@ -126,5 +126,13 @@ shopt -q nocasematch && pass "nocasematch is restored to the caller's setting" |
 shopt -u nocasematch
 eq "python history_canon: zai" "$(py "print(z.history_canon('zai','2026-07-01T00:00:00Z'))")" "glm"
 
+# Bug caught: a blind-audit host whose lane spelling is missing from the route table lost its vendor, so the host
+# audited its own work. Route first, the old name globs as the fallback.
+eq "host vendor: gpt-terra (route codex)" "$(_ar_host_vendor gpt-terra)" "codex"
+eq "host vendor: an unmapped codex-* spelling is still codex" "$(_ar_host_vendor codex-9.9)" "codex"
+eq "host vendor: agy gemini is antigravity" "$(_ar_host_vendor 'agy gemini')" "antigravity"
+eq "host vendor: qwen openrouter is qwen" "$(_ar_host_vendor 'qwen openrouter')" "qwen"
+eq "host vendor: an unknown host has none" "$(_ar_host_vendor nobody)" ""
+
 printf 'RESULT: PASS=%d FAIL=%d\n' "$npass" "$nfail"
 exit "$fail"

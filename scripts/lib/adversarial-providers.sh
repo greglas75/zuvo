@@ -240,6 +240,21 @@ detect_host_platform() {
   echo ""
 }
 
+# _ar_host_vendor <host lanes> — the blind-audit vendor of the host's first lane, empty when none. By route first, so
+# either spelling of a codex or Antigravity lane counts; then by name, so a host spelling the route table lacks
+# still has its vendor excluded. Without lane_route only the names decide.
+_ar_host_vendor() {
+  local first="${1%% *}" route=""
+  declare -F lane_route >/dev/null && route="$(lane_route "$first")"
+  case "$route" in
+    claude) echo claude; return ;;  codex) echo codex; return ;;  agy) echo antigravity; return ;;
+  esac
+  case "$first" in
+    claude) echo claude ;;  codex|codex-*) echo codex ;;  agy*) echo antigravity ;;
+    cursor-agent) echo cursor ;;  kimi*) echo kimi ;;  qwen*) echo qwen ;;
+  esac
+}
+
 # ar_exclude_host_lanes — HOST_PROVIDER and the lanes excluded so the host never reviews itself.
 ar_exclude_host_lanes() {
 HOST_PROVIDER=$(detect_host_platform)
@@ -247,10 +262,7 @@ HOST_PROVIDER=$(detect_host_platform)
 # so a Claude host drops claude as well — the Opus<->Sonnet flip below is for the review modes only.
 _host_lanes="$HOST_PROVIDER"; HOST_EXCLUDED=""
 if [[ "$REVIEW_MODE" == blind-audit && -n "$HOST_PROVIDER" ]]; then
-  case "$HOST_PROVIDER" in
-    claude) _ba_host=claude ;;  codex-*) _ba_host=codex ;;  agy*) _ba_host=antigravity ;;
-    cursor-agent) _ba_host=cursor ;;  kimi*) _ba_host=kimi ;;  qwen*) _ba_host=qwen ;;  *) _ba_host="" ;;
-  esac
+  _ba_host="$(_ar_host_vendor "$HOST_PROVIDER")"
   # The vendor's lanes ADD to the lanes detection named, never replace them: a Qwen host also names
   # `openrouter` while that lane serves a Qwen model, and the vendor table alone would let it audit.
   if [[ -n "$_ba_host" ]]; then _host_lanes="$HOST_PROVIDER $(bap_vendor_excluded "$_ba_host")"
@@ -585,9 +597,23 @@ if [[ -n "$PROVIDER" ]]; then
     # than the typo it was added to catch.
     mock-*) ;;
     *)
-      echo "ERROR: unknown provider '$PROVIDER'." >&2
-      echo "  Valid: codex-5.3, codex-5.4, agy, cursor-agent, kimi, kimi-api, codestral, claude, muse, qwen, zai, openai-api, anthropic-api" >&2
-      exit 2 ;;
+      # Another spelling of a lane the router dispatches by route (deepseek, glm, mimo) reaches the same client and
+      # plan-host guard. Any other route has no router arm for it, so it is refused here, not at dispatch.
+      case "$(lane_route "$PROVIDER")" in
+        byteplus|zai|openrouter) ;;
+        *)
+          # The routed names come from the tables, so a lane added there is listed without an edit here.
+          _ar_valid="codex-5.3, codex-5.4, agy, cursor-agent, kimi, kimi-api, codestral, claude, muse, qwen, openai-api, anthropic-api"
+          _ar_noglob=0; [[ $- == *f* ]] && _ar_noglob=1
+          set -f
+          for _ar_w in $LANE_ROUTES $LANE_ALIASES; do
+            case "$(lane_route "${_ar_w%%=*}")" in byteplus|zai|openrouter) _ar_valid+=", ${_ar_w%%=*}" ;; esac
+          done
+          [[ "$_ar_noglob" -eq 1 ]] || set +f
+          echo "ERROR: unknown provider '$PROVIDER'." >&2
+          echo "  Valid: $_ar_valid" >&2
+          exit 2 ;;
+      esac ;;
   esac
   PROVIDERS="$PROVIDER"
 else
@@ -1153,9 +1179,17 @@ return 0
 # the caretaker's repair ended without a push while byteplus-alt, qwen and claude were working and undrawn.
 # A stop first found DURING the run (the day's first 429) still ends that lane as not run; the next run skips it.
 # When every lane is stopped the list is left alone, so each one still says why. Skipped for an explicit --provider.
+# Matched by route, so every spelling of a BytePlus or OpenRouter lane meets its transport's stop; the per-lane
+# lookups below (model, fallback) keep the lane's own name. openai-api, anthropic-api and muse route to themselves.
 _ar_lane_stop() {   # <lane> — prints why the lane cannot run now; status 1 when nothing on record stops it
   local lane="$1" until fb spent
-  case "$lane" in
+  # Without the route table no lane's stop can be checked: count it as stopped rather than run it unchecked.
+  if ! declare -F lane_route >/dev/null; then
+    echo "  WARN: $lane: lane_route is missing (adversarial-providers.sh not loaded) — treating the lane as stopped" >&2
+    echo "lane_route missing, stop not checkable"
+    return 0
+  fi
+  case "$(lane_route "$lane")" in
     openai-api)
       openai_lane_stop ;;
     anthropic-api)
@@ -1163,7 +1197,7 @@ _ar_lane_stop() {   # <lane> — prints why the lane cannot run now; status 1 wh
     muse)
       until="$(_muse_quota_until)" || return 1
       echo "muse quota until $(_ar_epoch_text "$until")" ;;
-    byteplus|byteplus-alt|byteplus-3)
+    byteplus)
       until="$(byteplus_quota_until)" || return 1
       # Stopped only when neither fallback step can run: the Token Plan (step 2), nor OpenRouter (step 3).
       fb="$(byteplus_fallback_model "$lane" "$(lane_model "$lane")")"
@@ -1179,7 +1213,7 @@ _ar_lane_stop() {   # <lane> — prints why the lane cannot run now; status 1 wh
       else
         echo "BytePlus quota until $(_ar_epoch_text "$until"), no fallback step can run"
       fi ;;
-    openrouter|openrouter-alt|openrouter-3|openrouter-4|openrouter-mini|openrouter-5)
+    openrouter)
       # A base URL on a prepaid plan host is not OpenRouter's money.
       [[ -n "$(_plan_endpoint "$lane" "${ZUVO_OPENROUTER_BASE_URL:-}" 2>/dev/null)" ]] && return 1
       # A `:free` model is never stopped by the spend cap, only by its own quota stop.
