@@ -173,6 +173,6 @@ for n in 1 2 3 4 5 6 7 8 9 10 11 12; do
 done
 distinct=$(printf '%s\n' $firsts | sort -u | wc -l | tr -d ' ')
 [ "$distinct" -gt 1 ] && pass "12 runs started on $distinct different keys" || fail "12 runs all started on one key:$firsts"
-rm -f "$OTMP/c8c/keys.used"
+rm -f "$OTMP/c8c2/keys.used"
 run_openai c8c2 ZUVO_OPENAI_KEY_FILE="$MULTI" ZUVO_CREDIT_KEY_ORDER=random O_SPENT_KEYS="k-one k-two k-three" >/dev/null
 assert_eq "k-one k-three k-two" "$(sort "$OTMP/c8c2/keys.used" | tr '\n' ' ' | sed 's/ $//')" "each of the 3 keys asked exactly once"
