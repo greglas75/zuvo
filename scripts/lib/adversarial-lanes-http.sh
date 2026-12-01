@@ -1089,9 +1089,12 @@ credit_stop_file() {
   else printf '%s\n' "${ZUVO_HOME:-$HOME/.zuvo}/$CV_STOP_NAME"; fi
 }
 
-# _credit_load_keys <vendor> — the lane's keys into CREDIT_KEYS (an array), in order: the env key alone, else every
-# non-blank, non-# line of the key file (mode 600/400, lane_key_load). Each account comes with its own credits; one
-# key per line lets the lane spend them one after another. CREDIT_KEYS_WHY says why there is none.
+# _credit_load_keys <vendor> — the lane's keys into CREDIT_KEYS (an array): the env key alone, else every non-blank,
+# non-# line of the key file (mode 600/400, lane_key_load), in random order. Each account comes with its own credits;
+# a random first key spreads the spend over all accounts instead of draining the first line's (owner, 2026-12-01).
+# A spent or refused key still passes to the next one. ZUVO_CREDIT_KEY_ORDER=file keeps the file's order (the
+# default under the test harness, so the cases stay deterministic; =random there turns shuffling on).
+# CREDIT_KEYS_WHY says why there is none.
 _credit_load_keys() {
   local k
   CREDIT_KEYS=() CREDIT_KEYS_WHY=""
@@ -1104,6 +1107,21 @@ _credit_load_keys() {
   done <<< "$LANE_KEY"
   LANE_KEY=""
   (( ${#CREDIT_KEYS[@]} > 0 )) || { CREDIT_KEYS_WHY="${LANE_KEY_WHY:-no key in the key file}"; return 1; }
+  local order="${ZUVO_CREDIT_KEY_ORDER:-}"
+  [[ -n "$order" ]] || { [[ "${ZUVO_ADVERSARIAL_TEST_HARNESS:-0}" == 1 ]] && order=file || order=random; }
+  [[ "$order" == random ]] && _credit_shuffle_keys
+  return 0
+}
+
+# _credit_shuffle_keys — CREDIT_KEYS in a random order (Fisher-Yates over $RANDOM; bash 3.2 has no shuf builtin).
+_credit_shuffle_keys() {
+  local i j t
+  for (( i = ${#CREDIT_KEYS[@]} - 1; i > 0; i-- )); do
+    j=$(( RANDOM % (i + 1) ))
+    t="${CREDIT_KEYS[$i]}"
+    CREDIT_KEYS[$i]="${CREDIT_KEYS[$j]}"
+    CREDIT_KEYS[$j]="$t"
+  done
 }
 
 # _credit_fp <key> — a 16-hex fingerprint of a key (sha256, the key on stdin): which key a stop is for, never the key.

@@ -160,3 +160,19 @@ run_openai c8b ZUVO_OPENAI_KEY_FILE="$MULTI" ZUVO_OPENAI_CREDITS_FILE="$OTMP/c8b
 assert_eq "0" "$(cat "$OTMP/c8b/rc")" "the review completes on the second key"
 assert_eq "k-one k-two" "$(tr '\n' ' ' < "$OTMP/c8b/keys.used" | sed 's/ $//')" "key 1 refused, then key 2 used"
 assert_eq "0" "$( [ -s "$OTMP/c8b/credits" ] && echo 1 || echo 0)" "a refused key is not a spent balance"
+
+# ─── 8c. keys in random order (owner, 2026-12-01) ───
+# Bugs caught: every run starting on the key file's first line, so one account's credits drained while the others sat
+# unused; a shuffle that drops or repeats a key, so a spent run no longer asks each key once.
+start_test "openai.8c the first key is random per run, and every key is still asked once when all are spent"
+firsts=""
+for n in 1 2 3 4 5 6 7 8 9 10 11 12; do
+  rm -f "$OTMP/c8c/keys.used"
+  run_openai c8c ZUVO_OPENAI_KEY_FILE="$MULTI" ZUVO_CREDIT_KEY_ORDER=random >/dev/null
+  firsts="$firsts $(head -1 "$OTMP/c8c/keys.used")"
+done
+distinct=$(printf '%s\n' $firsts | sort -u | wc -l | tr -d ' ')
+[ "$distinct" -gt 1 ] && pass "12 runs started on $distinct different keys" || fail "12 runs all started on one key:$firsts"
+rm -f "$OTMP/c8c/keys.used"
+run_openai c8c2 ZUVO_OPENAI_KEY_FILE="$MULTI" ZUVO_CREDIT_KEY_ORDER=random O_SPENT_KEYS="k-one k-two k-three" >/dev/null
+assert_eq "k-one k-three k-two" "$(sort "$OTMP/c8c2/keys.used" | tr '\n' ' ' | sed 's/ $//')" "each of the 3 keys asked exactly once"
