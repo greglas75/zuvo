@@ -17,16 +17,16 @@
 #
 # Task 8 (docs/specs/2026-09-25-blind-audit-panel-plan.md, coverage row X2): the candidate LIST
 # itself is no longer this script's own — it is exactly `adversarial-review(.sh) --list-providers
-# --mode blind-audit`'s post-exclusion panel, mapped to this script's client names (codex-5.3 /
-# codex-5.4 -> codex; everything else unchanged). Preflight keeps no exclusion logic of its own any
-# more (CQ14): host-vendor exclusion (CLAUDECODE, a Codex host, Antigravity, Cursor) and the
-# isolation allowlist (cursor-agent and gemini can never be candidates — not proven isolated for a
-# blind audit) are the driver's alone. Driver missing, or its listing failing, fails this script
+# --mode blind-audit`'s post-exclusion panel, mapped to this script's client names (gpt-terra /
+# gpt-luna / codex-5.x -> codex; gemini -> agy, the binary the gemini lane runs; everything else
+# unchanged). Preflight keeps no exclusion logic of its own any more (CQ14): host-vendor exclusion
+# (CLAUDECODE, a Codex host, Antigravity, Cursor) and the isolation allowlist (cursor-agent can never
+# be a candidate — not proven isolated for a blind audit) are the driver's alone. Driver missing, or its listing failing, fails this script
 # CLOSED (no-provider) — never a private fallback list.
 #
 # What this pins:
-#   * the candidate list equals the driver's `--list-providers --mode blind-audit`, mapped (codex-5.3
-#     AND codex-5.4 collapse into ONE `codex` canary attempt);
+#   * the candidate list equals the driver's `--list-providers --mode blind-audit`, mapped (gpt-terra
+#     AND gpt-luna collapse into ONE `codex` canary attempt, the gemini lane is the `agy` client);
 #   * candidates are decided by zms_client_available: a spy OFF the PATH named by ZUVO_CODEX_BIN /
 #     ZUVO_CLAUDE_BIN counts; ZUVO_CODEX_BIN=/nonexistent does not, even with a codex spy ON the PATH;
 #   * the codex canary runs through zms_run_codex --access none: its own CODEX_HOME (not the fixture dir,
@@ -43,7 +43,7 @@
 #   * a hung client is bounded by ZUVO_PREFLIGHT_TIMEOUT (agy through preflight's own timeout, codex
 #     through the runner's --timeout); without GNU timeout on PATH NO canary runs, each named on stderr;
 #   * agy / cursor-agent / kimi get stdin from /dev/null, never the caller's (a stdin that never reaches
-#     EOF does not stall them); gemini gets the prompt there and nothing else;
+#     EOF does not stall them);
 #   * on a Codex host — ANY one of CODEX_SANDBOX, CODEX_SHELL=1, __CFBundleIdentifier=com.openai.codex,
 #     CODEX_INTERNAL_ORIGINATOR_OVERRIDE="Codex Desktop" — codex is no candidate; on CLAUDECODE=1,
 #     claude is no candidate: BOTH are the DRIVER's own zms_is_codex_host / host-vendor exclusion now,
@@ -367,11 +367,12 @@ _list="$(cd "$ROOT" && env -i HOME="$C/home" ZUVO_HOME="$C/home/.zuvo" TMPDIR="$
   ZUVO_CODEX_APP_BIN=/nonexistent ZUVO_CODEX_BIN=/nonexistent ZUVO_CLAUDE_BIN=/nonexistent \
   ZUVO_ADVERSARIAL_TEST_HARNESS=1 ZUVO_REVIEW_TEST_PROVIDERS="codex-5.3 codex-5.4 claude agy" \
   bash "$DRIVER" --list-providers --mode blind-audit 2>/dev/null < /dev/null | tr '\n' ' ')"
-expect_eq "harness: the driver's --list-providers --mode blind-audit returns the pinned test list" \
-  "codex-5.3 codex-5.4 claude agy " "$_list"
+expect_eq "harness: the driver's --list-providers --mode blind-audit prints the canonical lane names for the old-named test list" \
+  "gpt-terra gpt-luna claude gemini " "$_list"
 
 # ── 0a. RED (a): preflight's candidate list is exactly that list, mapped to its client names —
-# codex-5.3 AND codex-5.4 collapse into ONE `codex` canary attempt, never two ──
+# gpt-terra AND gpt-luna (the driver's names for codex-5.3 / codex-5.4) collapse into ONE `codex`
+# canary attempt, never two; the gemini lane's client is the `agy` binary ──
 new_case candidates-match-driver
 spy "$C/off" codex
 spy "$C/off" claude
@@ -383,7 +384,7 @@ spy_ran "candidates match driver" claude
 spy_ran "candidates match driver" agy
 expect_eq "candidates match driver: exit 1 (all three echo, none answers)" "1" "$RC"
 _ccount="$(printf '%s\n' "$ERR" | grep -c 'canary codex failed')"
-expect_eq "candidates match driver: codex-5.3 AND codex-5.4 map to ONE codex canary attempt, not two" \
+expect_eq "candidates match driver: gpt-terra AND gpt-luna map to ONE codex canary attempt, not two" \
   "1" "$_ccount"
 expect_has "candidates match driver: claude canary attempted" "canary claude failed" "$ERR"
 expect_has "candidates match driver: agy canary attempted" "canary agy failed" "$ERR"
@@ -567,7 +568,7 @@ rm -f "$C/solo/adversarial-review.sh"
 
 # ── F6: each panel line is CR-stripped, then trimmed of surrounding blanks, before pf_map_lane —
 # a CRLF-terminated listing must yield the real lane names (not "codex-5.3\r", which matches
-# neither the codex-5.3|codex-5.4 case in pf_map_lane NOR the codex client name later, so a broken
+# neither the codex arm in pf_map_lane NOR the codex client name later, so a broken
 # strip would silently drop the codex candidate — observable as "the codex spy was never invoked"),
 # and a line of nothing but spaces must be skipped exactly like an empty line (proven by counting
 # canary attempts: exactly 2, never a phantom third candidate for the blank line). ──
@@ -601,7 +602,7 @@ contract "CRLF listing"
 tmp_clean "CRLF listing"
 rm -f "$C/solo/adversarial-review.sh"
 
-# ── ADV-A87: pf_map_lane only collapses codex-5.3/5.4 into "codex" — a hypothetical future
+# ── ADV-A87: pf_map_lane only collapses the codex lanes into "codex" — a hypothetical future
 # codex-5.5+ tier (one CLI still answers to all of them, per this file's own comment) must collapse
 # the same way, not fall through unmapped and silently lose its canary. ──
 new_case pf-map-lane-forward-compat-codex-tier
@@ -672,6 +673,42 @@ spy_ran "multi-segment codex tier (codex-5.4.1): pf_map_lane collapses it to the
 expect_eq "multi-segment codex tier: exit 1 (the echoing spy answers nothing)" "1" "$RC"
 contract "multi-segment codex tier"
 tmp_clean "multi-segment codex tier"
+rm -f "$C/solo/adversarial-review.sh"
+
+# ── lane-family names: an unmapped gpt-terra / gpt-luna / gemini is a client with no binary — never a
+# candidate, so the reviewer silently leaves the panel. A stub driver prints one name per case. ──
+for _lane in gpt-terra gpt-luna codex-5.3; do
+  new_case "pf-map-lane-$_lane"
+  mkdir -p "$C/solo"
+  cp "$PF" "$C/solo/reviewer-preflight.sh"
+  cp "$LIB" "$C/solo/model-subprocess.sh"
+  cp "$REGISTRY" "$C/home/.zuvo/model-registry.sh"
+  printf '#!/bin/sh\nprintf "%s\\n"\n' "$_lane" > "$C/solo/adversarial-review.sh"
+  chmod +x "$C/solo/adversarial-review.sh"
+  spy "$C/off" codex
+  run_pf "$C/solo/reviewer-preflight.sh" ZUVO_CODEX_BIN="$C/off/codex" SPY_ECHO=1
+  spy_ran "pf_map_lane maps $_lane to the codex canary" codex
+  expect_eq "pf_map_lane $_lane: exit 1 (the echoing spy answers nothing)" "1" "$RC"
+  contract "pf_map_lane $_lane"
+  tmp_clean "pf_map_lane $_lane"
+  rm -f "$C/solo/adversarial-review.sh"
+done
+
+new_case pf-map-lane-gemini
+mkdir -p "$C/solo"
+cp "$PF" "$C/solo/reviewer-preflight.sh"
+cp "$LIB" "$C/solo/model-subprocess.sh"
+cp "$REGISTRY" "$C/home/.zuvo/model-registry.sh"
+printf '#!/bin/sh\nprintf "gemini\\n"\n' > "$C/solo/adversarial-review.sh"
+chmod +x "$C/solo/adversarial-review.sh"
+spy "$C/bin" agy
+printf '42\n' > "$C/spy/agy.reply"
+run_pf "$C/solo/reviewer-preflight.sh"
+spy_ran "pf_map_lane maps the gemini lane to the agy client and canaries it" agy
+expect_eq "pf_map_lane gemini: exit 0 (agy answered 42)" "0" "$RC"
+expect_eq "pf_map_lane gemini: provider=agy, the client that ran" "agy" "$(field provider)"
+contract "pf_map_lane gemini"
+tmp_clean "pf_map_lane gemini"
 rm -f "$C/solo/adversarial-review.sh"
 
 # ── F3: the panel listing can run up to 20s — a kill during that window must not leak the

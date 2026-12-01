@@ -3,7 +3,8 @@
 # blind-audit-codex.bats — pins scripts/blind-audit-codex.sh as a THIN back-compat wrapper over
 # `adversarial-review.sh --mode blind-audit` (docs/specs/2026-09-25-blind-audit-panel-plan.md, Task 6).
 # The wrapper owns exactly four things now: the closed provider vocabulary it always accepted
-# (codex/agy/gemini/claude — gemini refused, the driver's wider lane list is out of scope), input
+# (codex/agy/gemini/claude — codex and gemini name the driver's gpt-terra and gemini lanes, agy is gemini's
+# old name; the driver's wider lane list is out of scope), input
 # validation the single-provider era did BEFORE dispatching anywhere (bad --production/--test/
 # --timeout/--effort must never reach the driver, and a value-less trailing flag must not abort
 # under `set -e`), the flag -> env translation for --timeout/--effort/--model (the driver has no
@@ -300,7 +301,7 @@ run_fake() {
 
 # ═══ provider mapping + panel-of-one end to end (real driver + spy) ═══════════
 
-@test "--provider codex: codex answers strict on stdout -> exit 0, line 1 Audit mode: strict, degraded valid=1/1" {
+@test "--provider codex: codex maps to gpt-terra, answers strict on stdout -> exit 0, line 1 Audit mode: strict, degraded valid=1/1" {
   cp "$FXBA/clean.txt" "$SD/codex.reply"
   run_real ZUVO_CODEX_BIN="$SPY_BIN/codex" SPY_DIR="$SD" -- \
     --provider codex --production "$PRODUCTION_FILE" --test "$TEST_FILE"
@@ -308,7 +309,7 @@ run_fake() {
   first_line="$(printf '%s\n' "$output" | sed -n '1p')"
   [ "$first_line" = "Audit mode: strict" ]
   [[ "$output" == *"Audit panel: degraded valid=1/1"* ]]
-  [[ "$output" == *"providers=codex-5.3"* ]]
+  [[ "$output" == *"providers=gpt-terra"* ]]
   [ -s "$SD/codex.rec" ]
 }
 
@@ -327,15 +328,23 @@ run_fake() {
   [[ "$stderr" == *"Unknown argument"* ]]
 }
 
-# T6 (kimi): --provider gemini now records a spy dir too, so "never dispatched" is an assertion
-# on the record, not merely on stderr wording.
-@test "--provider gemini: refused before any dispatch, exit 2, stderr says removed, no lane recorded" {
+# gemini is the Antigravity lane (the agy binary): refusing it would reject the only Gemini channel left.
+@test "--provider gemini: gemini accepted, dispatched to the agy binary as the gemini lane, exit 0" {
+  cp "$FXBA/clean.txt" "$SD/agy.reply"
   run_real SPY_DIR="$SD" -- --provider gemini --production "$PRODUCTION_FILE" --test "$TEST_FILE"
-  [ "$status" -eq 2 ]
-  [[ "$stderr" == *"removed"* ]]
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"providers=gemini"* ]]
+  [ -s "$SD/agy.rec" ]
   [ ! -e "$SD/codex.rec" ]
   [ ! -e "$SD/claude.rec" ]
-  [ ! -e "$SD/agy.rec" ]
+}
+
+@test "--provider agy: the old name still dispatches the gemini lane" {
+  cp "$FXBA/clean.txt" "$SD/agy.reply"
+  run_real SPY_DIR="$SD" -- --provider agy --production "$PRODUCTION_FILE" --test "$TEST_FILE"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"providers=gemini"* ]]
+  [ -s "$SD/agy.rec" ]
 }
 
 # T7 (agy/cursor-agent): pin the actual exit status of the host-exclusion case, not just the message.
@@ -410,6 +419,14 @@ run_fake() {
 
 # ═══ pure flag->env/argv translation (fake driver double) ═══════════════════
 
+@test "gemini --model sets ZUVO_AGY_MODEL (the Antigravity lane's pin), as the old agy did" {
+  fake_driver_setup
+  run_fake --provider gemini --model gem-test-z --production "$PRODUCTION_FILE" --test "$TEST_FILE"
+  [ "$status" -eq 0 ]
+  grep -qx 'ZUVO_AGY_MODEL=gem-test-z' "$ENVDUMP"
+  [[ "$stderr" != *"WARN"* ]]
+}
+
 @test "--timeout 300 --effort medium map to ZUVO_BLIND_AUDIT_TIMEOUT/EFFORT" {
   fake_driver_setup
   run_fake --production "$PRODUCTION_FILE" --test "$TEST_FILE" --timeout 300 --effort medium
@@ -453,9 +470,21 @@ run_fake() {
   grep -qx -- '--mode' "$ARGVDUMP"
   grep -qx -- 'blind-audit' "$ARGVDUMP"
   grep -qx -- '--provider' "$ARGVDUMP"
-  grep -qx -- 'codex-5.3' "$ARGVDUMP"
+  grep -qx -- 'gpt-terra' "$ARGVDUMP"
   grep -qx -- "$PRODUCTION_FILE" "$ARGVDUMP"
   grep -qx -- "$TEST_FILE" "$ARGVDUMP"
+}
+
+@test "T3: argv forwarding — --provider gemini and the old --provider agy both reach the driver as gemini" {
+  fake_driver_setup
+  run_fake --provider gemini --production "$PRODUCTION_FILE" --test "$TEST_FILE"
+  [ "$status" -eq 0 ]
+  grep -qx -- 'gemini' "$ARGVDUMP"
+  fake_driver_setup
+  run_fake --provider agy --production "$PRODUCTION_FILE" --test "$TEST_FILE"
+  [ "$status" -eq 0 ]
+  grep -qx -- 'gemini' "$ARGVDUMP"
+  ! grep -qx -- 'agy' "$ARGVDUMP"
 }
 
 @test "T3: argv forwarding — no --provider is forwarded when none was given" {
