@@ -129,11 +129,12 @@ isolated_path() {
 
 # ─── Help & usage ─────────────────────────────────────────────
 
-@test "--list-providers: ZUVO_ADV_OPENROUTER=1 + a key adds mimo and ling; -mini, -5, -4 and openrouter stay out" {
+# Bug caught: mimo back in the default — $13 a day on the PR review host (owner took it out 2026-12-02).
+@test "--list-providers: ZUVO_ADV_OPENROUTER=1 + a key adds ling; mimo, -mini, -5, -4 and openrouter stay out" {
   run env -u ZUVO_ADV_OPENROUTER_LANES ZUVO_ADV_OPENROUTER=1 OPENROUTER_API_KEY=sk-test "$SCRIPT" --list-providers
   [ "$status" -eq 0 ]
-  [[ "$output" == *"mimo"* ]] || false
-  [[ "$output" == *"ling"* ]] || false
+  printf '%s\n' "$output" | grep -qx ling
+  if printf '%s\n' "$output" | grep -qx mimo; then false; fi
   if printf '%s\n' "$output" | grep -qx openrouter-mini; then false; fi
   if printf '%s\n' "$output" | grep -qx openrouter-5; then false; fi
   if printf '%s\n' "$output" | grep -qx openrouter-4; then false; fi

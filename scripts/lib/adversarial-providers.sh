@@ -473,9 +473,11 @@ detect_providers() {
   # It stays reachable by ZUVO_ADV_OPENROUTER_LANES or --provider. 2026-10-30, same decision for openrouter-5
   # (mercury-3): 27% precision but 15.3 real findings per 100 calls and 4.3 no other lane found, against 22.1 and
   # 8.8 for byteplus-alt; ~$34/week, ~$0.10 per real finding, 12% empty answers.
+  # 2026-12-02: mimo left the default (owner's decision): 1,744 reviews and $13.14 on ryzen-dev in one day — the PR
+  # review host's volume turned its "~$0.0063 per review" into a meter. Reachable by ZUVO_ADV_OPENROUTER_LANES or --provider.
   if [[ "${ZUVO_ADV_OPENROUTER:-0}" == "1" ]]; then
     if [[ -n "${OPENROUTER_API_KEY:-}" || -f "$HOME/.zuvo/openrouter.key" ]]; then
-      providers="${providers:+$providers }$(lanes_uniq "$(lanes_canon "${ZUVO_ADV_OPENROUTER_LANES:-mimo ling}")")"   # "mimo openrouter-alt" is one lane
+      providers="${providers:+$providers }$(lanes_uniq "$(lanes_canon "${ZUVO_ADV_OPENROUTER_LANES:-ling}")")"   # "mimo openrouter-alt" is one lane
     else
       echo "  NOTE: ZUVO_ADV_OPENROUTER=1 but no key (env OPENROUTER_API_KEY or ~/.zuvo/openrouter.key) — lane skipped" >&2
     fi

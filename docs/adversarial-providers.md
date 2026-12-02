@@ -71,7 +71,7 @@ Names that are not model-named keep their name: `claude`, `cursor-agent`, `kimi`
 | `kimi` | Moonshot (Kimi) | `kimi-code/k3-256k` at effort `high` (OAuth) | `ZUVO_KIMI_CLI_MODEL` (`-m` alias), `ZUVO_KIMI_EFFORT` (`low\|high\|max`, passed per call as `KIMI_MODEL_THINKING_EFFORT`) | `kimi -p "<prompt>" --output-format stream-json -m <model> --agent-file <tool-less profile>` (prompt = **arg**; assistant lines extracted via jq — plain text mode leaks reasoning bullets + resume footer). The profile declares `tools: []`: the default agent ran shell commands mid-review. Runs from tmpdir, never `-y`. A 403 plan limit is outcome `quota`, not `empty`. |
 | `kimi-api` | Moonshot (Kimi) | `kimi-k2.6` | `ZUVO_KIMI_MODEL` (`kimi-k2.7-code` = coding variant) | `curl` to `api.moonshot.ai/v1/chat/completions` (OpenAI-compatible) — fallback when the CLI is absent and `MOONSHOT_API_KEY` is set; `ZUVO_KIMI_BASE_URL` for the `.cn` endpoint |
 | `codestral` | Mistral | `codestral-latest` | `ZUVO_CODESTRAL_MODEL` | manual only (`--provider codestral`, needs `CODESTRAL_API_KEY`) |
-| `mimo` | OpenRouter (Xiaomi) | `xiaomi/mimo-v2.6-flash` on pinned hosts | `ZUVO_MODEL_OPENROUTER_ALT` | `curl` to OpenRouter chat completions; in the roster with `ZUVO_ADV_OPENROUTER=1` |
+| `mimo` | OpenRouter (Xiaomi) | `xiaomi/mimo-v2.6-flash` on pinned hosts | `ZUVO_MODEL_OPENROUTER_ALT` | `curl` to OpenRouter chat completions; out of the default since 2026-12-02 (cost): `--provider mimo` or `ZUVO_ADV_OPENROUTER_LANES` |
 | `ling` | OpenRouter (inclusionAI) | `inclusionai/ling-3.1-flash` on pinned hosts | `ZUVO_MODEL_OPENROUTER_3` | `curl` to OpenRouter chat completions; in the roster with `ZUVO_ADV_OPENROUTER=1` |
 | `deepseek` | BytePlus (Coding Plan) | `deepseek-v4-1-flash-260910` | `ZUVO_MODEL_BYTEPLUS_ALT` | streamed HTTP to the plan; in the roster with `ZUVO_ADV_BYTEPLUS=1` (see "A spent BytePlus quota" below) |
 | `glm` | Z.ai (Coding Plan) | `glm-5.3-flash`, `reasoning_effort` low | `ZUVO_MODEL_ZAI` / `ZUVO_ZAI_MODEL` | HTTP to the plan; in the roster with `ZUVO_ADV_ZAI=1` (see "GLM runs on Z.ai's own plan" below) |
@@ -193,8 +193,8 @@ only for the tokens produced before the cut. Each OpenRouter answer names its en
 provider …`).
 
 **`openrouter-mini` and `openrouter-5` (since 2026-10-24, owner's decision).** The default OpenRouter roster is
-`mimo ling` (`ZUVO_ADV_OPENROUTER=1`; `ZUVO_ADV_OPENROUTER_LANES`
-overrides it). Both lanes answer to `ZUVO_OPENROUTER_DAILY_USD`.
+`ling` (`ZUVO_ADV_OPENROUTER=1`; `ZUVO_ADV_OPENROUTER_LANES`
+overrides it). `mimo` left it on 2026-12-02 (owner's decision: $13.14 a day on the PR review host). Both lanes answer to `ZUVO_OPENROUTER_DAILY_USD`.
 
 **`openrouter-mini` left the default on 2026-10-30 (owner's decision).** Bill's verdicts on ryzen-dev,
 2026-10-23..30: 14% precision (2 101 real / 12 426 false positive) against 28% for `deepseek`
@@ -415,7 +415,7 @@ cursor-agent models   # composer-2.5-fast = "Composer 2.5 Fast (current)"
 1. `cursor-agent` if installed
 2. `gemini` — the Antigravity CLI (the agy binary), the only Gemini lane; the old `gemini`/`gemini-api` lanes were removed 2026-08-04. Skipped on an Antigravity host.
 3. No codex lane in the review modes (since 2026-12-01, owner's decision): over `openai-api`'s gpt-6.2-sol, `gpt-terra` adds +5, inside the ±10 run-to-run bench noise. Blind audit has no `openai-api` candidate, so it adds `gpt-terra` (when `codex` is present) as its OpenAI reviewer. `gpt-luna` is never added automatically.
-4. Opt-in lanes, each switched on by its own flag and key: `mimo` and `ling` (`ZUVO_ADV_OPENROUTER=1`), `deepseek` (`ZUVO_ADV_BYTEPLUS=1`; `byteplus-3` is out of the default BytePlus lanes), `glm` (`ZUVO_ADV_ZAI=1`), `openai-api` (`ZUVO_ADV_OPENAI_API=1`), `anthropic-api` (`ZUVO_ADV_ANTHROPIC_API=1`)
+4. Opt-in lanes, each switched on by its own flag and key: `ling` (`ZUVO_ADV_OPENROUTER=1`; `mimo` only by `ZUVO_ADV_OPENROUTER_LANES`), `deepseek` (`ZUVO_ADV_BYTEPLUS=1`; `byteplus-3` is out of the default BytePlus lanes), `glm` (`ZUVO_ADV_ZAI=1`), `openai-api` (`ZUVO_ADV_OPENAI_API=1`), `anthropic-api` (`ZUVO_ADV_ANTHROPIC_API=1`)
 5. `claude` if installed
 6. `muse` if installed
 7. Moonshot Kimi — strict priority: **`kimi`** CLI (OAuth, K3) → **`kimi-api`** (if `MOONSHOT_API_KEY`
@@ -464,7 +464,7 @@ names accepted; empty pins nothing). The remaining slots are filled at random, s
 runs. Both sets are announced on stderr:
 
 ```
-  Fan-out cap: 5 of 7 (cursor-agent gemini claude muse kimi) — pinned: cursor-agent gemini, rest sampled at random; not running this time: mimo ling
+  Fan-out cap: 5 of 7 (cursor-agent gemini claude muse kimi) — pinned: cursor-agent gemini, rest sampled at random; not running this time: ling
 ```
 
 `--provider <name>` bypasses the cap. `ZUVO_REVIEW_MAX_PROVIDERS=N` sizes it (a non-numeric or zero value warns and falls

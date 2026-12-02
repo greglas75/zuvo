@@ -22,7 +22,7 @@ Lanes are named after the model family they run where one exists (`gemini`, `gpt
 5. **kimi** (Moonshot) — Kimi K3 via the `kimi` CLI (OAuth subscription; **no API key needed** — sign in
    with `kimi login`). Distinct vendor from every other host we run under; only a Kimi Code host excludes it (and `kimi-api`). Fallback `kimi-api` (curl, needs `MOONSHOT_API_KEY`) only when the CLI is absent.
 
-Lanes switched on by an explicit flag, never by a key on disk: `mimo` and `ling` (`ZUVO_ADV_OPENROUTER=1`), `deepseek`
+Lanes switched on by an explicit flag, never by a key on disk: `ling` (`ZUVO_ADV_OPENROUTER=1`; `mimo` only by `ZUVO_ADV_OPENROUTER_LANES`), `deepseek`
 (`ZUVO_ADV_BYTEPLUS=1`), `glm` (`ZUVO_ADV_ZAI=1`), `openai-api` (gpt-6.2-sol, `ZUVO_ADV_OPENAI_API=1`),
 `anthropic-api` (`ZUVO_ADV_ANTHROPIC_API=1`), `qwen` (`ZUVO_ADV_QWEN=1`).
 
