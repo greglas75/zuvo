@@ -475,9 +475,13 @@ detect_providers() {
   # 8.8 for byteplus-alt; ~$34/week, ~$0.10 per real finding, 12% empty answers.
   # 2026-12-02: mimo left the default (owner's decision): 1,744 reviews and $13.14 on ryzen-dev in one day — the PR
   # review host's volume turned its "~$0.0063 per review" into a meter. Reachable by ZUVO_ADV_OPENROUTER_LANES or --provider.
+  # 2026-12-02, later: ling left too (owner's decision: 93 empty answers in a row, on cooldown) — no OpenRouter lane
+  # is in the default any more. ZUVO_ADV_OPENROUTER=1 alone adds nothing; name the lanes in ZUVO_ADV_OPENROUTER_LANES.
   if [[ "${ZUVO_ADV_OPENROUTER:-0}" == "1" ]]; then
-    if [[ -n "${OPENROUTER_API_KEY:-}" || -f "$HOME/.zuvo/openrouter.key" ]]; then
-      providers="${providers:+$providers }$(lanes_uniq "$(lanes_canon "${ZUVO_ADV_OPENROUTER_LANES:-ling}")")"   # "mimo openrouter-alt" is one lane
+    if [[ -z "${ZUVO_ADV_OPENROUTER_LANES:-}" ]]; then
+      echo "  NOTE: ZUVO_ADV_OPENROUTER=1 but no default OpenRouter lane since 2026-12-02 — set ZUVO_ADV_OPENROUTER_LANES (e.g. \"ling\")" >&2
+    elif [[ -n "${OPENROUTER_API_KEY:-}" || -f "$HOME/.zuvo/openrouter.key" ]]; then
+      providers="${providers:+$providers }$(lanes_uniq "$(lanes_canon "$ZUVO_ADV_OPENROUTER_LANES")")"   # "mimo openrouter-alt" is one lane
     else
       echo "  NOTE: ZUVO_ADV_OPENROUTER=1 but no key (env OPENROUTER_API_KEY or ~/.zuvo/openrouter.key) — lane skipped" >&2
     fi

@@ -129,16 +129,17 @@ isolated_path() {
 
 # ─── Help & usage ─────────────────────────────────────────────
 
-# Bug caught: mimo back in the default — $13 a day on the PR review host (owner took it out 2026-12-02).
-@test "--list-providers: ZUVO_ADV_OPENROUTER=1 + a key adds ling; mimo, -mini, -5, -4 and openrouter stay out" {
+# Bug caught: a paid OpenRouter lane back in the default — mimo cost $13 a day, ling answered empty (owner, 2026-12-02).
+@test "--list-providers: ZUVO_ADV_OPENROUTER=1 + a key adds no OpenRouter lane without ZUVO_ADV_OPENROUTER_LANES" {
   run env -u ZUVO_ADV_OPENROUTER_LANES ZUVO_ADV_OPENROUTER=1 OPENROUTER_API_KEY=sk-test "$SCRIPT" --list-providers
   [ "$status" -eq 0 ]
+  ! printf '%s\n' "$output" | grep -qxE 'ling|mimo|openrouter(-mini|-[0-9])?'
+}
+
+@test "--list-providers: ZUVO_ADV_OPENROUTER_LANES=ling still brings ling in" {
+  run env ZUVO_ADV_OPENROUTER=1 ZUVO_ADV_OPENROUTER_LANES=ling OPENROUTER_API_KEY=sk-test "$SCRIPT" --list-providers
+  [ "$status" -eq 0 ]
   printf '%s\n' "$output" | grep -qx ling
-  if printf '%s\n' "$output" | grep -qx mimo; then false; fi
-  if printf '%s\n' "$output" | grep -qx openrouter-mini; then false; fi
-  if printf '%s\n' "$output" | grep -qx openrouter-5; then false; fi
-  if printf '%s\n' "$output" | grep -qx openrouter-4; then false; fi
-  ! printf '%s\n' "$output" | grep -qx openrouter
 }
 
 @test "--help prints usage and exits 0" {
