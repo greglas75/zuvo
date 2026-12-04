@@ -243,6 +243,8 @@ calls that ended with a B- or F-id, `a` those whose verdict names a backlog entr
 | `DISCARDED below-floor` | 0 | Nothing written: under 26 is not a finding. |
 | `REFUSED <reason>` | 3 | Correct the input (the refusal table below). |
 
+`BUMPED`/`LEDGER-BUMPED` with `wrote=-` (exit 0): the backlog is read-only here (a worker's sandbox on a shared canonical backlog) and the finding is already recorded in it — nothing written, the sighting not counted, stderr says so. Report it as filed. A finding NOT yet recorded, or an archived one that needs a re-open, still fails with exit 1 (zuvo #388).
+
 | Exit | Means | What you do |
 |------|-------|-------------|
 | 0 | one of the six verdicts above `REFUSED` | Keep the `wrote=` paths for the run's closing commit ("Committing what backlog-add wrote" in "Filing from a skill"). |

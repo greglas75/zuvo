@@ -165,12 +165,13 @@ def find(path: str, key: str, ident: str = "") -> Optional[zb.Entry]:
     """
     text = read(path)
     lines = text.splitlines(keepends=True)
-    entries = list(zb.iter_entries(text, kinds=_lookup_kinds()))
-    # Key first; then, for an exact id query, the entry DEFINING it — an ordinal (`B-238`, the legacy
-    # RD857 numbering) never keys as an identity, so the key alone answered ABSENT (zuvo #390).
-    hit = next((e for e in entries if e.key == key), None) or next(
-        (e for e in entries if ident and e.ident.lower() == ident.lower()), None)
-    return with_span(lines, hit) if hit else None
+    by_id = None    # an exact id query also takes the entry DEFINING it: an ordinal never keys (#390)
+    for e in zb.iter_entries(text, kinds=_lookup_kinds()):
+        if e.key == key:
+            return with_span(lines, e)
+        if by_id is None and ident and e.ident.lower() == ident.lower():
+            by_id = e
+    return None if by_id is None else with_span(lines, by_id)
 
 
 def cmd_path(a: argparse.Namespace) -> int:

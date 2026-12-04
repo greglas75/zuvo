@@ -415,8 +415,10 @@ def definition_id(raw_line: str) -> str:
     """
     stripped = raw_line.strip()
     if stripped.startswith("|"):
-        cell = re.split(r"(?<!\\)\|", stripped[1:], maxsplit=1)[0].strip()
-        m = TABLE_ID_CELL_RE.fullmatch(cell)
+        cells = re.split(r"(?<!\\)\|", stripped[1:], maxsplit=1)
+        if len(cells) < 2:                      # `| B-238` with no closing pipe is not a table row
+            return ""
+        m = TABLE_ID_CELL_RE.fullmatch(cells[0].strip())
         return m.group(1) if m else ""
     m = DEF_ID_RE.match(stripped)
     return m.group(1) if m else ""

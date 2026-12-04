@@ -317,6 +317,7 @@ done
 # that was already there; backlog-add could not take its lock, exited 1, and the skill's retrospective
 # and run log never completed (RD-14584 held for weeks). A NEW finding must still fail loudly.
 echo "RO read-only shared backlog"
+if [ "$(id -u)" -eq 0 ]; then echo "  SKIP RO: root writes through mode bits, chmod cannot make the fixture read-only"; else
 R="$tmp/RO"; RB="$R/memory/backlog.md"
 new_repo "$R" && mkdir -p "$R/memory" && template > "$RB" || no "(pre) repo RO could not be built"
 add RO1 "$R" "${BUG_ARGS[@]}" --line 3 --title "limit check is off by one"
@@ -332,5 +333,26 @@ add RO3 "$R" --class BUG --conf 85 --source review --file src/a.py --line 4 \
   --anchor "    return total - limit" --title "a different defect, never recorded"
 [ "$RC" -eq 1 ] && ok "RO3: a NEW finding in a read-only backlog still fails (exit 1)" || { no "RO3: exit $RC, want 1"; show; }
 chmod -R u+w "$R/memory"
+# RO4 — bug caught: an ARCHIVED finding fell through to the hand-written-text lookup, and an open legacy
+# line with the same text turned a REGRESSION (a re-open: a write) into a silent no-write BUMPED.
+R4="$tmp/RO4"; R4B="$R4/memory/backlog.md"
+new_repo "$R4" && mkdir -p "$R4/memory" && template > "$R4B" || no "(pre) repo RO4 could not be built"
+add RO4a "$R4" "${BUG_ARGS[@]}" --line 3 --title "limit check is off by one"
+verdict RO4a 0 "ACCEPTED"
+BID4="$(printf '%s\n' "$OUT" | awk '{print $3}')"
+python3 - "$R4B" "$R4/memory/backlog-done.md" "$BID4" <<'PY2'
+import sys
+live, done, bid = sys.argv[1:]
+lines = open(live).read().splitlines(keepends=True)
+row = next(l for l in lines if f" {bid} " in l)
+open(live, "w").write("".join(l for l in lines if l is not row) + "- [ ] src/a.py:3 — limit check is off by one\n")
+open(done, "w").write("# Done\n\n## 2026-12-04\n\n" + row.replace("- [ ]", "- [x]", 1))
+PY2
+chmod -R a-w "$R4/memory"
+add RO4b "$R4" "${BUG_ARGS[@]}" --line 3 --title "limit check is off by one"
+[ "$RC" -eq 1 ] && ok "RO4b: an ARCHIVED finding in a read-only backlog still fails (exit 1), never BUMPED" \
+  || { no "RO4b: exit $RC, want 1"; show; }
+chmod -R u+w "$R4/memory"
+fi
 
 finish

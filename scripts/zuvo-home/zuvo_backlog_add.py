@@ -433,13 +433,22 @@ def _advise_similar(c: _Call) -> None:
 READ_ONLY = "read-only-backlog"
 
 
+def _existing(path: str) -> Optional[str]:
+    """`path`, or its nearest existing ancestor — the directory a writer must create it in."""
+    while not os.path.exists(path):
+        parent = os.path.dirname(path)
+        if parent == path:
+            return None
+        path = parent
+    return path
+
+
 def _writable(c: _Call) -> bool:
     """Can this process write what a call writes: the memory dir (its lock and the backlog), the
-    backlog file and the ledger? Only paths that exist are asked; a missing one is created by a
-    writer that can write its parent, which is asked instead."""
-    memdir = os.path.dirname(c.real)
-    probes = (memdir if os.path.isdir(memdir) else os.path.dirname(memdir), c.real, str(c.ledger))
-    return all(os.access(p, os.W_OK) for p in probes if os.path.exists(p))
+    backlog file and the ledger? A path that does not exist yet is asked through its nearest existing
+    ancestor, where it would be created; no answerable path at all is not writable."""
+    probes = [_existing(p) for p in (os.path.dirname(c.real), c.real, str(c.ledger))]
+    return all(p is not None and os.access(p, os.W_OK) for p in probes)
 
 
 def _known_without_writing(c: _Call) -> Optional[Result]:
@@ -458,7 +467,10 @@ def _known_without_writing(c: _Call) -> Optional[Result]:
         return None if rec is None else Result("LEDGER-BUMPED", ledger=c.fid, seen=seen, reason=READ_ONLY)
     b_id = (rec.fields.get("backlog") if rec else None) or adm.b_id(c.f, c.d, c.fid)
     legacy = False
-    if lk.lookup(c.repo, b_id, timeout=_lookup_timeout()).status != lk.LOOKUP_OPEN:
+    status = lk.lookup(c.repo, b_id, timeout=_lookup_timeout()).status
+    if status == lk.LOOKUP_ARCHIVED:
+        return None                 # a REGRESSION needs a re-open, which is a write (as `_backlog_route`)
+    if status != lk.LOOKUP_OPEN:
         old = lk.lookup(c.repo, _legacy_text(c), timeout=_lookup_timeout())
         if old.status != lk.LOOKUP_OPEN:
             return None
@@ -475,8 +487,9 @@ def _execute(a: argparse.Namespace, repo: str) -> Result:
     if not c.dry and not _writable(c):
         known = _known_without_writing(c)
         if known is not None:
-            print("backlog-add: the backlog is read-only here and this finding is already recorded in it "
-                  "— nothing written, the sighting is not counted", file=sys.stderr)
+            where = "backlog" if known.verdict == "BUMPED" else "findings ledger"
+            print(f"backlog-add: the backlog is read-only here and this finding is already recorded in the "
+                  f"{where} — nothing written, the sighting is not counted", file=sys.stderr)
             return known
     memdir = os.path.dirname(c.real)
     if c.dry and not os.path.isdir(memdir):
