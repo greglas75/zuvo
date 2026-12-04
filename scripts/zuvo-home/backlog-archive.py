@@ -152,7 +152,7 @@ def query_key(q: str) -> str:
     return zb.entry_key(s)
 
 
-def find(path: str, key: str) -> Optional[zb.Entry]:
+def find(path: str, key: str, ident: str = "") -> Optional[zb.Entry]:
     """The one lookup both `cmd_lookup` verdicts come from — heading entries included (LOOKUP_KINDS).
 
     `_lookup_kinds()` rather than the bare constant: the read dialect's contract is checked HERE, on
@@ -165,10 +165,13 @@ def find(path: str, key: str) -> Optional[zb.Entry]:
     """
     text = read(path)
     lines = text.splitlines(keepends=True)
+    by_id = None    # an exact id query also takes the entry DEFINING it: an ordinal never keys (#390)
     for e in zb.iter_entries(text, kinds=_lookup_kinds()):
         if e.key == key:
             return with_span(lines, e)
-    return None
+        if by_id is None and ident and e.ident.lower() == ident.lower():
+            by_id = e
+    return None if by_id is None else with_span(lines, by_id)
 
 
 def cmd_path(a: argparse.Namespace) -> int:
@@ -207,7 +210,8 @@ def cmd_lookup(a: argparse.Namespace) -> int:
                      if s else "the query is empty"))
             return LOOKUP_NO_SIGNATURE
     key = query_key(a.query)
-    op, dn = find(real, key), find(archive, key)
+    ident = s if zb.ID_RE.fullmatch(s) else ""
+    op, dn = find(real, key, ident), find(archive, key, ident)
     if op is not None:
         extra = f' (ALSO ARCHIVED {ARCHIVE_NAME}:{dn.lineno} — run verify)' if dn else ""
         print(f"OPEN {key} {op.ident or '-'} backlog.md:{op.lineno}{extra}")

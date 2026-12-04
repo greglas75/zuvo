@@ -917,5 +917,41 @@ vout="$(H verify --repo "$FIX/a33" 2>&1)"; vrc=$?
   || no "(A33) verify still reports a violation between unrelated no-signature lines (rc=$vrc): ${vout%%$'\n'*}"
 
 
+# --- A34 legacy pipe-table rows define their first-cell id (zuvo #390, RD-16330) -----------------
+# Bug caught: `lookup <B-id>` answered ABSENT/0 for every `| B-… | … |` row in BOTH files — rdesigner's
+# RD857-era backlog is ~5,500 such rows — so dedup re-filed archived findings as new.
+mkdir -p "$FIX/a34/memory"
+cat > "$FIX/a34/memory/backlog.md" <<'EOF'
+# Backlog
+
+| ID | Status | Key | Where | What |
+|----|--------|-----|-------|------|
+| B-RD16330-PROBE-LIVE | OPEN | a.ts\|BUG\|x | a.ts:1 | live row, same class as B-RD16330-MENTIONED-ONLY |
+| B-238 | OPEN | b.ts\|BUG\|y | b.ts:2 | ordinal live row |
+| see B-RD16330-NOT-A-DEFINITION | OPEN | c.ts\|BUG\|z | c.ts:3 | first cell is prose |
+
+- [ ] B-RD16330-CHECKBOX checkbox control
+EOF
+cat > "$FIX/a34/memory/backlog-done.md" <<'EOF'
+# Done
+
+| ID | Status | Key | Where | What |
+|----|--------|-----|-------|------|
+| B-RD16330-PROBE-DONE | FIXED | d.ts\|BUG\|w | d.ts:4 | done row |
+| B-239 | FIXED | e.ts\|BUG\|v | e.ts:5 | ordinal done row |
+EOF
+a34(){ # a34 <label> <id> <want-verdict> <want-rc>
+  local out rc; out="$(H lookup --repo "$FIX/a34" "$2")"; rc=$?
+  case "$out" in "$3"*) [ "$rc" -eq "$4" ] && ok "(A34) $1: $3/$4" || no "(A34) $1: exit $rc, want $4 ($out)" ;;
+    *) no "(A34) $1: got '$out' rc=$rc, want $3/$4" ;; esac
+}
+a34 "legacy live row"            B-RD16330-PROBE-LIVE           OPEN     10
+a34 "legacy done row"            B-RD16330-PROBE-DONE           ARCHIVED 11
+a34 "ordinal live row"           B-238                          OPEN     10
+a34 "ordinal done row"           B-239                          ARCHIVED 11
+a34 "id in a later cell"         B-RD16330-MENTIONED-ONLY       ABSENT   0
+a34 "id inside a prose 1st cell" B-RD16330-NOT-A-DEFINITION     ABSENT   0
+a34 "checkbox control"           B-RD16330-CHECKBOX             OPEN     10
+
 echo "RESULT: PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ] || exit 1
