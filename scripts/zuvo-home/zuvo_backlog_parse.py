@@ -65,6 +65,8 @@ WRAPPED_ONLY_MARKERS = WRAPPED_CAPS_MARKERS + WRAPPED_ANYCASE_MARKERS
 _ID_PREFIX = r"(?:\*{0,2}\[[^\]]{1,20}\]\*{0,2}\s*|\*{1,2}\s*){0,4}"
 DEF_ID_RE = re.compile(r"^[-*]\s*\[[ xX]\]\s*" + _ID_PREFIX + r"\[?(B-[\w.-]+)")
 BODY_ID_RE = re.compile(r"^" + _ID_PREFIX + r"\[?(B-[\w.-]+)")
+# A table cell that holds ONLY an id (optionally bold/bracketed): the defining cell of a legacy row.
+TABLE_ID_CELL_RE = re.compile(r"\*{0,2}\[?(B-[\w.-]+)\]?\*{0,2}")
 CHECKBOX_RE = re.compile(r"^[-*]\s*(\[[ xX]\]\s*)?")
 HEADING_RE = re.compile(r"^#{1,6}\s+(.*)$")
 # How much indentation an ATX heading may carry: 0-3 SPACES, per CommonMark. At four the line is an
@@ -403,8 +405,20 @@ def keys_for(body: str, ident: str = "") -> set:
 
 
 def definition_id(raw_line: str) -> str:
-    """The B-id this LINE defines (checkbox bullets only), or "" when it merely mentions one."""
-    m = DEF_ID_RE.match(raw_line.strip())
+    """The B-id this LINE defines, or "" when it merely mentions one.
+
+    A checkbox bullet defines the id it opens with. A legacy pipe-table row (`| B-238 | OPEN | … |`,
+    the RD857-era backlog format: ~5,500 rows in rdesigner) defines the id that IS its first cell —
+    the whole cell, so `| see B-X | … |` and an id in any later cell (a cross-reference in the
+    description) stay mentions. Before 2026-12-04 table rows defined nothing, so `lookup <B-id>`
+    answered ABSENT for every legacy row in both files (zuvo #390, RD-16330).
+    """
+    stripped = raw_line.strip()
+    if stripped.startswith("|"):
+        cell = re.split(r"(?<!\\)\|", stripped[1:], maxsplit=1)[0].strip()
+        m = TABLE_ID_CELL_RE.fullmatch(cell)
+        return m.group(1) if m else ""
+    m = DEF_ID_RE.match(stripped)
     return m.group(1) if m else ""
 
 
