@@ -430,11 +430,54 @@ def _advise_similar(c: _Call) -> None:
         print(f"backlog-add: {line}", file=sys.stderr)
 
 
+READ_ONLY = "read-only-backlog"
+
+
+def _writable(c: _Call) -> bool:
+    """Can this process write what a call writes: the memory dir (its lock and the backlog), the
+    backlog file and the ledger? Only paths that exist are asked; a missing one is created by a
+    writer that can write its parent, which is asked instead."""
+    memdir = os.path.dirname(c.real)
+    probes = (memdir if os.path.isdir(memdir) else os.path.dirname(memdir), c.real, str(c.ledger))
+    return all(os.access(p, os.W_OK) for p in probes if os.path.exists(p))
+
+
+def _known_without_writing(c: _Call) -> Optional[Result]:
+    """The verdict for a finding ALREADY recorded in a backlog this process cannot write, or None.
+
+    zuvo #388 (RD-14584): a worker whose sandbox sees the shared canonical backlog read-only re-reports
+    a finding that is already there; the lock and the sighting line could not be written, the call
+    exited 1, and the skill's retrospective and run log never completed — for a write that would only
+    have counted a sighting. Already recorded is success with nothing written. Anything else — a new
+    finding, an archived one that needs a REGRESSION re-open, a lookup failure — returns None or
+    raises, so the normal path reports the genuine persistence failure as before."""
+    records, _ = fnd.fold(c.ledger)
+    rec = records.get(c.fid)
+    seen = rec.seen if rec else None
+    if c.d.route != adm.ROUTE_BACKLOG:
+        return None if rec is None else Result("LEDGER-BUMPED", ledger=c.fid, seen=seen, reason=READ_ONLY)
+    b_id = (rec.fields.get("backlog") if rec else None) or adm.b_id(c.f, c.d, c.fid)
+    legacy = False
+    if lk.lookup(c.repo, b_id, timeout=_lookup_timeout()).status != lk.LOOKUP_OPEN:
+        old = lk.lookup(c.repo, _legacy_text(c), timeout=_lookup_timeout())
+        if old.status != lk.LOOKUP_OPEN:
+            return None
+        b_id, legacy = old.ident or old.key, True
+    return Result("BUMPED", backlog=b_id, ledger=c.fid, seen=seen, legacy=legacy, reason=READ_ONLY,
+                  forced=c.d.forced)
+
+
 def _execute(a: argparse.Namespace, repo: str) -> Result:
     c = _prepare(a, repo)
     if isinstance(c, Result):
         return c
     _advise_similar(c)
+    if not c.dry and not _writable(c):
+        known = _known_without_writing(c)
+        if known is not None:
+            print("backlog-add: the backlog is read-only here and this finding is already recorded in it "
+                  "— nothing written, the sighting is not counted", file=sys.stderr)
+            return known
     memdir = os.path.dirname(c.real)
     if c.dry and not os.path.isdir(memdir):
         return _locked(c)                       # nothing to read and nothing to race with
@@ -464,7 +507,8 @@ def render_line(r: Result) -> str:
     tail = {"LEDGER": f"reason={r.reason}", "LEDGER-BUMPED": f"seen={r.seen}"}.get(r.verdict)
     if tail:
         return f"{r.verdict} {r.ledger} {tail} {wrote}"
-    middle = {"BUMPED": f" seen={r.seen}", "REOPENED": " regression"}.get(r.verdict, "")
+    seen = f" seen={r.seen}" if r.seen is not None else ""     # None: a read-only no-write (#388)
+    middle = {"BUMPED": seen, "REOPENED": " regression"}.get(r.verdict, "")
     return f"{r.verdict} backlog {r.backlog}{middle} ledger={r.ledger}{' legacy' if r.legacy else ''} {wrote}"
 
 

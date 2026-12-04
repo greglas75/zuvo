@@ -312,4 +312,25 @@ for control in "data/$SEG_A1" "memory/$SEG_A1"; do
     || no "PG: control $control returned $rc, expected 0 — the exclusion is not the memory/findings/ arm"
 done
 
+# ── RO: an already-recorded finding in a READ-ONLY backlog is a no-write success (zuvo #388) ──────
+# Bug caught: a worker whose sandbox sees the shared canonical backlog read-only re-reported a finding
+# that was already there; backlog-add could not take its lock, exited 1, and the skill's retrospective
+# and run log never completed (RD-14584 held for weeks). A NEW finding must still fail loudly.
+echo "RO read-only shared backlog"
+R="$tmp/RO"; RB="$R/memory/backlog.md"
+new_repo "$R" && mkdir -p "$R/memory" && template > "$RB" || no "(pre) repo RO could not be built"
+add RO1 "$R" "${BUG_ARGS[@]}" --line 3 --title "limit check is off by one"
+verdict RO1 0 "ACCEPTED"
+chmod -R a-w "$R/memory"
+before="$(py sha "$RB")"
+add RO2 "$R" "${BUG_ARGS[@]}" --line 3 --title "limit check is off by one"
+verdict RO2 0 "BUMPED"
+case "$OUT" in *"wrote=-"*) ok "RO2: nothing written (wrote=-)" ;; *) no "RO2: wrote something: $OUT" ;; esac
+[ "$(py sha "$RB")" = "$before" ] && ok "RO2: the read-only backlog is byte-unchanged" || no "RO2: the backlog changed"
+case "$ERR" in *"read-only"*) ok "RO2: stderr says why nothing was written" ;; *) no "RO2: no read-only note: $ERR" ;; esac
+add RO3 "$R" --class BUG --conf 85 --source review --file src/a.py --line 4 \
+  --anchor "    return total - limit" --title "a different defect, never recorded"
+[ "$RC" -eq 1 ] && ok "RO3: a NEW finding in a read-only backlog still fails (exit 1)" || { no "RO3: exit $RC, want 1"; show; }
+chmod -R u+w "$R/memory"
+
 finish
