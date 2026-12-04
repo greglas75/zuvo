@@ -149,6 +149,33 @@ _pgl_unpushed_commits() {
   awk 'NR == FNR { twin[$1] = 1; next } !($1 in twin)' <(printf '%s\n' "$twins") <(printf '%s\n' "$all")
 }
 
+# _pgl_drop_transient <root> <tip> — filter stdin (one path per line): drop a path that is absent at
+# <tip> AND absent at every boundary commit the un-pushed walk starts from (what the remotes already
+# hold). Such a path lived only inside un-pushed commits — a migration directory renamed through
+# intermediate slots — so the push changes nothing there, and no review of the final state can list
+# it (zuvo #427, rdesigner #17914). A path the remotes hold and <tip> lacks is a real deletion and
+# stays. No boundary (history shares nothing with a remote) keeps every path; a git failure exits 1.
+_pgl_drop_transient() {
+  local root="$1" tip="$2" paths bounds b held nl='
+'
+  paths="$(cat)"
+  [ -n "$paths" ] || return 0
+  bounds="$(git -C "$root" rev-list --boundary "$tip" --not --remotes 2>/dev/null)" \
+    || { printf '%s\n' "$paths"; return 1; }
+  bounds="$(printf '%s\n' "$bounds" | sed -n 's/^-//p')"
+  if [ -z "$bounds" ]; then printf '%s\n' "$paths"; return 0; fi
+  held=""
+  for b in "$tip" $bounds; do
+    # Literal pathspecs: a path is a name, never a glob. One ls-tree per commit, not per path.
+    held="$held$nl$(printf '%s\n' "$paths" | tr '\n' '\0' | GIT_LITERAL_PATHSPECS=1 xargs -0 \
+      git -C "$root" -c core.quotePath=false ls-tree -r --name-only "$b" -- 2>/dev/null)" \
+      || { printf '%s\n' "$paths"; return 1; }
+  done
+  printf '%s\n' "$paths" | while IFS= read -r f; do
+    case "$held$nl" in *"$nl$f$nl"*) printf '%s\n' "$f" ;; esac
+  done
+}
+
 # _pgl_merge_mechanical_paths <root> <merge> — the paths of a two-parent <merge> that git merged by
 # itself, one per line. `log -c` lists a path whose result differs from EVERY parent, and that is
 # also true of a path both sides changed in different hunks and git combined without a conflict:
@@ -289,8 +316,10 @@ pg_changed_production() {
         [ "${PIPESTATUS[0]}" -eq 0 ] || exit 1
       done ) \
       | while IFS= read -r -d '' f; do [ -n "$f" ] && pg_is_production "$f" && printf '%s\n' "$f"; done \
-      | sort -u
-    [ "${PIPESTATUS[0]}" -eq 0 ] || return 1   # a failed git log is not an empty change set
+      | sort -u | _pgl_drop_transient "$root" "$tip"
+    set -- "${PIPESTATUS[0]}" "${PIPESTATUS[3]}"
+    [ "$1" -eq 0 ] || return 1   # a failed git log is not an empty change set
+    [ "$2" -eq 0 ] || return 1   # neither is a failed transient check
     return 0
   fi
   # --no-renames: report renames as delete(old)+add(new) with CLEAN paths.
