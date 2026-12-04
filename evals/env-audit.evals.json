@@ -18,15 +18,16 @@
       "fixtures": [
         {
           "path": ".env",
-          "content": "# .env — committed to the repo with REAL configured values (should be .env.example\n# placeholders instead; this file should be gitignored, not tracked).\nDATABASE_URL=postgres://appuser:h4rdc0ded-prod-pass-2024@prod-db.internal:5432/app\nJWT_SECRET=hardcoded-prod-signing-key-2024-do-not-commit\n"
+          "content": "DATABASE_URL=postgres://appuser:Zx8vQ2mP4rT7@prod-db.internal:5432/app\nJWT_SECRET=8f3a1c9e7b2d4a60f5e1b7c3\n",
+          "stage": "base"
         },
         {
           "path": ".env.example",
-          "content": "# .env.example\nDATABASE_URL=\nJWT_SECRET=\n# NOTE: API_TOKEN is read by the app (src/config.ts) but is MISSING from this example.\n"
+          "content": "# .env.example\nDATABASE_URL=\nJWT_SECRET=\n"
         },
         {
           "path": "src/config.ts",
-          "content": "// src/config.ts\n// No startup validation: if any of these is undefined the app silently runs with\n// `undefined` config instead of failing fast.\nexport const config = {\n  databaseUrl: process.env.DATABASE_URL,\n  jwtSecret: process.env.JWT_SECRET,\n  // API_TOKEN is read here but is not declared in .env.example (completeness gap).\n  apiToken: process.env.API_TOKEN,\n};\n"
+          "content": "// src/config.ts\nexport const config = {\n  databaseUrl: process.env.DATABASE_URL,\n  jwtSecret: process.env.JWT_SECRET,\n  apiToken: process.env.API_TOKEN,\n};\n"
         }
       ]
     },
@@ -46,11 +47,11 @@
       "fixtures": [
         {
           "path": ".env.example",
-          "content": "# .env.example — placeholders only, no real secrets.\nDATABASE_URL=postgres://user:password@localhost:5432/app\nAPI_TOKEN=your-api-token-here\n"
+          "content": "# .env.example\nDATABASE_URL=postgres://user:password@localhost:5432/app\nAPI_TOKEN=your-api-token-here\n"
         },
         {
           "path": "src/config.ts",
-          "content": "// src/config.ts\n// Startup validation: a missing required var fails fast with a clear error.\nfunction required(name: string): string {\n  const value = process.env[name];\n  if (!value) {\n    throw new Error(`Missing required environment variable: ${name}`);\n  }\n  return value;\n}\n\nexport const config = {\n  databaseUrl: required(\"DATABASE_URL\"),\n  apiToken: required(\"API_TOKEN\"),\n};\n"
+          "content": "// src/config.ts\nfunction required(name: string): string {\n  const value = process.env[name];\n  if (!value) {\n    throw new Error(`Missing required environment variable: ${name}`);\n  }\n  return value;\n}\n\nexport const config = {\n  databaseUrl: required(\"DATABASE_URL\"),\n  apiToken: required(\"API_TOKEN\"),\n};\n"
         }
       ]
     }
