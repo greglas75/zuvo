@@ -274,6 +274,7 @@ Manual CQ1-CQ40 evaluation still runs for all 40 gates. CodeSift pre-scan accele
 | `get_file_outline` | `Read` each file | More tokens consumed |
 | `trace_call_chain` | `Grep` for imports | No transitive caller analysis |
 | `search_symbols` | `Grep` for function names | Less precise results |
+| `scan_secrets` (CAP5) | `~/.zuvo/secret-scan <scope>`: location, rule, name, first 4 characters + length (length alone under 12 characters). Never a raw `grep`/`rg -n` that prints the matched line; never the value in a finding, the report or a backlog field | No entropy scan beyond the built-in patterns |
 
 ---
 
