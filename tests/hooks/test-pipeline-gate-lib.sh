@@ -605,17 +605,18 @@ TRT="$(mktemp -d)"; TRR="$(mktemp -d)"
 new_remote_fixture "$TRT" "$TRR" || { bad "TRT fixture init failed"; echo "SOME FAILED"; exit 1; }
 (
   cd "$TRT" || exit 1
+  mkdir -p deep/er; echo d > deep/er/old.js
   echo keep > keep.js; echo old > gone.js; git add -A; git commit -qm base; git push -q origin main
   git checkout -q -b feat
   mkdir -p mig/a; echo sql > mig/a/m.sql; git add -A; git commit -qm "add in slot a"
   mkdir -p mig/b; git mv mig/a/m.sql mig/b/m.sql; git commit -qm "move to slot b"
-  mkdir -p mig/c; git mv mig/b/m.sql mig/c/m.sql; git rm -q gone.js; git commit -qm "move to slot c, delete gone"
+  mkdir -p mig/c; git mv mig/b/m.sql mig/c/m.sql; git rm -q gone.js deep/er/old.js; git commit -qm "move to slot c, delete gone"
   printf 'x\n' > 'q"t\b.js'; git add -A; git commit -qm "a name git C-quotes"
 ) >/dev/null 2>&1
 tr_f="$(cd "$TRT" && PG_REPO_ROOT="$TRT" bash -c '. "'"$LIB"'"; pg_changed_production "@unpushed..HEAD"' 2>/dev/null | sort | tr '\n' ' ')"
-[ "$tr_f" = "gone.js mig/c/m.sql q\"t\\b.js " ] \
-  && pass "TRANSIENT: intermediate slots mig/a, mig/b drop out; the final path, a real deletion and a name git quotes stay" \
-  || bad "TRANSIENT: expected [gone.js mig/c/m.sql q\"t\\b.js ], got [$tr_f]"
+[ "$tr_f" = "deep/er/old.js gone.js mig/c/m.sql q\"t\\b.js " ] \
+  && pass "TRANSIENT: intermediate slots mig/a, mig/b drop out; the final path, a real (nested) deletion and a name git quotes stay" \
+  || bad "TRANSIENT: expected [deep/er/old.js gone.js mig/c/m.sql q\"t\\b.js ], got [$tr_f]"
 tr_f="$(cd "$TRT" && PG_REPO_ROOT="$TRT" bash -c 'git() { case " $* " in *" rev-list --boundary "*) return 128 ;; esac; command git "$@"; }; . "'"$LIB"'"; pg_changed_production "@unpushed..HEAD"; echo "rc=$?"' 2>/dev/null | tr '\n' ' ')"
 case "$tr_f" in *"rc=1"*) pass "TRANSIENT: a failing boundary walk fails the file set (rc 1), never shrinks it" ;;
   *) bad "TRANSIENT: boundary failure got [$tr_f]" ;; esac

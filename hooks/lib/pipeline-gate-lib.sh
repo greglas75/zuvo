@@ -166,7 +166,7 @@ _pgl_absent_at() {
 # real deletion, a piece of a newline-containing name matches no real path, a git error keeps the
 # path. No boundary (history shares nothing with a remote) keeps every path; a failed walk exits 1.
 _pgl_drop_transient() {
-  local root="$1" tip="$2" paths bounds attip b f gone nl='
+  local root="$1" tip="$2" paths bounds attip b f gone touched nl='
 '
   paths="$(cat)"
   [ -n "$paths" ] || return 0
@@ -181,8 +181,8 @@ _pgl_drop_transient() {
   printf '%s\n' "$paths" | while IFS= read -r f; do
     case "$nl$attip$nl" in *"$nl$f$nl"*) printf '%s\n' "$f"; continue ;; esac
     gone=0
-    if [ -n "$(GIT_LITERAL_PATHSPECS=1 git -C "$root" rev-list -1 "$tip" --not --remotes -- "$f" 2>/dev/null)" ] \
-       && _pgl_absent_at "$root" "$tip" "$f"; then
+    if touched="$(GIT_LITERAL_PATHSPECS=1 git -C "$root" rev-list -1 "$tip" --not --remotes -- "$f" 2>/dev/null)" \
+       && [ -n "$touched" ] && _pgl_absent_at "$root" "$tip" "$f"; then
       gone=1
       for b in $bounds; do
         _pgl_absent_at "$root" "$b" "$f" || { gone=0; break; }
