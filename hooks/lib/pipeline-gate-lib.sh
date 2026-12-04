@@ -149,14 +149,24 @@ _pgl_unpushed_commits() {
   awk 'NR == FNR { twin[$1] = 1; next } !($1 in twin)' <(printf '%s\n' "$twins") <(printf '%s\n' "$all")
 }
 
-# _pgl_drop_transient <root> <tip> — filter stdin (one path per line): drop a path that is absent at
-# <tip> AND absent at every boundary commit the un-pushed walk starts from (what the remotes already
-# hold). Such a path lived only inside un-pushed commits — a migration directory renamed through
-# intermediate slots — so the push changes nothing there, and no review of the final state can list
-# it (zuvo #427, rdesigner #17914). A path the remotes hold and <tip> lacks is a real deletion and
-# stays. No boundary (history shares nothing with a remote) keeps every path; a git failure exits 1.
+# _pgl_absent_at <root> <commit> <path> — rc 0 only when git ANSWERED that <commit> has no <path>;
+# a git error is not an absence (rc 1), so it can never drop a path from the review set.
+_pgl_absent_at() {
+  local out
+  out="$(GIT_LITERAL_PATHSPECS=1 git -C "$1" ls-tree -z --name-only "$2" -- "$3" 2>/dev/null)" || return 1
+  [ -z "$out" ]
+}
+
+# _pgl_drop_transient <root> <tip> — filter stdin (one path per line): drop a path that lived only
+# inside un-pushed commits — a migration directory renamed through intermediate slots — so the push
+# changes nothing there and no review of the final state can list it (zuvo #427, rdesigner #17914).
+# A path is dropped only when all three are PROVEN: absent at <tip>, touched under that exact name by
+# an un-pushed commit, and absent at every boundary commit the un-pushed walk starts from (what the
+# remote-tracking refs hold). Anything unproven stays: a path the remote holds and <tip> lacks is a
+# real deletion, a piece of a newline-containing name matches no real path, a git error keeps the
+# path. No boundary (history shares nothing with a remote) keeps every path; a failed walk exits 1.
 _pgl_drop_transient() {
-  local root="$1" tip="$2" paths bounds b held nl='
+  local root="$1" tip="$2" paths bounds attip b f gone nl='
 '
   paths="$(cat)"
   [ -n "$paths" ] || return 0
@@ -164,15 +174,21 @@ _pgl_drop_transient() {
     || { printf '%s\n' "$paths"; return 1; }
   bounds="$(printf '%s\n' "$bounds" | sed -n 's/^-//p')"
   if [ -z "$bounds" ]; then printf '%s\n' "$paths"; return 0; fi
-  held=""
-  for b in "$tip" $bounds; do
-    # Literal pathspecs: a path is a name, never a glob. One ls-tree per commit, not per path.
-    held="$held$nl$(printf '%s\n' "$paths" | tr '\n' '\0' | GIT_LITERAL_PATHSPECS=1 xargs -0 \
-      git -C "$root" -c core.quotePath=false ls-tree -r --name-only "$b" -- 2>/dev/null)" \
-      || { printf '%s\n' "$paths"; return 1; }
-  done
+  # -z: unquoted names, whatever they contain. One ls-tree for the whole set; literal pathspecs.
+  attip="$(printf '%s\n' "$paths" | tr '\n' '\0' | GIT_LITERAL_PATHSPECS=1 xargs -0 \
+    git -C "$root" ls-tree -r -z --name-only "$tip" -- 2>/dev/null | tr '\0' '\n'; exit "${PIPESTATUS[2]}")" \
+    || { printf '%s\n' "$paths"; return 1; }
   printf '%s\n' "$paths" | while IFS= read -r f; do
-    case "$held$nl" in *"$nl$f$nl"*) printf '%s\n' "$f" ;; esac
+    case "$nl$attip$nl" in *"$nl$f$nl"*) printf '%s\n' "$f"; continue ;; esac
+    gone=0
+    if [ -n "$(GIT_LITERAL_PATHSPECS=1 git -C "$root" rev-list -1 "$tip" --not --remotes -- "$f" 2>/dev/null)" ] \
+       && _pgl_absent_at "$root" "$tip" "$f"; then
+      gone=1
+      for b in $bounds; do
+        _pgl_absent_at "$root" "$b" "$f" || { gone=0; break; }
+      done
+    fi
+    [ "$gone" -eq 1 ] || printf '%s\n' "$f"
   done
 }
 
