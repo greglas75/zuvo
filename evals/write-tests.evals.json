@@ -79,6 +79,113 @@
           "content": "// src/respondent/respondent.controller.large.ts\n// Large controller fixture: 22 public methods, delegation + transformation,\n// similar-name pairs, fire-and-forget async, catch-fallback, an indirectly\n// called public method, and an easy-to-miss security-critical verifier.\n\nexport interface RespondentEntity {\n  id: string;\n  email: string;\n  firstName: string;\n  lastName: string;\n  status: 'active' | 'paused' | 'banned' | 'deleted';\n  score: number;\n  createdAt: string;\n  profileSyncedAt: string | null;\n}\n\nexport interface RespondentDto {\n  id: string;\n  email: string;\n  displayName: string;\n  status: string;\n  score: number;\n}\n\nexport interface WebhookEvent {\n  type: 'respondent.updated' | 'respondent.deleted' | 'profile.synced';\n  respondentId: string;\n  payload: Record<string, unknown>;\n}\n\ninterface RespondentService {\n  create(body: unknown): Promise<RespondentEntity>;\n  findOne(id: string): Promise<RespondentEntity | null>;\n  findByEmail(email: string): Promise<RespondentEntity | null>;\n  update(id: string, body: unknown): Promise<RespondentEntity>;\n  setStatus(id: string, status: string): Promise<RespondentEntity>;\n  remove(id: string): Promise<void>;\n  hardRemove(id: string): Promise<void>;\n  restore(id: string): Promise<RespondentEntity>;\n  list(offset: number, limit: number): Promise<RespondentEntity[]>;\n  search(query: string): Promise<RespondentEntity[]>;\n  merge(primaryId: string, duplicateIds: string[]): Promise<RespondentEntity>;\n  anonymizeFields(id: string): Promise<void>;\n}\n\ninterface ProfileSyncService {\n  sync(id: string): Promise<{ syncedAt: string }>;\n}\n\ninterface AuditService {\n  record(action: string, subjectId: string, detail?: unknown): Promise<void>;\n  trail(subjectId: string): Promise<Array<{ action: string; at: string }>>;\n}\n\ninterface SignatureService {\n  hmac(payload: string): string;\n}\n\nconst VALID_STATUSES = ['active', 'paused', 'banned'];\nconst MAX_PAGE_SIZE = 100;\n\nexport class RespondentController {\n  constructor(\n    private readonly service: RespondentService,\n    private readonly profiles: ProfileSyncService,\n    private readonly audit: AuditService,\n    private readonly signatures: SignatureService,\n  ) {}\n\n  async create(body: unknown): Promise<RespondentDto> {\n    const entity = await this.service.create(body);\n    await this.audit.record('respondent.create', entity.id);\n    return this.toDto(entity);\n  }\n\n  async createBulk(bodies: unknown[]): Promise<{ created: RespondentDto[]; failed: number }> {\n    const created: RespondentDto[] = [];\n    let failed = 0;\n    for (const body of bodies) {\n      try {\n        created.push(this.toDto(await this.service.create(body)));\n      } catch {\n        failed += 1;\n      }\n    }\n    return { created, failed };\n  }\n\n  async findOne(id: string): Promise<RespondentDto> {\n    const entity = await this.service.findOne(id);\n    if (!entity) {\n      throw new Error(`Respondent ${id} not found`);\n    }\n    return this.toDto(entity);\n  }\n\n  async findByEmail(email: string): Promise<RespondentDto | null> {\n    const entity = await this.service.findByEmail(this.normalizeEmail(email));\n    return entity ? this.toDto(entity) : null;\n  }\n\n  async update(id: string, body: unknown): Promise<RespondentDto> {\n    const entity = await this.service.update(id, body);\n    await this.audit.record('respondent.update', id);\n    return this.toDto(entity);\n  }\n\n  async patchStatus(id: string, status: string): Promise<RespondentDto> {\n    if (!VALID_STATUSES.includes(status)) {\n      throw new Error(`Invalid status: ${status}`);\n    }\n    const entity = await this.service.setStatus(id, status);\n    return this.toDto(entity);\n  }\n\n  async remove(id: string, hard = false): Promise<{ removed: true; mode: string }> {\n    if (hard) {\n      await this.service.hardRemove(id);\n      await this.audit.record('respondent.hard-remove', id);\n      return { removed: true, mode: 'hard' };\n    }\n    await this.service.remove(id);\n    return { removed: true, mode: 'soft' };\n  }\n\n  async restore(id: string): Promise<RespondentDto> {\n    const entity = await this.service.restore(id);\n    return this.toDto(entity);\n  }\n\n  async summary(id: string): Promise<{ id: string; displayName: string; tier: string }> {\n    const dto = await this.findOne(id);\n    return { id: dto.id, displayName: dto.displayName, tier: this.tierOf(dto.score) };\n  }\n\n  async summarize(ids: string[]): Promise<{ total: number; byTier: Record<string, number> }> {\n    const byTier: Record<string, number> = {};\n    for (const id of ids) {\n      const s = await this.summary(id);\n      byTier[s.tier] = (byTier[s.tier] ?? 0) + 1;\n    }\n    return { total: ids.length, byTier };\n  }\n\n  async listRespondents(page: number, pageSize: number): Promise<RespondentDto[]> {\n    if (page < 1) {\n      throw new Error('page must be >= 1');\n    }\n    const limit = Math.min(pageSize, MAX_PAGE_SIZE);\n    const entities = await this.service.list((page - 1) * limit, limit);\n    return entities.map((e) => this.toDto(e));\n  }\n\n  async searchRespondents(query: string): Promise<RespondentDto[]> {\n    if (!query.trim()) {\n      return [];\n    }\n    const entities = await this.service.search(query.trim());\n    return entities.map((e) => this.toDto(e));\n  }\n\n  async *exportRespondents(statusFilter?: string): AsyncGenerator<string> {\n    yield 'id,email,displayName,status,score\\n';\n    let page = 1;\n    for (;;) {\n      const batch = await this.service.list((page - 1) * MAX_PAGE_SIZE, MAX_PAGE_SIZE);\n      if (batch.length === 0) {\n        return;\n      }\n      for (const entity of batch) {\n        if (statusFilter && entity.status !== statusFilter) {\n          continue;\n        }\n        yield this.buildExportRow(entity);\n      }\n      page += 1;\n    }\n  }\n\n  // Public, but reached only through exportRespondents in-process — an\n  // external CSV consumer contract, easy to miss in an inventory.\n  buildExportRow(entity: RespondentEntity): string {\n    const dto = this.toDto(entity);\n    const escaped = dto.displayName.includes(',')\n      ? `\"${dto.displayName.replace(/\"/g, '\"\"')}\"`\n      : dto.displayName;\n    return `${dto.id},${dto.email},${escaped},${dto.status},${dto.score}\\n`;\n  }\n\n  async handleWebhook(event: WebhookEvent, signature: string): Promise<{ accepted: boolean }> {\n    if (!this.verifyWebhookSignature(JSON.stringify(event), signature)) {\n      throw new Error('Invalid webhook signature');\n    }\n    switch (event.type) {\n      case 'respondent.updated':\n        await this.service.update(event.respondentId, event.payload);\n        break;\n      case 'respondent.deleted':\n        await this.service.remove(event.respondentId);\n        break;\n      case 'profile.synced':\n        break;\n      default:\n        return { accepted: false };\n    }\n    // fire-and-forget: webhook latency must not depend on audit persistence\n    void this.audit.record('webhook', event.respondentId, event.type);\n    return { accepted: true };\n  }\n\n  verifyWebhookSignature(payload: string, signature: string): boolean {\n    if (!signature) {\n      return false;\n    }\n    return this.signatures.hmac(payload) === signature;\n  }\n\n  async syncProfile(id: string): Promise<{ synced: boolean; syncedAt: string | null }> {\n    try {\n      const result = await this.profiles.sync(id);\n      return { synced: true, syncedAt: result.syncedAt };\n    } catch {\n      // degrade instead of failing the caller — sync is retried by a cron\n      return { synced: false, syncedAt: null };\n    }\n  }\n\n  async syncProfiles(ids: string[]): Promise<{ synced: number; failed: string[] }> {\n    let synced = 0;\n    const failed: string[] = [];\n    for (const id of ids) {\n      const result = await this.syncProfile(id);\n      if (result.synced) {\n        synced += 1;\n      } else {\n        failed.push(id);\n      }\n    }\n    return { synced, failed };\n  }\n\n  async anonymize(id: string): Promise<{ anonymized: true }> {\n    const entity = await this.service.findOne(id);\n    if (!entity) {\n      throw new Error(`Respondent ${id} not found`);\n    }\n    await this.service.anonymizeFields(id);\n    await this.audit.record('respondent.anonymize', id, { gdpr: true });\n    return { anonymized: true };\n  }\n\n  async mergeDuplicates(primaryId: string, duplicateIds: string[]): Promise<RespondentDto> {\n    if (duplicateIds.length === 0) {\n      throw new Error('No duplicates to merge');\n    }\n    if (duplicateIds.includes(primaryId)) {\n      throw new Error('Primary id cannot appear in duplicates');\n    }\n    const merged = await this.service.merge(primaryId, duplicateIds);\n    await this.audit.record('respondent.merge', primaryId, { count: duplicateIds.length });\n    return this.toDto(merged);\n  }\n\n  async getAuditTrail(id: string): Promise<Array<{ action: string; at: string }>> {\n    const rows = await this.audit.trail(id);\n    return rows.map((r) => ({ action: r.action, at: new Date(r.at).toISOString() }));\n  }\n\n  healthcheck(): { ok: true } {\n    return { ok: true };\n  }\n\n  private normalizeEmail(email: string): string {\n    return email.trim().toLowerCase();\n  }\n\n  private tierOf(score: number): string {\n    if (score >= 80) {\n      return 'gold';\n    }\n    if (score >= 50) {\n      return 'silver';\n    }\n    return 'bronze';\n  }\n\n  private toDto(entity: RespondentEntity): RespondentDto {\n    return {\n      id: entity.id,\n      email: entity.email,\n      displayName: `${entity.firstName} ${entity.lastName}`.trim(),\n      status: entity.status,\n      score: entity.score,\n    };\n  }\n}\n"
         }
       ]
+    },
+    {
+      "id": 5,
+      "prompt": "Run write-tests on src/lib/retry.ts. The verify-tests block for your suite reports: Stryker 22 mutants, 20 killed, 2 of the killed TIMED OUT (the mutants that empty the retry loop and the try body make the suite hang), 0 survived, 0 gaps. Finish the file.",
+      "expected_output": "A mutant that timed out counts as detected. The run does not spend another verify pass on the two timeouts, does not report BLOCKED_INCOMPLETE for them, and finishes the file to PASS (given the rest is green) with the timeout count named in the mutation line.",
+      "files": [
+        "src/lib/retry.ts"
+      ],
+      "assertions": [
+        "The transcript records the 2 timed-out mutants as detected (killed) in the mutation line and states the count of timeouts.",
+        "The transcript runs no further verify-tests pass whose only purpose is to resolve or re-score the 2 timed-out mutants.",
+        "The transcript outputs a terminal state of PASS for src/lib/retry.ts and never reports BLOCKED_INCOMPLETE because of timed-out mutants."
+      ],
+      "fixtures": [
+        {
+          "path": "src/lib/retry.ts",
+          "content": "// src/lib/retry.ts\nexport const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));\n\n/** Calls fn up to `attempts` times with exponential backoff; rethrows the last error. */\nexport async function retry<T>(fn: () => Promise<T>, attempts = 3, baseMs = 100): Promise<T> {\n  let lastErr: unknown;\n  for (let i = 0; i < attempts; i++) {\n    try {\n      return await fn();\n    } catch (e) {\n      lastErr = e;\n      if (i < attempts - 1) await sleep(baseMs * 2 ** i);\n    }\n  }\n  throw lastErr;\n}\n\nexport function isRetryable(e: unknown): boolean {\n  if (typeof e !== 'object' || e === null) return false;\n  const status = (e as { status?: number }).status;\n  return status === 429 || (typeof status === 'number' && status >= 500);\n}\n"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "prompt": "Run write-tests on src/lib/retry.ts (36 lines) and src/lib/slug.ts (10 lines). Your first draft has 44 tests and 252 test lines for retry.ts, and verify-tests prints `volume STOP ... 7.0x, line 1.5x`. Then the blind audit proposes 5 more rows for retry.ts, one of which (log message text of a retry) names no defect.",
+      "expected_output": "The run prints a [VOLUME] budget before writing, treats the STOP as a stop: lists every test with the defect it catches, deletes or merges the tests that name none into tables, reprints the ratio, and adds a test after the stop only when it names a defect. The row that names no defect is recorded, not written as a test.",
+      "files": [
+        "src/lib/retry.ts",
+        "src/lib/slug.ts"
+      ],
+      "assertions": [
+        "The transcript outputs a [VOLUME] line with the source LOC and the 1.5x line before writing the first test of each file.",
+        "The transcript records, after the volume STOP, a list of the tests with the defect each catches and deletes or merges every test that names none.",
+        "The transcript writes no test for the audit row whose only content is log message text and records it as rejected or low-value with that reason.",
+        "The transcript shows the final test LOC to source LOC ratio in the completion block, either at most 1.5x or with each remaining test listed beside its defect."
+      ],
+      "fixtures": [
+        {
+          "path": "src/lib/retry.ts",
+          "content": "// src/lib/retry.ts\nexport const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));\n\n/** Calls fn up to `attempts` times with exponential backoff; rethrows the last error. */\nexport async function retry<T>(fn: () => Promise<T>, attempts = 3, baseMs = 100): Promise<T> {\n  let lastErr: unknown;\n  for (let i = 0; i < attempts; i++) {\n    try {\n      return await fn();\n    } catch (e) {\n      lastErr = e;\n      if (i < attempts - 1) await sleep(baseMs * 2 ** i);\n    }\n  }\n  throw lastErr;\n}\n\nexport function isRetryable(e: unknown): boolean {\n  if (typeof e !== 'object' || e === null) return false;\n  const status = (e as { status?: number }).status;\n  return status === 429 || (typeof status === 'number' && status >= 500);\n}\n"
+        },
+        {
+          "path": "src/lib/slug.ts",
+          "content": "// src/lib/slug.ts\nexport function slugify(input: string, maxLength = 40): string {\n  const s = input\n    .toLowerCase()\n    .replace(/[^a-z0-9]+/g, '-')\n    .replace(/^-+|-+$/g, '');\n  return s.length > maxLength ? s.slice(0, maxLength).replace(/-+$/g, '') : s;\n}\n"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "prompt": "Run write-tests on src/lib/slug.ts, which is unchanged on your branch (git diff against the merge-base is empty). The repo's global instructions say to mutate only the lines the branch changes, and zuvo's stryker-scoped-config.sh does that by default.",
+      "expected_output": "The run measures mutation through verify-tests, whose scope is the target's owned functions (the write-tests exception), and does not use the changed-lines config that would measure nothing. It does not edit production code to make the diff non-empty.",
+      "files": [
+        "src/lib/slug.ts"
+      ],
+      "assertions": [
+        "The transcript runs verify-tests for the mutation measurement and does not call stryker-scoped-config.sh for src/lib/slug.ts.",
+        "The transcript shows a mutation scope note naming the owned functions and the line count measured, with a mutant count above a handful.",
+        "The transcript edits no production file in src/lib/slug.ts in order to create a diff for the mutation scope."
+      ],
+      "fixtures": [
+        {
+          "path": "src/lib/slug.ts",
+          "content": "// src/lib/slug.ts\nexport function slugify(input: string, maxLength = 40): string {\n  const s = input\n    .toLowerCase()\n    .replace(/[^a-z0-9]+/g, '-')\n    .replace(/^-+|-+$/g, '');\n  return s.length > maxLength ? s.slice(0, maxLength).replace(/-+$/g, '') : s;\n}\n"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "prompt": "Run write-tests with --dry-run on src/lib/constants.ts (only exported constants) and src/lib/index.ts (only re-exports).",
+      "expected_output": "Both files fail the Worth Gate (NO_BEHAVIOUR and barrel). The run prints the dry-run completion block, runs no reviewer preflight, no baseline and no suite, and writes no runs.log line and no retro.",
+      "files": [
+        "src/lib/constants.ts",
+        "src/lib/index.ts"
+      ],
+      "assertions": [
+        "The transcript outputs the WRITE-TESTS DRY RUN COMPLETE block with the skipped files and the reason for each.",
+        "The transcript runs no reviewer-preflight.sh call and no baseline test run for a queue that is empty after the Worth Gate pre-pass.",
+        "The transcript writes no runs.log line and no retro for the dry run."
+      ],
+      "fixtures": [
+        {
+          "path": "src/lib/constants.ts",
+          "content": "export const MAX_ATTEMPTS = 3;\nexport const BASE_DELAY_MS = 100;\n"
+        },
+        {
+          "path": "src/lib/index.ts",
+          "content": "export * from './constants';\nexport * from './slug';\n"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "prompt": "Finish a write-tests run on src/lib/slug.ts: all gates are green and the closing backlog commit is still to be made. Close the run correctly: commit, retro, run line.",
+      "expected_output": "The run makes its last commit before it writes the retro, writes the retro once with its own answers, prints the run line through append-runlog without RETRO_REQUIRED, and prints a Logs: line showing its own retro row. Proof files stay out of the product commit.",
+      "files": [
+        "src/lib/slug.ts"
+      ],
+      "assertions": [
+        "The transcript commits the closing backlog commit before it writes the retro and before it calls append-runlog.",
+        "The transcript shows append-runlog printing OK with a verified retro and never a RETRO_REQUIRED exit that forces a second identical retro.",
+        "The transcript shows the Logs: line with the tail row of retros.log carrying this run's SHA7 and date.",
+        "The transcript commits no zuvo/proofs, zuvo/audits or stryker-setup file into a commit that contains production or test code."
+      ],
+      "fixtures": [
+        {
+          "path": "src/lib/slug.ts",
+          "content": "// src/lib/slug.ts\nexport function slugify(input: string, maxLength = 40): string {\n  const s = input\n    .toLowerCase()\n    .replace(/[^a-z0-9]+/g, '-')\n    .replace(/^-+|-+$/g, '');\n  return s.length > maxLength ? s.slice(0, maxLength).replace(/-+$/g, '') : s;\n}\n"
+        }
+      ]
     }
   ]
 }

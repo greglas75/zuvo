@@ -48,10 +48,9 @@ SCHEMA_DOC="$ROOT/shared/includes/eval-schema.md"
 # alone. What this list does is fail when one of the named corpora DISAPPEARS. (A cross-model
 # review read the hardcoded list as the old silent-omission bug; it is not — that hole was closed
 # when (2) switched to globbing. Keep both: the glob catches additions, the list catches deletions.)
-# `ship` joined 2026-08-12 — the last pipeline skill with no behavioural corpus at all, so every
-# guarantee it makes (review threshold, secret scan, PR-flow version rule, test triage) had been
-# pinned by prose alone.
-SKILLS="refactor write-tests review execute write-e2e ship"
+# `ship` joined 2026-08-12 and `debug` 2026-11-29: skills whose guarantees (review threshold, secret
+# scan, PR-flow version rule, terminal states, bug fence) had been pinned by prose alone.
+SKILLS="refactor write-tests review execute write-e2e ship debug"
 
 fail=0
 pass() { printf 'PASS: %s\n' "$1"; }

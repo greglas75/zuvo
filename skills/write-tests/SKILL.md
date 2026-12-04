@@ -67,7 +67,7 @@ program, not the writer's own claim.
 | `[file.ts]` | Write tests for one production file |
 | `[directory/]` | Write tests for all production files in the directory |
 | `auto` | Discover uncovered files, process one at a time until done |
-| `--dry-run` | Run Phase 0 + Step 1 for all files, print plan, stop |
+| `--dry-run` | Run Phase 0 (queue + Worth Gate pre-pass) + Step 1 for all files, print the plan and the dry-run completion block (no preflight, no baseline, no run line), stop |
 | `--no-cache` | Re-run discovery/classification from scratch: ignore any cached CodeSift index answer and any previously built queue for this run |
 | `--resume <basename>` | Resume ONE file from its persisted checkpoint: load `contracts/<basename>.coverage.json` + `contracts/<basename>.contract.md`, verify `production_sha256` against the file on disk (mismatch → refuse and demand re-inventory — the existing hash rule), take classification from the contract (skip Phase 0.5/Step 1 re-derivation), then jump by state: manifest `inventory` + contract present → Step 2; `final` → Step 3; `final` with Q-scores synced → Step 3.3 |
 | `--invoked-by <skill>` | Run on behalf of the named skill (refactor's Phase 3.6 Step 0, for one): no snapshot, no closing commit, and the report ends with `Backlog writes: <path>, …` (or `Backlog writes: none`) for that skill's closing commit. Without it the run is standalone and commits its own writes |
@@ -220,10 +220,10 @@ and report its actual independence or an unmet requirement.
      run without a stack and code type. **MATCH** → take stack/code_type/tier from the contract's
      classification line (skip steps 4-6 and Step 1), and enter the Per-File Loop at: manifest
      `inventory` → Step 2 · `final` → Step 3 · `final` with Q-scores synced → Step 3.3.
-     **Steps 1-3 of this phase ALWAYS run, on every resume path.** CodeSift setup, `$ZUVO_BASE`
-     resolution and the reviewer preflight are run-level preconditions, not per-file work a
-     checkpoint can vouch for — a resume that skipped the preflight would write tests no reviewer
-     can audit, which is the one thing this skill's spine exists to make impossible.
+     **Steps 1-2 and the reviewer preflight (step 8a) ALWAYS run, on every resume path.** CodeSift
+     setup, `$ZUVO_BASE` resolution and the reviewer preflight are run-level preconditions, not
+     per-file work a checkpoint can vouch for — a resume that skipped the preflight would write tests
+     no reviewer can audit, which is the one thing this skill's spine exists to make impossible.
      The hash covers the PRODUCTION bytes only. The test file and the suite may both have moved
      while the run was interrupted, so a resumed run re-reads the existing test file at Step 1 and
      re-runs the scoped suite at its next gate rather than trusting the manifest's recorded result.
@@ -245,7 +245,7 @@ and report its actual independence or an unmet requirement.
    - Both flags are inert outside these two paths: no other step branches on them.
 1. **CodeSift setup** per `codesift-setup.md`. Note repo identifier.
 2. **Resolve `$ZUVO_BASE`** per `test-reviewer-routing.md` (absolute paths for every script call).
-3. **Reviewer preflight (REQUIRED, before any test is written):** run `bash "$ZUVO_BASE/scripts/reviewer-preflight.sh"` and act on `preflight_status` per the table in `test-reviewer-routing.md`. On `no-provider`/`canary-failed`: print `review infrastructure unavailable` NOW — the whole run is `DRAFT/BLOCKED_INFRA` from the start; tests may still be written for their standalone value, but no file may be reported `PASS` and the completion block must carry the BLOCKED_INFRA list. This replaces discovering a dead reviewer after the pipeline already spent its budget.
+3. **Reviewer preflight: not here.** It runs in step 8a, after the queue exists and the Worth Gate pre-pass (step 7b) kept at least one file. A run whose whole queue is NO_BEHAVIOUR or barrel files has no reviewer to wait for, so it must not pay for probing reviewers (live test 2026-11-29: two executors ran the preflight and a baseline suite before reporting that every file was skipped).
 4. **Read production file. Detect stack. Classify. Load includes** per PHASE 0.5 / PHASE 1 above.
 5. **Dynamic context retrieval (when CodeSift available)** — dimensions by tier: LIGHT → D1; STANDARD → D1 + D2/D3 (conditional) + D4; HEAVY → D1-D4; COMPONENT → D1 + D4. Skip any dimension that times out; partial context beats none.
    - **D1 exemplar test (all tiers):** find an existing test for this module (`find_references` on the main export → `*.test.*`/`*.spec.*`; fallback `search_text` for `describe`/`extends TestCase`/`class Test...` per stack). Read it fully — it defines mock style, structure, setup, matcher and cleanup conventions. Print `[CONTEXT] Exemplar: {path}` or `— none, using generic patterns`.
@@ -263,10 +263,23 @@ source), and server-rendered views/templates (`**/views/**/*.php`, `*.blade.php`
 excluded count. **0-symbol guard:** extraction returning 0 symbols for a file over ~30 LOC means the
 EXTRACTOR failed (non-ASCII docblocks are a known cause), never "nothing to test" — mark the file
 MUST-VERIFY-MANUALLY and read it raw. Auto mode with CodeSift: gather dead/leaf candidates, 90-day hotspots, test-reference counts, role signals; 0 test refs = UNCOVERED; priority hub > high-churn > leaf; degraded discovery falls back to the manifest-root glob. Auto mode without CodeSift: glob production files under the source root; files without matching tests = UNCOVERED.
-8. **Baseline test run** (once per run, after queue, before loop): record pre-existing failures — they are ignored in verification. Remote execution (rt farm) follows env-compat **Remote / Queued Execution**: blocking attach with an upfront deadline, and a result without the runner's own summary + `executed=true` evidence is a failure re-dispatched to the farm — never a PASS and never re-run here. **Skip in `--dry-run`.** Runner/config unavailable → record the `baseline` process item ("Filing findings"), mark every queued file `FAILED` (`Blind Audit=skipped`, `Adversarial=not_run`), stop.
+7b. **Worth Gate pre-pass (before the preflight and the baseline).** Read each queued production file and apply the Worth Gate and barrel rule exactly as Step 1 states them (`test-code-types-core.md` § Worth Gate; no code-type or tier classification is needed for that). A file that fails the gate leaves the queue now and is recorded as Step 1 records it (`SKIPPED_NO_BEHAVIOUR` / `SKIPPED_BARREL`, `[NO_BEHAVIOUR]` / `[BARREL]` line; a barrel's sub-modules join the queue and go through this pass too). A queue that is EMPTY after the pre-pass prints `[WORTH-GATE] nothing to test` and goes straight to Completion: no preflight, no baseline run, no `BLOCKED_INFRA` from an infrastructure nothing needed, and the completion block reports the skip list. Step 1 repeats the gate per file as a check; it does not change a verdict reached here.
+8. **Baseline test run** (once per run, after the pre-pass, before the loop; skipped when the queue is empty): record pre-existing failures — they are ignored in verification. Remote execution (rt farm) follows env-compat **Remote / Queued Execution**: blocking attach with an upfront deadline, and a result without the runner's own summary + `executed=true` evidence is a failure re-dispatched to the farm — never a PASS and never re-run here. **Skip in `--dry-run`.** Runner/config unavailable → record the `baseline` process item ("Filing findings"), mark every queued file `FAILED` (`Blind Audit=skipped`, `Adversarial=not_run`), stop.
    - **Schema-drift pre-probe** (only when queue has an ORM-DB target or DB test helper): run one seed/schema probe; `column/relation/table does not exist` = run-level ENV blocker — record the `schema-drift` process item ("Filing findings"), mark every DB-backed file `FAILED`, stop. Skip in `--dry-run`.
 
-**`--dry-run`:** after the queue is built, run Step 1 (Analyze) per file, print the classification table, STOP. Never run suite-mutating commands.
+8a. **Reviewer preflight (REQUIRED, before any test is written; skipped in `--dry-run` and when the queue is empty):** run `bash "$ZUVO_BASE/scripts/reviewer-preflight.sh"` and act on `preflight_status` per the table in `test-reviewer-routing.md`. On `no-provider`/`canary-failed`: print `review infrastructure unavailable` NOW — the whole run is `DRAFT/BLOCKED_INFRA` from the start; tests may still be written for their standalone value, but no file may be reported `PASS` and the completion block must carry the BLOCKED_INFRA list. This replaces discovering a dead reviewer after the pipeline already spent its budget.
+
+**`--dry-run`:** after the queue is built and the Worth Gate pre-pass ran, run Step 1 (Analyze) per surviving file, print the classification table and the planned test outline with its LOC budget (Step 2.7), then print the **dry-run completion block** below and STOP. Never run suite-mutating commands, the preflight, the baseline or any reviewer. A dry run writes no `runs.log` line and no retro: it is a plan, not a run.
+
+```
+WRITE-TESTS DRY RUN COMPLETE
+-----
+Queue:        [N] files ([M] after the Worth Gate pre-pass)
+Skipped:      [file: SKIPPED_NO_BEHAVIOUR|SKIPPED_BARREL + shape, or "none"]
+Plan:         [per file: action CREATE|ADD TO|REWRITE, code type, tier, planned tests, planned test LOC vs the 1.5x line]
+Changed:      none (no file written, no suite run)
+-----
+```
 
 ---
 
@@ -549,6 +562,14 @@ different state from `SKIP`, which means no runner exists here at all.
 | 4 | budget exhausted (passes **or** clock) | record the OPEN items in the manifest, finish the file `BLOCKED_INCOMPLETE` |
 | 2 | infrastructure | fix the tooling. An unavailable runner is `BLOCKED_DEGRADED`, never a pass |
 
+**A mutant that timed out is DETECTED.** The helper counts `Timeout` as killed, exactly as StrykerJS
+and Infection do: the mutant made the suite hang or run away, and the suite noticed. The block names
+the count (`N of the killed timed out`), opens no gap and cannot cause exit 4. Never re-run to
+"resolve" timeouts, never spend a pass on them, never stop a file over them. (Live test 2026-11-29:
+the same two timed-out mutants ended one run `PASS` and another `BLOCKED_INCOMPLETE`; identical
+evidence must end in the same state.) A run whose kills are mostly timeouts carries a flag in the
+detail: say so in the report, nothing more.
+
 **Two budgets, both owned by the program.** Three passes bound how many times the same suite is
 re-measured; a **15-minute clock of MEASURED time** bounds how expensive that gets. Every pass
 prints `pass N of 3   X.X of 15 min measured`, so the budget is visible before it runs out.
@@ -657,6 +678,41 @@ unavailable: persist `Status=BLOCKED_INCOMPLETE` with the uncovered rows + reaso
 to Step 3.5, do not mark `PASS`, do not print `WRITE-TESTS COMPLETE`. Lack of time, a large method
 count, or an already-high test count are not valid waivers.
 
+### Step 2.7: Test volume — 1.5x is a STOP, not a smell
+
+`test-scope.md` calls test LOC above 1.5x the source covered a review smell; measured on this
+skill's own runs (2026-11-29) the result was 2x to 7x (76 tests for 46 lines of logic), driven by the
+one-row-one-test reading of the boundary scaffold, adversarial rounds, blind-audit FIX items and
+survivor chasing. So it is a stop point with a mechanical reading:
+
+1. **Before writing,** print `[VOLUME] source <N> LOC (owned functions) -> line <1.5N>, plan <M>`. The
+   boundary rows from Step 1.6 are obligations on the code, not a quota of tests: a family of
+   boundaries (one operator, one table of inputs) is ONE table-driven test (`it.each`), one test per
+   behaviour. A plan above the line lists the defect each extra test catches; a row with no nameable
+   defect of its own is covered as a table row or an extra assertion in an existing test, never as its
+   own test, and is never dropped from the frozen contract (Step 2.5 still requires every owned row
+   closed).
+2. **After every `verify-tests` block,** read its `volume` line. `volume STOP` (over 1.5x) means: STOP
+   adding tests. List every test with the defect it catches, one line each, in the transcript; delete
+   each test that has no nameable defect and merge near-duplicates into tables, re-run, print
+   `[VOLUME] stop: <ratio>x -> deleted <k>, kept <j> (each with its defect)`, and only then continue.
+   A suite that stays over the line after that is allowed only when every remaining test is in that
+   list with a defect; the completion block reports the final ratio. A later `verify-tests` block that
+   shows `volume STOP` again with the test files UNCHANGED since the justified list is acknowledged
+   (`[VOLUME] unchanged, justified`), not re-litigated: re-run only after an edit, and repeat the stop
+   procedure only for tests added since.
+3. **After the stop, new tests have exactly one entry ticket: a named defect.** Adversarial findings,
+   mutation survivors and the final test audit's fixes may ADD a test only when the test names the
+   defect it catches; otherwise the item is recorded (`equivalent`, `low-value`, or a backlog finding)
+   and no test is written. Strengthening an existing assertion is preferred to a new test. A blind-audit
+   `FIX` item is the exception: the audit names the uncovered behaviour, and its next pass reads only
+   the files, so an item it lists is answered IN the files (a row in an existing table or a stronger
+   assertion, a line or two) and never by a recorded disposition, which would leave the verdict at
+   `fix:<n>`.
+4. The pre-write budget and the stop apply to the production source the run owns; a pre-existing
+   suite the run did not write is not deleted to meet the line (`Existing view-only tests` in
+   `test-scope.md` governs those).
+
 ### Step 3: Verify (quality only — every executable check ran in Step 2.5)
 
 **Context resume guard:** after a compaction resume, prior-session claims ("clean blind audit") are UNVERIFIABLE — only tool output in the current window counts; re-run Steps 3.5/4 for the current file pair.
@@ -690,7 +746,28 @@ counts and the highest-risk survivors (no-coverage mutants first, capped at 5). 
 primary measurement: on a 200-line file a scoped StrykerJS run produced 235 mutants in ~71s of CPU
 and zero conversational turns, against 3-6 hand probes that each cost a turn and cover less.
 
-The helper scopes BOTH sides — `--mutate` to the production file, and the TEST RUN to the spec
+**Scope of the measurement — the write-tests exception to the changed-lines default.** The global
+rule "mutate only the lines the branch changes" (and `stryker-scoped-config.sh`'s changed-lines
+default) assumes the branch contains the code under test. This skill writes tests for UNCHANGED
+code, so its diff is empty, and a changed-lines scope over an empty diff measures nothing: a run that
+fixed one line first measured that one line and printed `1 killed`. Here the scope is the lines of
+the target file the run's tests cover: the helper takes the frozen manifest's OWNED symbols (the
+functions under test), merges their `production_lines`, caps the total at 400 lines
+(`ZUVO_VERIFY_MUTATE_MAX_LINES`) and runs with `ignoreStatic: true` under `perTest`. The block says
+`scope: owned functions, N of M lines`, and says so when the cap cut it.
+
+- The scope comes from the manifest, never from `git diff`. A production edit made to shrink the
+  measured set (an early Step 4.5 fix, a stray change "so the diff is non-empty") does not change it,
+  and an edit that changes the production hash already invalidates the manifest.
+- Never replace `verify-tests` with `stryker-scoped-config.sh`, `--whole-files` runs or hand-built
+  Stryker configs to get a number; a "1 killed" or any score out of only a handful of mutants for a file
+  with dozens of branches is a scope failure to report, not a score.
+- Only the native StrykerJS run is scoped to the owned ranges. Infection (PHP) measures the target
+  file; the block says so, and the 400-line cap does not apply there.
+- This is the only exception. `zuvo:mutation-test`, `zuvo:ship` and every other caller keep the
+  changed-lines default.
+
+The helper scopes BOTH sides — `--mutate` to the production file's owned functions, and the TEST RUN to the spec
 just written, via a generated runner config (vitest and jest both supported; the jest one inherits
 the project's `package.json#jest` / `jest.config.js` and anchors `testMatch` on `<rootDir>`, since
 Stryker executes in a sandbox copy where an absolute path matches nothing). Scoping only `--mutate`
@@ -730,7 +807,11 @@ when a detected runner could not be scoped, timed out, or exited non-zero.
 
 **Triage before fixing.** Native runners generate equivalent mutants routinely (`x * 2` →
 `x << 1`). An equivalent mutant is recorded `equivalent` with the reason and does NOT block
-completion — the same triage as `zuvo:mutation-test` § 4.2. Only a survivor triaged `gap` is a gap.
+completion — the same triage as `zuvo:mutation-test` § 4.2. A survivor whose only killing test would
+protect no nameable defect (log or message text, the order of equal elements, a guard no input can
+reach) is recorded `low-value` with that sentence and does not block either. Only a survivor triaged
+`gap` is a gap. **Survivor chasing stops at equivalent and low-value mutants:** a survivor is not a
+reason to add a test unless the test names the defect the mutant stands for (Step 2.7).
 
 **A perTest survivor is `unconfirmed`, and the verdict still counts it.** Under the default
 `coverageAnalysis: perTest`, Stryker can attribute a mutant to the wrong tests (module-level code
@@ -831,6 +912,10 @@ Enter only when Step 3.5 returned `Audit mode: strict` + `Coverage verdict: CLEA
 | Unresolved CRITICAL after final pass | `FAILED`; record it ("Filing findings") |
 | No provider on all passes + no fallback-local | `SKIPPED_REVIEW` |
 
+**A finding adds a test only when the test names the defect it catches (Step 2.7).** "Add a test for
+branch X" with no defect behind it is rejected with that reason; "strengthen the existing assertion"
+is preferred to a new test. After a `volume STOP` the same holds for every row below.
+
 High-confidence production bugs found here: verify against source, then route to Step 4.5 — fix in-run, never `FAILED`-and-hand-off for an in-scope fix. **Context discipline:** carry forward only the verdict + findings list; the audit transcript is spent once findings are extracted (the adversarial review in this same step follows the rule too).
 
 ### Step 4.5: Fix surfaced production bugs (in-run)
@@ -914,16 +999,30 @@ After the run's last `backlog-add` call (the per-file steps, the drive-by step a
 
 Follow `retrospective.md`: gate check → structured questions → TSV emit → markdown append. Write the retro BEFORE the terminal report.
 
+**Order of the closing steps:** last commit (closing backlog commit, Step 4.5 and test-audit fix
+commits) → retro → run line (the `Run:` line below, through `append-runlog`). The retro's SHA7 is HEAD
+when it is written; `run-logger.md` "Order relative to the run's last commit" says what the gate
+accepts when a commit still lands after it. The retro must be written with this run's real answers
+even when another executor already wrote one for the same commit: `append-retro` appends a second row
+when the content differs, and an identical retry is a no-op. Never `ZUVO_SKIP_RETRO_GATE=1`.
+
+**Proofs stay out of product commits.** The run's evidence (`zuvo/proofs/`, `zuvo/audits/`,
+`zuvo/contracts/`, reviewer outputs, `memory/` files, `stryker-setup-*.js`, `.zuvo/`) is not staged
+into a commit that carries production or test code. The only evidence file a commit may carry is the
+`memory/reviews/<range>-<slug>.md` artifact of Step 2b, in its own commit or beside the production
+change it covers. If the repo tracks those directories, stage the product files by explicit path.
+
 3. **Report:**
 
 ```
 COMPLETION GATE CHECK
-[ ] Phase 0: reviewer preflight ran; failures announced at run start (not discovered at Step 3.5)
+[ ] Phase 0: reviewer preflight ran AFTER the Worth Gate (never for a run that skips every file); failures announced at run start (not discovered at Step 3.5)
 [ ] Step 1.6/1.7: inventory frozen to zuvo/contracts/ BEFORE writing; freeze validation exit 0 (or recorded degraded)
 [ ] Step 2: test file(s) written with Write tool; split rule honored for large files
 [ ] Step 2.5: executable validator ran; its output pasted; every public entry point FULL; Uncovered owned rows: 0
 [ ] Step 3: Q-score with per-gate evidence (Q7,Q11,Q13,Q15,Q17); manifest Q values synced
 [ ] Step 3.2: scoped coverage measured (or runner-lacks-support printed)
+[ ] Step 2.7: `[VOLUME]` budget printed before writing; test LOC <= 1.5x source LOC or each test above it listed with its defect; no test added after a STOP without a named defect
 [ ] Step 3.3: mutation probes all killed; native runner used if the project has one (or `native: none`); production restored (hash verified)
 [ ] Step 3.5: blind audit ran (clean:strict|clean:degraded|skipped|blocked_infra)
 [ ] Step 4: adversarial ran (clean|Nfindings|skipped|blocked|not_run)
@@ -968,11 +1067,11 @@ Run: <ISO-8601-Z>	write-tests	<project>	-	<Q>	<VERDICT>	<TASKS>	<DURATION>	<NOTE
 printf '%b\n' "$RUN_LINE" | ~/.zuvo/append-runlog
 ```
 
-Expected stdout: `OK: appended to runs.log (retro verified for <skill> on <project>)`. Exit 2 `RETRO_REQUIRED` → execute the retro bash first; never `ZUVO_SKIP_RETRO_GATE=1`. After success print a `Logs:` evidence line (`tail -1 ~/.zuvo/retros.log`, `grep -c "^<!-- RETRO -->" ~/.zuvo/retros.md`, `tail -1 ~/.zuvo/runs.log`).
+Expected stdout: `OK: appended to runs.log (retro verified for <skill> on <project>)`. Exit 2 `RETRO_REQUIRED` → execute the retro bash first; never `ZUVO_SKIP_RETRO_GATE=1`. After success print a `Logs:` evidence line (`tail -1 ~/.zuvo/retros.log`, `grep -c "^<!-- RETRO -->" ~/.zuvo/retros.md`, `tail -1 ~/.zuvo/runs.log`). **The `Logs:` line must show THIS run's retro**: the `tail -1` row of `retros.log` carries this run's SHA7 and today's date, and its friction/proposal fields are the ones just given. A row from another executor or an earlier run is not evidence. Parallel runs share the file, so when the last row is another run's, print THIS run's own row instead (`tail -50 ~/.zuvo/retros.log`, the row with this run's SHA7); only when no such row exists write this run's retro (it appends) and print the line again. `append-retro` is idempotent for an identical row, so repeating the write cannot fix a `tail -1` that shows someone else.
 
 Run one final full-suite validation, or explicitly scope the failure count to touched test files before printing `new in scope: 0`.
 
-**Do NOT print WRITE-TESTS COMPLETE if any file is missing Status/Coverage Gate/Blind Audit/Adversarial, has uncovered owned rows, a failing or unrun validator, Q7=0 or Q11=0, a surviving mutation probe, an untriaged native-runner survivor (triaged `equivalent` or capped-and-recorded per Step 3.3 does NOT block), an undispatched final test audit (Step A1), or status `BLOCKED_INCOMPLETE`/`BLOCKED_INFRA`.** A file legitimately below Tier A after 2 fix cycles does not block the report — it blocks only its own silent inclusion in the tier-A count. (A run that is DRAFT/BLOCKED_INFRA from preflight reports its terminal block instead — with Q7=1 and Q11=1 still required of every written file, so the tests are sound even though review could not run.)
+**Do NOT print WRITE-TESTS COMPLETE if any file is missing Status/Coverage Gate/Blind Audit/Adversarial, has uncovered owned rows, a failing or unrun validator, Q7=0 or Q11=0, a surviving mutation probe, an untriaged native-runner survivor (triaged `equivalent`, `low-value` or capped-and-recorded per Step 3.3 does NOT block), an undispatched final test audit (Step A1), or status `BLOCKED_INCOMPLETE`/`BLOCKED_INFRA`.** A file legitimately below Tier A after 2 fix cycles does not block the report — it blocks only its own silent inclusion in the tier-A count. (A run that is DRAFT/BLOCKED_INFRA from preflight reports its terminal block instead — with Q7=1 and Q11=1 still required of every written file, so the tests are sound even though review could not run.)
 
 ---
 

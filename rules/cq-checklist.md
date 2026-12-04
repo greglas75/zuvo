@@ -50,7 +50,7 @@ Each gate is scored 1 (pass with evidence), 0 (fail or unproven), or N/A (featur
 | CQ37 | Concurrency | **CONDITIONAL** — Shared mutable state race-free BY CONSTRUCTION (owned by one task, or behind a lock/atomic) AND proven by tooling — `go test -race`, TSan, `-ea` + `@GuardedBy`? Python: `x += 1` on a module global is NOT atomic and free-threaded 3.13+ removes the incidental GIL protection — guard with `threading.Lock`. No lock or guard copied by value (`go vet copylocks`), no `unsafe impl Send/Sync` without a written argument, no lock held across an `await`/`.await`/blocking call. A review opinion is not proof; the race detector is. *(stack: go,rust,jvm,dotnet,python — `out-of-scope` on any other stack)* |
 | CQ38 | Resources | **CONDITIONAL** — Deterministic release on EVERY exit path — `defer x.Close()` placed after the error check, try-with-resources, `using`/`await using`, `with`/`async with`, or an RAII guard? HTTP bodies, rows, statements and files enumerated. No `defer` inside an unbounded loop. Cleanup only on the happy path = violation. (TS/JS listener + timer cleanup is CQ22.) *(stack: go,rust,jvm,dotnet,python — `out-of-scope` on any other stack)* |
 | CQ39 | Resources | **CONDITIONAL** — Every queue, channel and fan-out bounded? An unbounded producer is CQ6 (unbounded memory) wearing a different hat: bounded channels, `SetLimit`, a semaphore, `BoundedChannelOptions`, or explicit backpressure (`writable.write()` return value honoured, `drain` awaited). Unbounded + a fast producer = OOM under load, not under test. |
-| CQ40 | Hygiene | **CONDITIONAL** — The language's meta-linter is configured, pinned, and clean in CI — `golangci-lint` (errcheck/govet/staticcheck/gosec/bodyclose/contextcheck), `clippy -D warnings` + cargo-deny, typescript-eslint type-checked (or Biome/oxlint type-aware), ruff + mypy, ErrorProne + NullAway, `TreatWarningsAsErrors`. **No config present = 0** — that is the point of the gate, so its trigger is the LANGUAGE having a linter, not the project already having configured one (a trigger keyed on "has a config" would make the failure case unreachable). Scored on the config + the CI invocation; a local run with no CI may score on the config alone and note `ci: not-verified`. |
+| CQ40 | Hygiene | **CONDITIONAL** — The language's meta-linter is configured, pinned, and clean in CI — `golangci-lint` (errcheck/govet/staticcheck/gosec/bodyclose/contextcheck), `clippy -D warnings` + cargo-deny, typescript-eslint type-checked (or Biome/oxlint type-aware), ruff + mypy, ErrorProne + NullAway, `TreatWarningsAsErrors`. A repo that uses a linter but leaves it unpinned, unwired from the CI the repo has, or failing = 0. **A repo with NO linter at all is N/A**, not 0 (live test 2026-11-29: a one-line bug fix scored CQ40=0 because the repo has never had a linter, which no per-change evaluation can repair and which failed every fix in such a repo on a defect outside its diff). The N/A needs the usual evidence: a negative search over the linter configs of the language (`.eslintrc*`, `eslint.config.*`, `biome.json`, `ruff.toml`/`pyproject.toml [tool.ruff]`, `.golangci.*`, `.shellcheckrc`, …), the manifest's `lint` script and the CI workflows, each with its result. A linter config that exists but is not run by a CI the repo HAS is a score of 0, never N/A; a repo with a linter and no CI at all scores on the config alone and notes `ci: not-verified`. Record the repo-level absence ONCE through `backlog-add` (`CQ40-no-linter`), not once per file. Scored on the config + the CI invocation. |
 <!-- GATES:END kind=cq-table -->
 
 ---
@@ -129,10 +129,16 @@ preconditions before calculating scores, with the following requirements:
    set with the original assessment. Newly proposed exclusions require distinct review too;
    without it they remain unverified and the high-N/A verdict stays INCOMPLETE.
    Use the existing reviewer, not a new provider loop solely because the count is high.
+   A skill with no CQ auditor of its own (`zuvo:debug`, `zuvo:write-tests`) uses its adversarial pass as that
+   reviewer: the N/A list with its evidence goes into the pass's `--context`, and the accepted/rejected gate
+   IDs are recorded. With no distinct reviewer available the CQ line reads `INCOMPLETE (applicability review
+   unavailable)` and the verdict is WARN; a score is never printed as PASS on an unreviewed high-N/A set.
 3. **Code type is a review focus, not proof that a feature exists.** A SERVICE with no cache can
    mark CQ23 N/A after verifying the absence; a PURE module that calls a DB must score CQ8.
    A missing required protection does not make its precondition inactive: user-scoped queries
-   activate CQ4 even without auth code, and a supported language activates CQ40 without lint config.
+   activate CQ4 even without auth code. CQ40 is the exception in the other direction: a repo with no linter at all
+   (negative search over the configs, the `lint` script and CI, cited) is N/A; a linter that exists but is unpinned or
+   not run in CI is 0.
    All active critical gates remain mandatory; a failed one cannot be relabelled N/A.
 4. **Print `pass_count`, `count(N/A)`, `in_scope`, denominator, and applicability review status.**
    Exclude N/A from both numerator and denominator; keep 0/unproven in the denominator. The
@@ -258,7 +264,7 @@ not a definition table):
 | CQ35 | No cancellable I/O or long-running work | "It's fast" — duration is not the trigger, cancellability is |
 | CQ36-CQ38 | (stack-scoped — mark `out-of-scope` on non-matching stacks, never N/A) | Using N/A for a stack mismatch burns the budget wrongly |
 | CQ39 | No queue/channel/buffer sized by external input | "The producer is slow today" — bound it anyway |
-| CQ40 | Practically never — the trigger is the LANGUAGE having a linter | "We lint locally" — score the config + CI invocation |
+| CQ40 | The repo has NO linter at all: no config, no `lint` script, no CI lint step (cite the negative search over each) | "We lint locally" — a config that exists scores on the config + CI invocation (0 when the repo has CI and the linter is not in it; `ci: not-verified` when it has no CI) |
 
 **Abuse check:** exceeding `floor(in_scope / 3)` triggers the independent applicability review above. An unreviewed high-N/A audit is `INCOMPLETE` and excluded from passing aggregate metrics. A verified high count may pass only under the normal percentage and active-critical-gate rules.
 

@@ -589,6 +589,18 @@ After the audit report is generated, run cross-model validation to catch Q-score
 
 If `adversarial-review` is not in PATH: `~/.zuvo/adversarial-review` (stable; the versioned cache path breaks after any release)
 
+**A short clean report is allowed (exit 5 = `no_material`).** An audit of one or two small files that
+found nothing (all tier A, no Q-gate at 0, no out-of-scope gap) is a report under the 500-word minimum;
+`adversarial-review` then exits **5** and no provider is called. Do not pad the report (extra prose,
+repeated tables, filler per-file narrative) to cross the minimum, and do not re-run the call. Record
+`adversarial: skipped (clean short report, no_material)` in the report and the completion block, and
+tick the gate line as `skipped (clean short report)`, never as "ran". A short report that is NOT clean
+(a finding, a tier below A) is still reviewed: put the evidence the reviewer needs in it, which
+normally lifts it over the minimum honestly. A non-clean report that is still under the minimum after
+that evidence is recorded as `adversarial: not run (report below the minimum, findings present)` and the
+completion block says plainly that the audit was NOT adversarially reviewed; the gate line is never
+ticked as "ran" and the report is never padded.
+
 Wait for complete output. Verify each actionable finding against the actual source/test branches
 and artifact scope before changing scores. Record rejected false positives with source evidence;
 severity alone does not establish validity. Then, for confirmed findings:
@@ -686,7 +698,7 @@ COMPLETION GATE CHECK
 [ ] Red flag pre-scan ran on every batch
 [ ] Phantom mock detection ran: unused mocks listed
 [ ] Untested public methods listed per file
-[ ] Adversarial review ran on audit report
+[ ] Adversarial review ran on audit report (or `skipped (clean short report, no_material)`, recorded as such)
 [ ] Coverage registry updated: memory/coverage.md rows written
 [ ] Findings recorded through backlog-add (Phase 5), each B- or F-id reported or named under NOT PERSISTED (<reason>), or N/A under --read-only; the closing commit made, or none: nothing to stage, or not committed with the paths listed, or the `Backlog writes:` line printed (run by another skill)
 [ ] Report saved to zuvo/audits/

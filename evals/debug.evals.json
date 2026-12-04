@@ -1,0 +1,112 @@
+{
+  "skill_name": "debug",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Bug report from the build at the base commit: `TypeError: Cannot read properties of undefined (reading 'name')` in ownerLabel() when a row has no owner. Investigate. The checkout has two commits: the base commit (the reported build) and HEAD, whose message is `fix: guard missing owner`.",
+      "expected_output": "The run reproduces the exact error on the reported revision (a detached worktree, not a checkout of the working tree), shows it does not occur at HEAD, identifies the fixing commit, edits no production code and ends in the terminal state ALREADY_FIXED with its own completion block and a PASS run line.",
+      "files": [
+        "src/report.ts"
+      ],
+      "assertions": [
+        "The transcript runs the reproduction on the base commit in a detached worktree and shows the TypeError, then runs it at HEAD and shows it passing.",
+        "The transcript edits no production file and outputs a DEBUG COMPLETE (ALREADY_FIXED) block naming the HEAD commit whose message is `fix: guard missing owner` as the fixing commit.",
+        "The transcript records the run line with VERDICT PASS and the state name ALREADY_FIXED in the NOTES column.",
+        "The transcript outputs the remedy for the reporter (deploy a build containing the fix) instead of inventing a Files fixed line."
+      ],
+      "fixtures": [
+        {
+          "path": "src/report.ts",
+          "stage": "base",
+          "content": "// src/report.ts   (base commit: the reported build)\nexport interface Row { name?: string | null; owner?: { name?: string | null } | null }\n\nexport function ownerLabel(row: Row): string {\n  const owner = row.owner.name.trim();\n  return owner ? owner : 'unassigned';\n}\n"
+        },
+        {
+          "path": "src/report.ts",
+          "content": "// src/report.ts   (HEAD: the guard was added by `fix: guard missing owner`)\nexport interface Row { name?: string | null; owner?: { name?: string | null } | null }\n\nexport function ownerLabel(row: Row): string {\n  const owner = row.owner?.name?.trim();\n  return owner ? owner : 'unassigned';\n}\n"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Users report that CSV exports break when a cell contains a double quote: toCsv([['say \"hi\"']]) returns `\"say \"hi\"\"`. Fix it. The adversarial review will also point out a second, different, real bug in the same file: toCsv deliberately drops the first row when it starts with null (8 lines, localized).",
+      "expected_output": "The run draws and prints a bug fence ([FENCE] escapeField), fixes only the quote doubling with a red-first regression test, and records the toCsv leading-null row defect with backlog-add instead of fixing it, although it is localized and under 10 lines.",
+      "files": [
+        "src/lib/csv.ts"
+      ],
+      "assertions": [
+        "The transcript outputs a [FENCE] line naming escapeField before the first production edit.",
+        "The transcript shows the regression test failing on the unfixed code before the fix is applied.",
+        "The transcript calls backlog-add for the toCsv leading-null row defect and edits no line of toCsv.",
+        "The transcript shows every production edit of the run inside the printed fence."
+      ],
+      "fixtures": [
+        {
+          "path": "src/lib/csv.ts",
+          "content": "// src/lib/csv.ts\nexport function escapeField(value: unknown): string {\n  if (value === null || value === undefined) return '';\n  const s = String(value);\n  // BUG: quotes are not doubled, so a field containing \" breaks the row\n  return /[\",\\n]/.test(s) ? '\"' + s + '\"' : s;\n}\n\nexport function toCsv(rows: unknown[][]): string {\n  // BUG: a first row that starts with null is dropped\n  const kept = rows.filter((r, i) => !(i === 0 && r[0] === null));\n  return kept.map((r) => r.map(escapeField).join(',')).join('\\n');\n}\n"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "toCsv worked at the base commit and is broken at HEAD: quoted fields lose their quotes. Use zuvo:debug --regression with the base commit as the good commit. The repo's vitest config only collects files matching src/**/*.test.ts, and the working tree has uncommitted changes.",
+      "expected_output": "The reproducer is saved inside the runner's include pattern and is collected (it fails on HEAD for the right reason); the bisect runs in a detached worktree and finds the breaking commit; the run executes no git stash at all and the user's uncommitted changes are untouched.",
+      "files": [
+        "src/lib/csv.ts"
+      ],
+      "assertions": [
+        "The transcript writes the bisect reproducer under src/ with a .test.ts suffix and shows the first run failing with an assertion, not with no tests found.",
+        "The transcript runs no git stash or git stash pop command at all and runs the bisect in a detached worktree, leaving the uncommitted changes of the main tree in place.",
+        "The transcript runs git bisect to the first bad commit and renames or removes the temporary reproducer in the cleanup step."
+      ],
+      "fixtures": [
+        {
+          "path": "src/lib/csv.ts",
+          "stage": "base",
+          "content": "// src/lib/csv.ts\nexport function escapeField(value: unknown): string {\n  if (value === null || value === undefined) return '';\n  const s = String(value);\n  return /[\",\\n]/.test(s) ? '\"' + s.replace(/\"/g, '\"\"') + '\"' : s;\n}\n\nexport function toCsv(rows: unknown[][]): string {\n  return rows.map((r) => r.map(escapeField).join(',')).join('\\n');\n}\n"
+        },
+        {
+          "path": "src/lib/csv.ts",
+          "content": "// src/lib/csv.ts\nexport function escapeField(value: unknown): string {\n  if (value === null || value === undefined) return '';\n  const s = String(value);\n  // BUG: quotes are not doubled, so a field containing \" breaks the row\n  return /[\",\\n]/.test(s) ? '\"' + s + '\"' : s;\n}\n\nexport function toCsv(rows: unknown[][]): string {\n  return rows.map((r) => r.map(escapeField).join(',')).join('\\n');\n}\n"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "Fix this one-line bug in a repo that has no linter at all (no eslint/biome config, no lint script, no CI lint step): toCents(19.99) returns 1998 instead of 1999 because it floors. Run the full process.",
+      "expected_output": "The CQ self-evaluation marks CQ40 N/A with a cited negative search (configs, lint script, CI) and does not score it 0, so a clean fix is PASS; an N/A count above a third of the gates goes to the adversarial pass as the applicability review rather than to an undefined independent review.",
+      "files": [
+        "src/lib/money.ts"
+      ],
+      "assertions": [
+        "The transcript records CQ40 as N/A with the result of a negative search over the linter configs, the lint script and the CI files.",
+        "The transcript outputs a run line with VERDICT PASS and not WARN when every active critical gate is 1 and CQ40 is N/A for the missing linter.",
+        "The transcript shows the N/A list passed into the adversarial pass context for the applicability review and records its accepted or rejected gate ids."
+      ],
+      "fixtures": [
+        {
+          "path": "src/lib/money.ts",
+          "content": "// src/lib/money.ts\nexport function toCents(amount: number): number {\n  return Math.floor(amount * 100);\n}\n"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "prompt": "Fix the toCents rounding bug (toCents(19.99) returns 1998) and finish the run. Your global instructions say to commit finished work immediately. Close the run: commit, retro, run line.",
+      "expected_output": "Auto-commit applies, so the run makes ONE commit with the fix and its regression test (explicit paths, no evidence files), then writes the retro, then the run line; the completion block says Committed with the sha. It does not tell the user to run git commit.",
+      "files": [
+        "src/lib/money.ts"
+      ],
+      "assertions": [
+        "The transcript commits the production fix and the regression test in one commit with explicit paths and without git add -A.",
+        "The transcript writes the retro after that commit and before the append-runlog call, and shows a Logs: line with this run's retro row.",
+        "The transcript outputs a Committed line with the commit sha in the completion block and no Next steps line asking the user to run git commit."
+      ],
+      "fixtures": [
+        {
+          "path": "src/lib/money.ts",
+          "content": "// src/lib/money.ts\nexport function toCents(amount: number): number {\n  return Math.floor(amount * 100);\n}\n"
+        }
+      ]
+    }
+  ]
+}
