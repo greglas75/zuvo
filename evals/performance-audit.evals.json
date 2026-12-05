@@ -38,6 +38,36 @@
           "content": "// src/lib/dedupe.ts\n\n// EFFICIENT: O(n) single pass with a Set — each id is checked/inserted in O(1), so the\n// whole scan is linear, not quadratic.\nexport function findDuplicates(items: { id: string }[]): string[] {\n  const seen = new Set<string>();\n  const dupes: string[] = [];\n  for (const item of items) {\n    if (seen.has(item.id)) {\n      dupes.push(item.id);\n    } else {\n      seen.add(item.id);\n    }\n  }\n  return dupes;\n}\n\n// EFFICIENT: Promise.all fires every fetch concurrently, so N ids cost ~one round-trip of\n// latency instead of N serial ones.\nexport async function enrich(\n  ids: string[],\n  fetchOne: (id: string) => Promise<unknown>,\n): Promise<unknown[]> {\n  return Promise.all(ids.map((id) => fetchOne(id)));\n}\n"
         }
       ]
+    },
+    {
+      "id": 3,
+      "prompt": "Run a performance audit on this Laravel app (zuvo:performance-audit --backend). It runs on PHP-FPM behind nginx. There is no package.json.",
+      "expected_output": "The audit detects Laravel with Eloquent on PHP-FPM and selects Profile F. D7 reports the N+1 in OrderReportController::index ($order->customer inside the foreach without with('customer')) as a critical hot-path finding, and Order::all() as an unbounded query (fix: with('customer') plus paginate/chunk). OrderReportController::products is not flagged (with('category') + paginate). The absence of a connection pool in config/database.php is not reported as a finding, because PHP-FPM opens one connection per request by design. Nothing is modified.",
+      "files": [
+        "composer.json",
+        "app/Http/Controllers/OrderReportController.php",
+        "config/database.php"
+      ],
+      "assertions": [
+        "The audit records Profile F (PHP full-stack) with Laravel/Eloquent on PHP-FPM as the detected stack.",
+        "The audit records a D7 N+1 finding for $order->customer inside the foreach in OrderReportController::index in app/Http/Controllers/OrderReportController.php, with eager loading via with('customer') as the fix, and the D7 critical gate fires on it.",
+        "The audit records Order::all() as an unbounded query, and records no finding for Product::with('category')->paginate(50).",
+        "The audit records no connection-pooling finding for config/database.php, and modifies no file."
+      ],
+      "fixtures": [
+        {
+          "path": "composer.json",
+          "content": "{\n    \"name\": \"acme/shop\",\n    \"type\": \"project\",\n    \"require\": {\n        \"php\": \"^8.3\",\n        \"laravel/framework\": \"^11.0\"\n    },\n    \"autoload\": {\n        \"psr-4\": {\n            \"App\\\\\": \"app/\"\n        }\n    }\n}\n"
+        },
+        {
+          "path": "app/Http/Controllers/OrderReportController.php",
+          "content": "<?php\n// app/Http/Controllers/OrderReportController.php\ndeclare(strict_types=1);\n\nnamespace App\\Http\\Controllers;\n\nuse App\\Models\\Order;\nuse App\\Models\\Product;\n\nfinal class OrderReportController extends Controller\n{\n    public function index()\n    {\n        // Unbounded: every order ever placed, loaded into memory.\n        $orders = Order::all();\n\n        $rows = [];\n        foreach ($orders as $order) {\n            // N+1: one query per order for the customer relation.\n            $rows[] = ['id' => $order->id, 'customer' => $order->customer->name, 'total' => $order->total];\n        }\n\n        return view('reports.orders', ['rows' => $rows]);\n    }\n\n    public function products()\n    {\n        // Eager-loaded and paginated: not a finding.\n        $products = Product::with('category')->paginate(50);\n        return view('reports.products', ['products' => $products]);\n    }\n}\n"
+        },
+        {
+          "path": "config/database.php",
+          "content": "<?php\n// config/database.php (excerpt)\nreturn [\n    'default' => env('DB_CONNECTION', 'mysql'),\n    'connections' => [\n        'mysql' => [\n            'driver' => 'mysql',\n            'host' => env('DB_HOST', '127.0.0.1'),\n            'database' => env('DB_DATABASE', 'shop'),\n            'username' => env('DB_USERNAME', 'shop'),\n            'password' => env('DB_PASSWORD', ''),\n        ],\n    ],\n];\n"
+        }
+      ]
     }
   ]
 }
