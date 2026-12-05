@@ -4,8 +4,9 @@ description: >
   Environment variable and configuration audit. 8 dimensions (ENV1-ENV8):
   variable completeness, unused vars, startup validation, secret exposure,
   environment parity, type safety, default values, and documentation. Supports
-  Node.js (.env/process.env), Python (os.environ/settings), and framework-specific
-  patterns (Vite import.meta.env, Next.js NEXT_PUBLIC_).
+  Node.js (.env/process.env), Python (os.environ/settings), PHP (Laravel env()/config,
+  Symfony %env()%, Yii2 getenv), and framework-specific patterns (Vite import.meta.env,
+  Next.js NEXT_PUBLIC_).
   Switches: zuvo:env-audit full | [path] | --secrets-only | --parity
 category: Infra audits
 codesift_tools:
@@ -68,9 +69,10 @@ CORE FILES LOADED:
   2. ../../shared/includes/env-compat.md        -- [READ | MISSING -> STOP]
   3. ../../shared/includes/run-logger.md        -- [READ | MISSING -> STOP]
   4. ../../shared/includes/retrospective.md        -- [READ | MISSING -> STOP]
+  5. ../../shared/includes/php-stack.md            -- [READ when composer.json exists | SKIP] (§8 env access)
 ```
 
-If any file is MISSING, STOP. Do not proceed from memory.
+If any required file is MISSING, STOP. Do not proceed from memory.
 
 ---
 
@@ -112,7 +114,7 @@ When including env var values in the report:
 | Tool | Trigger | Skip allowed? |
 |------|---------|---------------|
 | `scan_secrets` | Always | **NO** — KEY: ENV4 secret exposure |
-| `search_text` | Always | **NO** — process.env / os.environ / import.meta.env scan |
+| `search_text` | Always | **NO** — process.env / os.environ / import.meta.env scan; PHP: `env(` / `getenv(` / `$_ENV[` / `$_SERVER[` / `%env(` |
 | `search_patterns` | Always | **NO** — ENV2/ENV3/ENV6 anti-patterns |
 | `find_references` | Always | **NO** — ENV2 unused detection |
 | `audit_scan` | Always | **NO** — compound check |
@@ -145,7 +147,22 @@ Detect which env access patterns to search for:
 | `vite.config.*` | Vite | `import.meta.env.VITE_VAR` |
 | `next.config.*` | Next.js | `process.env.NEXT_PUBLIC_VAR` (client-safe) |
 | `requirements.txt`, `pyproject.toml` | Python | `os.environ['VAR']`, `os.getenv('VAR')`, `os.environ.get('VAR')` |
+| `composer.json` | PHP (all) | `getenv('VAR')`, `$_ENV['VAR']`, `$_SERVER['VAR']` |
+| `composer.json` → `laravel/framework` | Laravel | `env('VAR', default)` (belongs in `config/*.php` only), app code reads `config('x.y')` |
+| `composer.json` → `symfony/framework-bundle` | Symfony | `%env(VAR)%` / `%env(int:VAR)%` in `config/**/*.yaml`, `#[Autowire(env: 'VAR')]` |
+| `composer.json` → `yiisoft/yii2` | Yii2 | `getenv`/`$_ENV` in `config/*.php`, `params*.php`; often `vlucas/phpdotenv` |
 | `wrangler.toml` | Cloudflare Workers | `env.VAR` (binding) |
+
+PHP scans exclude `vendor/` and the other `php-stack.md` §2 paths. Laravel config files map env names
+to config keys: a var counts as used when `config/*.php` reads it with `env()` and the code reads that
+config key — do not demand that the env name itself appear in `app/`.
+
+**Which file is the "example" file:**
+- Node / Python / Laravel / Yii2: `.env.example` (also `.env.dist`, `.env.sample`).
+- Symfony: the committed **`.env` is the documented defaults file by design** (secrets go to
+  `.env.local`, which is git-ignored, or to the `secrets:` vault). For Symfony read `.env` as the
+  example file in ENV1, and a committed `.env` is NOT an ENV4 finding unless it holds a real secret
+  value (a live key, a production password) rather than a placeholder/dev default.
 | `docker-compose.*` | Docker Compose | `environment:` / `env_file:` directives |
 
 ### 0.3 Variable Name Extraction
@@ -167,7 +184,7 @@ ENV VAR INVENTORY
 ------------------------------------
 Target:          [TARGET_ROOT]
 Config sources:  [.env, .env.example, .env.local, ...]
-Stack:           [Node.js / Python / Vite / Next.js]
+Stack:           [Node.js / Python / Vite / Next.js / PHP (Laravel / Symfony / Yii2)]
 Vars defined:    [N]
 Vars used in code: [N]
 ------------------------------------
@@ -223,6 +240,14 @@ Does the app fail fast on missing or invalid configuration?
   missing env
 - Raw usage: `process.env.VAR` without validation wrapper
 - NestJS: `ConfigModule.forRoot()` with `validationSchema`
+- PHP: `Dotenv::createImmutable(...)->required([...])` (`->notEmpty()`, `->isInteger()`,
+  `->allowedValues()`), usually in `bootstrap/app.php`, `config/bootstrap.php` or the front controller;
+  a boot-time check in a service provider (`throw_if(empty(config('services.x.key')))`, an
+  `AppServiceProvider::boot()` assertion); Symfony env processors (`%env(int:X)%`, `%env(bool:X)%`,
+  `%env(require:X)%`) with no `.env` default for the required var — Symfony throws
+  `EnvNotFoundException` instead of running with an empty value; Yii2 config that throws when
+  `getenv()` returns `false`. Laravel has no built-in required-env check: a Laravel app with none of
+  the above IS an ENV3 finding (it starts and fails at first use), state it as such.
 
 Critical gate: no validation anywhere → triggers FAIL. The gate fires on that FINDING; an ENV3 score of 0 also fires it but is not required.
 
@@ -239,7 +264,11 @@ Critical gate: no validation anywhere → triggers FAIL. The gate fires on that 
 **Detection approach:**
 - Check `.gitignore` for `.env` patterns
 - `git ls-files` for committed `.env` files
-- Search for `NEXT_PUBLIC_*KEY`, `NEXT_PUBLIC_*SECRET`, `VITE_*KEY` etc.
+- Search for `NEXT_PUBLIC_*KEY`, `NEXT_PUBLIC_*SECRET`, `VITE_*KEY` etc. (Laravel: also `MIX_*`;
+  both prefixes are compiled into the JS bundle)
+- PHP: secrets reaching the browser via Blade/Twig (`{{ config('services.stripe.secret') }}`,
+  `{{ env(...) }}`), Inertia shared props (`HandleInertiaRequests::share()`), or `window.*` globals;
+  hardcoded credentials in `config/db.php`, `config/params*.php` (Yii2), `config/packages/*.yaml`
 - Search for hardcoded secrets: `(api_key|secret|password|token)\s*[:=]\s*['"][^'"{}$]`
   excluding test/mock/example files
 - Check `.dockerignore` for `.env`
@@ -273,6 +302,14 @@ at the target root. Check Docker Compose `environment:` sections against the
 for boolean truthy gotchas (`if (process.env.VAR)`). Check for number
 conversion patterns.
 
+PHP forms:
+- Laravel: `env()` called outside `config/*.php` = HIGH (returns `null` after `php artisan config:cache`,
+  so production behaves differently from dev). Central config = `config('x.y')` reads.
+- Booleans: Laravel's `env()` already casts `'true'`/`'false'`/`'null'`/`'empty'`, so
+  `env('FLAG')` is safe; `getenv('FLAG')` and `$_ENV['FLAG']` return the string `"false"`, which is
+  truthy — `if (getenv('FLAG'))` is the PHP truthy gotcha. Symfony: `%env(bool:FLAG)%` is the parsed form.
+- Numbers: `(int) getenv('PORT')` silently yields `0` on garbage; `%env(int:X)%` or an explicit check is parsed.
+
 ### ENV7: Default Values -- Weight 7, Max 7
 
 | Check | Good | Bad | Severity |
@@ -284,6 +321,8 @@ conversion patterns.
 **Detection approach:**
 - Search for `??` and `||` operators after env access (Node.js)
 - Search for `os.getenv('VAR', 'default')` patterns (Python)
+- PHP: `env('VAR', 'default')`, `getenv('VAR') ?: 'default'`, `$_ENV['VAR'] ?? 'default'`, Symfony
+  `env(VAR)` defaults in `parameters:`; flag e.g. `env('JWT_SECRET', 'secret')`, `env('APP_KEY', '…')`
 - Flag any default on SECRET/KEY/PASSWORD/TOKEN variables
 
 ### ENV8: Documentation -- Weight 5, Max 5
@@ -317,7 +356,7 @@ ENV8 = [0-5]    Documentation
 |------|----------|
 | ENV1 | no `.env.example`, OR multiple critical vars undocumented |
 | ENV3 | no startup validation anywhere |
-| ENV4 | any secret committed to the repo, OR an API key in a client-side (`NEXT_PUBLIC_`/`VITE_`) var, OR a hardcoded secret |
+| ENV4 | any secret committed to the repo, OR an API key in a client-side (`NEXT_PUBLIC_`/`VITE_`/`MIX_`) var, OR a hardcoded secret (a Symfony committed `.env` holding only placeholders/dev defaults is not a committed secret) |
 
 **These gates fire on the FINDING, not on an aggregate score of zero.** Read as "the dimension
 scored 0" they are nearly unreachable, because every one of them spreads several checks over its
@@ -348,7 +387,7 @@ Save to: `zuvo/audits/env-audit-[YYYY-MM-DD].md` — at the **project root** (`z
 | Project | [name] |
 | Date | [YYYY-MM-DD] |
 | Scope | [TARGET_ROOT or full project] |
-| Stack | [Node.js / Python / Vite / Next.js] |
+| Stack | [Node.js / Python / Vite / Next.js / PHP (Laravel / Symfony / Yii2)] |
 | Config sources | [.env, .env.example, config.ts, ...] |
 | Vars defined | [N] |
 | Vars used in code | [N] |
