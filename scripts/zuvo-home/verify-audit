@@ -135,10 +135,20 @@ FINDING_HEADER_RE = re.compile(
 # to sit inside the project root, and the line to be in range. A bare word cannot match (a `/` is
 # required) and a URL cannot (`://` is excluded), so the added shape either resolves to a real file
 # or is rejected exactly as before.
+#
+# The opening anchor is a lookbehind, not `\b`: there is no word boundary between a backtick or a
+# space and `.`, so `\b` started the match one character late and `.github/workflows/ci.yml:12`
+# was resolved as `github/workflows/ci.yml` — every GitHub Actions ci-audit was rejected this way.
+# The lookbehind still refuses to start inside a longer path or word.
+#
+# The third shape is a short list of conventional EXTENSIONLESS root files (`Dockerfile:44`):
+# no `/` and no extension, so neither shape above could cite them. It is a closed list, not "any
+# word", so prose like `step:3` stays out.
 FILE_LINE_RE = re.compile(
-    r"\b(?!\w+://)("
+    r"(?<![\w./-])(?!\w+://)("
     r"[\w./-]+\.(?:ts|tsx|js|jsx|mjs|cjs|py|php|kt|sql|prisma|json|md|yml|yaml|toml|sh|rb|go|rs|java|cs|swift|dart|scala)"
     r"|[\w.-]+(?:/[\w.-]+)+"
+    r"|(?:Dockerfile|Containerfile|Makefile|Justfile|Jenkinsfile|Procfile|Gemfile|Rakefile|Vagrantfile)(?:\.[\w-]+)?"
     r")"
     r":(\d+)(?:[-–](\d+))?\b"
 )
