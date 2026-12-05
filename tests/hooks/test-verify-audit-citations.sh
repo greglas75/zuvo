@@ -29,11 +29,14 @@ unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY G
 unset GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
 unset ZUVO_SKIP_AUDIT_VERIFY
 FIXTURE="$TMP/repo"
-mkdir -p "$FIXTURE/memory/reviews" "$FIXTURE/scripts/zuvo-home" "$FIXTURE/tests/hooks"
+mkdir -p "$FIXTURE/memory/reviews" "$FIXTURE/scripts/zuvo-home" "$FIXTURE/tests/hooks" "$FIXTURE/.github/workflows"
 git -C "$FIXTURE" init -q || exit 1
 cp "$ROOT/scripts/zuvo-home/poll-cost" "$FIXTURE/scripts/zuvo-home/poll-cost"
 cp "$ROOT/tests/hooks/test-verify-audit-citations.sh" "$FIXTURE/tests/hooks/test-verify-audit-citations.sh"
-git -C "$FIXTURE" add scripts/zuvo-home/poll-cost tests/hooks/test-verify-audit-citations.sh || exit 1
+# A dot-directory path and an extensionless root file: every ci-audit cites both shapes.
+printf 'name: CI\non: push\njobs: {}\n' > "$FIXTURE/.github/workflows/ci.yml"
+printf 'FROM alpine:3\nRUN true\n' > "$FIXTURE/Dockerfile"
+git -C "$FIXTURE" add scripts/zuvo-home/poll-cost tests/hooks/test-verify-audit-citations.sh .github/workflows/ci.yml Dockerfile || exit 1
 git -C "$FIXTURE" -c user.name=Test -c user.email=test@example.invalid -c core.hooksPath=/dev/null commit -qm fixture || exit 1
 PROBE="$FIXTURE/memory/reviews/probe.md"
 SHA=$(git -C "$FIXTURE" rev-parse --short=7 HEAD) || exit 1
@@ -88,6 +91,34 @@ out=$(report "tests/hooks/test-verify-audit-citations.sh:5"); rc=$?
 [ "$rc" -eq 0 ] && grep -q "unverified:        0" <<< "$out" \
   && pass "a conventional .sh citation still verifies" \
   || bad "the pre-existing shape regressed: $(echo "$out" | tail -3)"
+
+# ── 7. a path under a dot-directory is cited with its dot ────────────────────
+# The pattern opened with `\b`, and there is no word boundary between a backtick (or a space) and
+# `.`, so the match began one character late: `.github/workflows/ci.yml:2` was resolved as
+# `github/workflows/ci.yml` and rejected as missing. Every GitHub Actions ci-audit failed this way.
+out=$(report ".github/workflows/ci.yml:2"); rc=$?
+[ "$rc" -eq 0 ] && grep -q "unverified:        0" <<< "$out" \
+  && pass "a .github/ path keeps its leading dot" \
+  || bad "dot-directory citation rejected: $(echo "$out" | tail -3)"
+
+# ── 8. a conventional extensionless root file is citable ─────────────────────
+out=$(report "Dockerfile:2"); rc=$?
+[ "$rc" -eq 0 ] && grep -q "unverified:        0" <<< "$out" \
+  && pass "a root Dockerfile can be cited" \
+  || bad "Dockerfile citation rejected: $(echo "$out" | tail -3)"
+
+# ── 9. ...and stays bounded by its real line count ───────────────────────────
+out=$(report "Dockerfile:400"); rc=$?
+# The report footer always says "out of range", so match the per-citation error, not the footer.
+[ "$rc" -eq 2 ] && grep -qF "Dockerfile:400 out of range" <<< "$out" \
+  && pass "an out-of-range Dockerfile line is rejected" \
+  || bad "out-of-range Dockerfile line accepted: $(echo "$out" | tail -3)"
+
+# ── 10. a dot-path that does not exist is still rejected under its real name ──
+out=$(report ".github/workflows/missing.yml:1"); rc=$?
+[ "$rc" -eq 2 ] && grep -qF "does not exist: .github/workflows/missing.yml" <<< "$out" \
+  && pass "a missing dot-path is rejected under its real name" \
+  || bad "missing dot-path accepted or misnamed: $(echo "$out" | tail -3)"
 
 # Advancing the fixture HEAD must invalidate a previously valid stamp. This proves
 # the positive cases did not pass through the verifier's no-git fallback.
