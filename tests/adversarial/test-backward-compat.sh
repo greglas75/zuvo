@@ -82,14 +82,14 @@ ZUVO_REVIEW_TEST_PROVIDERS="mock-success" bash "$ADV" --multi --json --files "$E
 # Defect caught: the --provider Auto: list drifting off the five auto-detected lanes, or a
 # `gemini-api` token reappearing as a selectable provider (the Auto/Manual lines).
 
-start_test "BC.6 --help Auto: list is exactly the 5 sanctioned providers, no gemini-api lane"
+start_test "BC.6 --help Auto: list is the default roster with the sol slot, no gemini-api lane"
 help_out=$(bash "$ADV" --help 2>&1)
 auto_line=$(printf '%s\n' "$help_out" | grep -E 'Auto:')
 manual_line=$(printf '%s\n' "$help_out" | grep -E 'Manual:')
 auto_list=$(printf '%s\n' "$auto_line" | sed -E 's/^.*Auto:[[:space:]]*//')
 manual_list=$(printf '%s\n' "$manual_line" | sed -E 's/^.*Manual:[[:space:]]*//')
-assert_eq "gpt-terra, gemini, cursor-agent, kimi, claude" "$auto_list" \
-  "Auto: list is exactly gpt-terra, gemini, cursor-agent, kimi, claude"
+assert_eq "gemini, cursor-agent, claude, muse, kimi (+ ZUVO_ADV_OPENAI_API=1: openai-api or gpt-terra, one per run; gpt-terra in --mode blind-audit)" "$auto_list" \
+  "Auto: list names the default lanes and the sol slot"
 if printf '%s' "$auto_list $manual_list" | grep -qiE '(^|[^-a-z])gemini-api([^-a-z]|$)'; then
   fail "BC.6" "gemini-api still selectable in Auto:/Manual: provider list — <$auto_list> / <$manual_list>"
 else
