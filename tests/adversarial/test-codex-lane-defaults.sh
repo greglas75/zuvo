@@ -382,6 +382,34 @@ assert_eq "yes" "$(has_lane "$(lp blind-audit)" gpt-terra)" "blind-audit mode: g
 start_test "cx.14b with no host every candidate runs (the positive anchor for the cases below)"
 assert_eq "$RO_CANDS" "$(ro)" "no host: all six"
 
+# ─── 14c. the review modes' sol slot: ONE of openai-api / gpt-terra per run (owner, 2026-12-05) ─────
+# Bug caught: both gpt-6.2-sol lanes in one review (one model counted as two opinions), the draw landing on a lane
+# that cannot run here (no key, no codex, excluded by the host), or the slot appearing without the opt-in.
+printf 'sk-test-not-a-key\n' > "$CLTMP/sol.key"
+SOL_ON="ZUVO_ADV_OPENAI_API=1 ZUVO_OPENAI_KEY_FILE=$CLTMP/sol.key ZUVO_ADVERSARIAL_TEST_HARNESS=1"
+# sol_lanes <VAR=value...> — the sol-slot lanes code mode lists, space-joined ("" when none).
+# shellcheck disable=SC2086  # SOL_ON is a list of words without blanks inside them
+sol_lanes() { lp code $SOL_ON "$@" | tr ' ' '\n' | grep -E '^(openai-api|gpt-terra)$' | tr '\n' ' ' | sed 's/ $//'; }
+start_test "cx.14c code mode's sol slot holds exactly one lane, the one drawn"
+assert_eq "openai-api" "$(sol_lanes ZUVO_TEST_SOL_PICK=0)" "draw 0: openai-api alone"
+assert_contains "$(cat "$CLTMP/lp.err")" "sol slot: openai-api (drawn from: openai-api gpt-terra)" "…and the draw is announced with both candidates"
+assert_eq "gpt-terra" "$(sol_lanes ZUVO_TEST_SOL_PICK=1)" "draw 1: gpt-terra alone"
+start_test "cx.14d only a lane that can run enters the draw"
+assert_eq "gpt-terra" "$(sol_lanes ZUVO_TEST_SOL_PICK=0 ZUVO_OPENAI_KEY_FILE=/nonexistent)" "no key: gpt-terra, whatever the draw"
+assert_eq "openai-api" "$(sol_lanes ZUVO_TEST_SOL_PICK=1 ZUVO_CODEX_BIN=/nonexistent)" "no codex client: openai-api, whatever the draw"
+assert_eq "openai-api" "$(sol_lanes ZUVO_TEST_SOL_PICK=1 CODEX_SHELL=1 CODEX_MODEL=gpt-6.1-terra)" "a host on gpt-terra's model: openai-api"
+# LP_PINS keep gpt-terra on gpt-6.1-terra; here it runs the production gpt-6.2-sol, the host's model.
+assert_eq "" "$(sol_lanes CODEX_SHELL=1 CODEX_MODEL=gpt-6.2-sol ZUVO_MODEL_CODEX_53=gpt-6.2-sol)" "a sol62 host excludes both: the slot is empty"
+assert_contains "$(cat "$CLTMP/lp.err")" "sol slot empty" "…with a NOTE saying so"
+# Bug caught: the draw landing on a lane its stop check already rules out (daily cap spent), so the slot runs nothing.
+assert_eq "gpt-terra" "$(sol_lanes ZUVO_TEST_SOL_PICK=0 ZUVO_OPENAI_DAILY_USD=0)" "openai-api at its daily cap: gpt-terra, whatever the draw"
+assert_contains "$(cat "$CLTMP/lp.err")" "openai-api left out of the draw" "…with a NOTE naming the stop"
+start_test "cx.14e no opt-in, no sol slot; blind audit keeps gpt-terra"
+assert_eq "" "$(lp code ZUVO_OPENAI_KEY_FILE="$CLTMP/sol.key" | tr ' ' '\n' | grep -E '^(openai-api|gpt-terra)$')" "without ZUVO_ADV_OPENAI_API=1 neither lane"
+assert_eq "yes" "$(has_lane "$(lp blind-audit $SOL_ON ZUVO_TEST_SOL_PICK=0)" gpt-terra)" "blind audit: gpt-terra, not replaced by the draw"
+# Bug caught: blind audit running gpt-terra AND openai-api — both gpt-6.2-sol, one opinion counted twice.
+assert_eq "gpt-terra" "$(lp blind-audit $SOL_ON | tr ' ' '\n' | grep -E '^(openai-api|gpt-terra)$' | tr '\n' ' ' | sed 's/ $//')" "blind audit: gpt-terra only, never with openai-api"
+
 # ─── 15. a codex host excludes the lanes that run ITS model, by model ─────
 # Bug caught: a codex host excluding the wrong codex lane, so the host's own model reviews its own diff.
 start_test "cx.15 host-model gpt-6.1-terra: only gpt-terra is excluded"
