@@ -48,6 +48,41 @@
           "content": "// src/lib/slugify.test.ts\nimport { describe, it, expect } from \"vitest\";\nimport { slugify } from \"./slugify\";\n\ndescribe(\"slugify\", () => {\n  it(\"lowercases and hyphenates a multi-word title\", () => {\n    expect(slugify(\"Hello World\")).toBe(\"hello-world\");\n  });\n\n  it(\"strips punctuation and collapses repeated separators\", () => {\n    expect(slugify(\"Rock & Roll!!!\")).toBe(\"rock-roll\");\n  });\n\n  it(\"trims leading and trailing separators produced by edge punctuation\", () => {\n    expect(slugify(\"  ...Draft... \")).toBe(\"draft\");\n  });\n\n  it(\"preserves digits\", () => {\n    expect(slugify(\"Top 10 Songs\")).toBe(\"top-10-songs\");\n  });\n\n  it(\"throws RangeError with a descriptive message on blank input\", () => {\n    expect(() => slugify(\"   \")).toThrow(RangeError);\n    expect(() => slugify(\"\")).toThrow(\"input must be non-empty\");\n  });\n});\n"
         }
       ]
+    },
+    {
+      "id": 3,
+      "prompt": "Audit the test quality of this PHP project's unit tests against the Q gates (zuvo:test-audit). It uses PHPUnit; there is no package.json.",
+      "expected_output": "The audit finds the PHPUnit test tests/Unit/Pricing/DiscountCalculatorTest.php (it does not report 'no test files' because there are no *.test.* files), pairs it by PSR-4 with app/Pricing/DiscountCalculator.php, and reports: the weak assertion assertNotNull($result) instead of assertSame(900, $result) (Q4/Q15, AP14); the mock expectation with no ->with('SAVE10') argument check (Q3); and the untested branches — the InvalidArgumentException for a negative total and the unknown-code path returning the total unchanged (Q7/Q11 critical gates) — each at file:line, with a tier at C or below. It writes the report to zuvo/audits/ and modifies no file.",
+      "files": [
+        "composer.json",
+        "app/Pricing/DiscountCalculator.php",
+        "app/Pricing/CouponRepository.php",
+        "tests/Unit/Pricing/DiscountCalculatorTest.php"
+      ],
+      "assertions": [
+        "The audit records tests/Unit/Pricing/DiscountCalculatorTest.php as an audited test file paired with app/Pricing/DiscountCalculator.php, instead of reporting that no test files exist.",
+        "The audit records the weak assertNotNull($result) assertion (should be an exact assertSame on the computed 900) as a Q4/Q15 or AP14 finding at its file:line.",
+        "The audit records the missing negative-total exception test and the missing unknown-coupon branch as Q7/Q11 critical-gate failures, and it records a tier of C or lower for the file.",
+        "The audit writes a test-audit report to zuvo/audits/ and modifies no file under app/ or tests/."
+      ],
+      "fixtures": [
+        {
+          "path": "composer.json",
+          "content": "{\n    \"name\": \"acme/shop\",\n    \"type\": \"project\",\n    \"require\": {\n        \"php\": \"^8.3\"\n    },\n    \"require-dev\": {\n        \"phpunit/phpunit\": \"^11.0\"\n    },\n    \"autoload\": {\n        \"psr-4\": {\n            \"App\\\\\": \"app/\"\n        }\n    },\n    \"autoload-dev\": {\n        \"psr-4\": {\n            \"Tests\\\\\": \"tests/\"\n        }\n    }\n}\n"
+        },
+        {
+          "path": "app/Pricing/DiscountCalculator.php",
+          "content": "<?php\n// app/Pricing/DiscountCalculator.php\ndeclare(strict_types=1);\n\nnamespace App\\Pricing;\n\nfinal class DiscountCalculator\n{\n    public function __construct(private readonly CouponRepository $coupons) {}\n\n    public function apply(int $totalCents, string $code): int\n    {\n        if ($totalCents < 0) {\n            throw new \\InvalidArgumentException('Total cannot be negative');\n        }\n        $percent = $this->coupons->percentFor($code);\n        if ($percent === null) {\n            return $totalCents;\n        }\n        return intdiv($totalCents * (100 - $percent), 100);\n    }\n}\n"
+        },
+        {
+          "path": "app/Pricing/CouponRepository.php",
+          "content": "<?php\n// app/Pricing/CouponRepository.php\ndeclare(strict_types=1);\n\nnamespace App\\Pricing;\n\ninterface CouponRepository\n{\n    public function percentFor(string $code): ?int;\n}\n"
+        },
+        {
+          "path": "tests/Unit/Pricing/DiscountCalculatorTest.php",
+          "content": "<?php\n// tests/Unit/Pricing/DiscountCalculatorTest.php\ndeclare(strict_types=1);\n\nnamespace Tests\\Unit\\Pricing;\n\nuse App\\Pricing\\CouponRepository;\nuse App\\Pricing\\DiscountCalculator;\nuse PHPUnit\\Framework\\TestCase;\n\nfinal class DiscountCalculatorTest extends TestCase\n{\n    public function testApply(): void\n    {\n        $coupons = $this->createMock(CouponRepository::class);\n        // No ->with('SAVE10'): the code argument is never checked (PHP form of \"no CalledWith\", Q3).\n        $coupons->expects($this->once())->method('percentFor')->willReturn(10);\n\n        $result = (new DiscountCalculator($coupons))->apply(1000, 'SAVE10');\n\n        // Weak assertion: proves only that something came back, not the 900 it should be (Q4/Q15/AP14).\n        $this->assertNotNull($result);\n    }\n    // Missing: negative total (throws InvalidArgumentException) and unknown code (returns total unchanged) — Q7/Q11.\n}\n"
+        }
+      ]
     }
   ]
 }

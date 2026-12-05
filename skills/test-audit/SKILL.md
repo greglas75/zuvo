@@ -114,6 +114,7 @@ CORE FILES LOADED:
    7. ../../shared/includes/test-quality-gate.md -- READ/MISSING (carries the dispatch-authorization rule)
    8. ../../shared/includes/test-metrics.md -- READ/MISSING (frozen quality/cost/speed formulas — cite TIER_DIST/ECHO_COUNT, never restate)
    9. ../../shared/includes/test-audit-batch-prompt.md -- READ/MISSING (the Phase 1 batch agent prompt template)
+  10. ../../shared/includes/php-stack.md -- READ when composer.json exists / SKIP (§11 tests, §2 exclusions)
 ```
 
 
@@ -159,12 +160,12 @@ Read `../../shared/includes/codesift-setup.md` for the full initialization seque
 
 | Task | CodeSift | Fallback |
 |------|----------|----------|
-| Find test files | `get_file_tree(repo, name_pattern="*.test.*")` | `find` command |
+| Find test files | `get_file_tree(repo, name_pattern="*.test.*")`; PHP: `name_pattern="*Test.php"` and `"*Cest.php"` | `find` command |
 | Understand test structure | `get_file_outline(repo, file_path)` | `Read` each file |
 | Batch-read test cases | `get_symbols(repo, symbol_ids=[...])` | Multiple `Read` calls |
 | Find production file for test | `search_symbols(repo, query, kind="function")` | Path-based heuristic |
 | Verify test imports | `find_references(repo, symbol_name)` | `Grep` for imports |
-| Pre-scan for weak assertions | `search_text(repo, "toBeTruthy\|toBeDefined", file_pattern="*.test.*")` | `Grep` |
+| Pre-scan for weak assertions | `search_text(repo, "toBeTruthy\|toBeDefined", file_pattern="*.test.*")`; PHP: `"assertTrue\(true\)\|assertNotNull\|assertNotEmpty"` with `file_pattern="*Test.php"` | `Grep` |
 
 ### Degraded Mode (CodeSift unavailable)
 
@@ -181,14 +182,21 @@ Skipped under `--read-only` run directly: it makes no `backlog-add` call, so the
 ### 0.1 Locate Test Files
 
 When CodeSift is available: `get_file_tree(repo, name_pattern="*.test.*")` with path filters excluding `node_modules`, `.next`, `e2e` (unless `--include-e2e`).
+PHP project (`composer.json`): also `name_pattern="*Test.php"` (PHPUnit, Pest) and `"*Cest.php"`
+(Codeception), excluding `vendor/` and the other `php-stack.md` §2 paths. Codeception `acceptance`
+suites and Laravel Dusk (`tests/Browser/`) count as E2E: excluded unless `--include-e2e`.
 
 When unavailable:
 
 ```bash
 find . \( -name "*.test.ts" -o -name "*.test.tsx" -o -name "*.spec.ts" -o -name "*.spec.tsx" \
-  -o -name "test_*.py" -o -name "*_test.py" \) \
-  ! -path "*/node_modules/*" ! -path "*/.next/*" ! -path "*/__pycache__/*" ! -path "*/e2e/*" | sort
+  -o -name "test_*.py" -o -name "*_test.py" -o -name "*Test.php" -o -name "*Cest.php" \) \
+  ! -path "*/node_modules/*" ! -path "*/.next/*" ! -path "*/__pycache__/*" ! -path "*/e2e/*" \
+  ! -path "*/vendor/*" ! -path "*/tests/Browser/*" ! -path "*/tests/acceptance/*" | sort
 ```
+
+A PHP `*Test.php` file must contain a test class (`extends TestCase`, `extends \Codeception\Test\Unit`)
+or Pest calls (`it(`/`test(`); skip abstract base classes (`abstract class …TestCase`).
 
 If count exceeds 50 and `--deep` was not explicitly requested, auto-switch to `--quick`. Explicit `--deep` always takes precedence.
 
@@ -197,6 +205,12 @@ If count exceeds 50 and `--deep` was not explicitly requested, auto-switch to `-
 For each test, identify its production counterpart:
 - `__tests__/api/projects/[id]/route.test.ts` -> `app/api/projects/[id]/route.ts`
 - `tests/unit/services/bar.test.ts` -> `lib/services/bar.ts`
+- PHP, by the PSR-4 maps in `composer.json` (`autoload-dev` for tests, `autoload` for source):
+  `tests/Unit/Services/InvoiceServiceTest.php` (`Tests\Unit\Services\InvoiceServiceTest`) ->
+  `app/Services/InvoiceService.php` (`App\Services\InvoiceService`); Yii2/Codeception
+  `tests/unit/models/UserTest.php` -> `models/User.php`. Feature/functional tests
+  (`tests/Feature/`, `tests/functional/`, `*Cest.php`) exercise routes: pair them with the
+  controller the route resolves to, or audit them unpaired — never flag them ORPHAN.
 
 If production file not found: flag as ORPHAN (test without source).
 
