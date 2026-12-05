@@ -5,7 +5,8 @@ description: >
   across the test suite, then fixes one pattern at a time with production
   context. Modes: --triage (scan all patterns, report counts), --pattern
   [ID] [path] (fix specific pattern), --dry-run (preview changes),
-  --bundle-gates (fix pattern plus adjacent quality gaps).
+  --bundle-gates (fix pattern plus adjacent quality gaps). JS/TS (Jest, Vitest)
+  and PHP (PHPUnit, Pest, Codeception) test suites.
 category: Testing
 codesift_tools:
   always:
@@ -99,6 +100,28 @@ and report its actual independence or an unmet requirement.
 | Q7-API | No error tests | API wrapper test files with zero mockRejectedValue / error path tests |
 | Q17-passthrough | No arg verification | NestJS controller tests with return-value assertions but no CalledWith on the service |
 
+### PHP test suites (PHPUnit / Pest / Codeception)
+
+When `composer.json` exists and the tests are `*Test.php` / `*Cest.php`, triage with these PHP forms
+(scan `tests/`, never `vendor/`). The Redux/React/RTL patterns (P-40, P-41, P-43..P-46, G-43) and
+AP21 have no PHP form: report them `N/A (PHP)`, not `0`, so an empty triage is never read as a clean suite.
+
+| ID | PHP detection (grep / CodeSift `file_pattern="*Test.php"`) | PHP fix |
+|----|-----------------------------------------------------------|---------|
+| AP2 | `if (…) {` / `foreach` wrapping `$this->assert` / `expect(` | assert the condition, then assert unconditionally; data provider for variants |
+| AP5 | `Mockery::mock()` with no class, `/** @var … */` casts to silence types on a mock | `createMock(Foo::class)` / `Mockery::mock(Foo::class)` |
+| AP10 | a mock created and then only its own expectation asserted; the class under test never instantiated | instantiate the real class under test with mocked dependencies |
+| AP14 | `assertNotNull` / `assertNotEmpty` / `assertTrue(true)` / `assertIsArray` / Pest `->not->toBeNull()` as the only assertion of a test | `assertSame(<value from production code>, $actual)` / `assertEquals` on the full structure |
+| Q3-CalledWith | `->expects(` or `->shouldReceive(` with no `->with(` on the same chain, in a file with zero `->with(` | add `->with(<exact args derived from the production call>)` |
+| Q7-API | a test file for a service/client that calls HTTP/DB with zero `expectException` / `willThrowException` / `andThrow` / `Http::fake([...=> Http::response(…, 500)])` | add the failure-path test(s) |
+| P-62 | more than 15 `createMock(` / `Mockery::mock(` / `$this->mock(` in one file | real collaborators / in-memory fakes |
+| P-64 | `'password' => 'literal'`, API keys as string literals in tests | config/env test values, factories |
+| P-65 | Laravel/Symfony feature tests (`$this->get/post/put/delete(`, `$client->request(`, Codeception `$I->send*`) with fewer than 6 cases for one route | add auth, validation, not-found and error cases |
+| P-68 | `createMock(App\…)` / `$this->mock(App\…)` / `Mockery::mock(App\…)` of the project's own pure classes | use the real class |
+| P-70 | expected value computed with the same arithmetic as the production code | a literal from the spec / a hand-computed value |
+| NestJS-P3 (PHP form) | `createPartialMock(<ClassUnderTest>::class)` / `Mockery::mock(<ClassUnderTest>)->makePartial()` stubbing methods of the class under test | mock its dependencies instead |
+| Q17-passthrough (PHP form) | controller unit tests that assert the response but never `->with()` on the injected service | add `->with()` on the service call, or replace with a feature test |
+
 ---
 
 ## Environment Compatibility
@@ -113,7 +136,7 @@ Read `../../shared/includes/codesift-setup.md` for initialization.
 
 | Step | Task | CodeSift tool | Fallback |
 |------|------|--------------|----------|
-| 1 | Pattern scanning | `search_text(repo, query=<regex>, regex=true, file_pattern="*.test.*")` | Grep |
+| 1 | Pattern scanning | `search_text(repo, query=<regex>, regex=true, file_pattern="*.test.*")`; PHP: `file_pattern="*Test.php"` / `"*Cest.php"` | Grep |
 | 2 | Find production counterpart | `find_references(repo, symbol_name=<import>)` | Directory convention matching |
 | 3 | Read production context | `get_file_outline(repo, file_path)` + `get_symbols(repo, symbol_ids=[...])` | Read full file |
 | 3 | State shape for Redux | `get_symbol(repo, "initialState")` | Read the slice file |
@@ -139,6 +162,7 @@ CORE FILES LOADED:
   7. ../../shared/includes/no-pause-protocol.md -- READ/MISSING (HARD: no mid-batch pauses)
   8. ../../shared/includes/test-bugfix-protocol.md -- READ/MISSING (in-run fix of surfaced production bugs)
   9. ../../shared/includes/backlog-protocol.md -- READ/MISSING (out-of-scope items only)
+ 10. ../../shared/includes/php-stack.md       -- READ when composer.json exists / SKIP (§11 tests, §2 exclusions)
 ```
 
 **Conditional (loaded when the pattern requires domain knowledge):**
@@ -227,6 +251,10 @@ For the chosen pattern, collect the specific file paths (not just counts).
 For each affected test file, find its production counterpart:
 - Convention matching: `profileSlice.test.ts` maps to `profileSlice.ts`
 - `__tests__/` convention: `__tests__/MyComponent.test.tsx` maps to `MyComponent.tsx`
+- PHP: by the PSR-4 maps in `composer.json` — `tests/Unit/Services/InvoiceServiceTest.php`
+  (`Tests\Unit\Services\InvoiceServiceTest`) maps to `app/Services/InvoiceService.php`
+  (`App\Services\InvoiceService`); the `use` statements and `createMock(X::class)` targets name the
+  dependencies. Feature tests map to the controller their route resolves to.
 - If production file not found:
   - Patterns needing production context (P-41, G-43, P-40, P-43, P-44, P-45, P-46, AP10, NestJS-P3, AP14, Q7-API, AP5, Q3-CalledWith, P-65, Q17-passthrough, P-68): mark as ORPHAN, skip
   - Mechanical patterns (AP2, AP21, P-62, P-63, P-64): proceed without production file
@@ -282,6 +310,8 @@ Run the modified test files:
 
 ```bash
 [test runner] [modified test files]
+# PHP: rt --light vendor/bin/phpunit <file>…   |  rt --light vendor/bin/pest <file>…
+#      rt --light vendor/bin/codecept run <suite> <file>   (Laravel: php artisan test <file>)
 ```
 
 All tests must pass. If a fix introduces a failure:
