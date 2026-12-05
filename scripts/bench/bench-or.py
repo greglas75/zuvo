@@ -140,7 +140,12 @@ def done_keys():
 
 def prompt_for(diff, adv):
     sink = os.path.join(BENCH, "or", f".prompt-{os.getpid()}-{threading.get_ident()}.txt")
-    env = dict(os.environ, AGY_PROMPT_SINK=sink,
+    # A private ZUVO_HOME: the shim only captures the prompt, so the production gemini quota
+    # cooldown, health ledger and pass counter must not decide whether the driver calls it
+    # (2026-12-05: every gemini model cooling down -> "no prompt" for the whole corpus).
+    home = os.path.join(BENCH, "or", ".zuvo-home")
+    os.makedirs(home, exist_ok=True)
+    env = dict(os.environ, AGY_PROMPT_SINK=sink, ZUVO_HOME=home,
                PATH=os.path.join(BENCH, "shim") + os.pathsep + os.environ["PATH"])
     with open(diff, "rb") as fh:
         res = subprocess.run(["bash", adv, "--provider", PROMPT_LANE_ALIAS, "--mode", "code"], stdin=fh,
