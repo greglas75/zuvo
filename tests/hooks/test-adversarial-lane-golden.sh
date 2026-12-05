@@ -130,7 +130,7 @@ install_spy() { # install_spy <dest> — the fixture spy (records what the clien
 # that picks it up still completes — but it leaves $T/decoy.<name>, which the case then reads. It also
 # keeps the pre-refactor driver away from any real client: that driver takes whatever is on PATH.
 install_decoy() { # install_decoy <dest>
-  printf '#!/bin/sh\n: > "%s/decoy.${0##*/}"\n[ "${1:-}" = --version ] && { echo "codex-cli 0.165.0"; exit 0; }\ncat > /dev/null\necho "DECOY-REPLY ${0##*/}"\n' "$T" > "$1"
+  printf '#!/bin/sh\n: > "%s/decoy.${0##*/}"\n[ "${1:-}" = --version ] && { echo "codex-cli 0.174.0"; exit 0; }\ncat > /dev/null\necho "DECOY-REPLY ${0##*/}"\n' "$T" > "$1"
   chmod +x "$1"
 }
 SPY_BIN="$T/spybin"; OFF_BIN="$T/offpath"; DECOY_BIN="$T/decoybin"; MOCK_BIN="$T/mockbin"
@@ -242,7 +242,7 @@ golden_run() {
 
 # The NUMBER of client invocations is part of the golden: the .rec compares the last one only.
 # golden_calls <client> — what the reference driver ran, in order, first argument of each call:
-#   codex  — codex_cli_guard's `--version` probe (gpt-6.1-terra needs CLI >= 0.165), then ONE `exec`;
+#   codex  — codex_cli_guard's `--version` probe (gpt-6.2-sol needs CLI >= 0.174), then ONE `exec`;
 #   claude — ONE `--model …` call, nothing else.
 # Taken from the reference blob named in the fixture header (this file run with ZUVO_TEST_AR = that
 # blob): re-characterizing a driver that calls its clients differently updates this with the fixture.
@@ -321,14 +321,15 @@ expect_eq "golden codex-5.3: the isolated CODEX_HOME is mode 700 (it holds the a
 # against a spy codex too, but for the effort alone and under its own environment; this runs the alt lane
 # in this file's hermetic setup and reads what the client got: argv, model, effort and the calls made. Expected values are not typed here: they come from the registry the driver loads in
 # this layout (<driver>/../shared/includes/model-registry.sh; the repo's when a copy has none),
-# sourced in a clean environment — and they must differ from the primary lane's, or this case could
-# not tell the two lanes apart.
+# sourced in a clean environment. The MODELS must differ from the primary lane's. The efforts may be equal
+# (both medium since 2026-12-05), so the primary lane's effort variable is set to a value neither lane uses
+# by default: an alt lane that read it would show it.
 echo "-- 1b. codex-5.4 lane at runtime"
 _reg="$(cd "$(dirname "$AR")/.." 2>/dev/null && pwd -P)/shared/includes/model-registry.sh"
 [ -f "$_reg" ] || _reg="$ROOT/shared/includes/model-registry.sh"
 reg_val() { env -i PATH=/usr/bin:/bin bash -c '. "$1" && eval "printf %s \"\${$2}\""' _ "$_reg" "$1"; }
 _alt_m="$(reg_val ZUVO_MODEL_CODEX_ALT)"; _alt_e="$(reg_val ZUVO_CODEX_EFFORT_ALT)"
-_pri_m="$(reg_val ZUVO_MODEL_CODEX_53)"; _pri_e="$(reg_val ZUVO_CODEX_EFFORT_PRIMARY)"
+_pri_m="$(reg_val ZUVO_MODEL_CODEX_53)"; _pri_e="xhigh"
 L="1b codex-5.4"
 if [ -n "$_alt_m" ] && [ -n "$_alt_e" ] && [ -n "$_pri_m" ] && [ -n "$_pri_e" ] && [ "$_alt_m" != "$_pri_m" ] && [ "$_alt_e" != "$_pri_e" ]; then
   ok "$L: premise — the registry gives the alt lane its own model and effort ($_alt_m/$_alt_e vs $_pri_m/$_pri_e)"
@@ -337,7 +338,7 @@ else
 fi
 rm -rf "$T/gspy-codex54"; mkdir -p "$T/gspy-codex54"
 rc=0; drive "alt-codex54" "$SPY_BIN:$BASE_PATH" SPY_DIR="$T/gspy-codex54" ZUVO_CODEX_APP_BIN=/nonexistent \
-  CLAUDECODE=1 CLAUDE_MODEL=opus -- --mode code --provider codex-5.4 || rc=$?
+  ZUVO_CODEX_EFFORT_PRIMARY="$_pri_e" CLAUDECODE=1 CLAUDE_MODEL=opus -- --mode code --provider codex-5.4 || rc=$?
 expect_eq "$L: the driver exits 0" "0" "$rc"
 _r="$T/gspy-codex54/codex.rec"
 if [ -s "$_r" ]; then
@@ -929,7 +930,7 @@ lane_ev() { cat "$T/home-$1/.zuvo/adversarial-failures"/*/"provider_$2.stderr" 2
 # (1) A client that ends with status 124 — what GNU timeout returns when the budget ran out, passed through
 # the runner unchanged (no real wait: the client exits 124 itself) — is a TIMEOUT: lane_exit_warn's first arm
 # (adversarial-lanes.sh:131-133), which names the budget, never lane_failed_warn's "failed (exit 124)".
-printf '#!/bin/sh\n[ "${1:-}" = --version ] && { echo "codex-cli 0.165.0"; exit 0; }\ncat > /dev/null\nexit 124\n' > "$T/timeout-client"
+printf '#!/bin/sh\n[ "${1:-}" = --version ] && { echo "codex-cli 0.174.0"; exit 0; }\ncat > /dev/null\nexit 124\n' > "$T/timeout-client"
 chmod +x "$T/timeout-client"
 for _pair in gpt-terra:ZUVO_CODEX_BIN claude:ZUVO_CLAUDE_BIN; do
   _p="${_pair%%:*}"; _v="${_pair#*:}"; L="5d (1) a $_p client that exits 124"

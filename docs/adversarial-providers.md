@@ -37,7 +37,7 @@ provider, retired on 2026-08-04, and it stays refused.
 | Old name | New name | Runs |
 |---|---|---|
 | `agy` (alias) | `gemini` | Gemini 4 Hydrogen / Neon (Medium) through the Antigravity CLI |
-| `codex-5.3` (alias) | `gpt-terra` | `gpt-6.1-terra` through the codex CLI |
+| `codex-5.3` (alias) | `gpt-terra` | `gpt-6.2-sol` through the codex CLI (the lane name is historical: it ran `gpt-6.1-terra` until 2026-12-05) |
 | `codex-5.4` (alias) | `gpt-luna` | `gpt-6-luna` through the codex CLI |
 | `byteplus-alt` (alias) | `deepseek` | `deepseek-v4-1-flash-260910` on the BytePlus Coding Plan |
 | `zai` (alias) | `glm` | `glm-5.3-flash` on Z.ai's Coding Plan |
@@ -63,7 +63,7 @@ Names that are not model-named keep their name: `claude`, `cursor-agent`, `kimi`
 | Provider | Vendor | Default model | Override env | Invocation (headless) |
 |----------|--------|---------------|--------------|-----------------------|
 | `gemini` | Google (Antigravity) | each run draws `Gemini 4 Hydrogen (Medium)` or `Gemini 4 Neon (Medium)` at random (since 2026-12-01, `ZUVO_MODEL_AGY_POOL`; a set `ZUVO_AGY_MODEL`/`ZUVO_MODEL_AGY` pins one; Hydrogen alone 2026-11-15, before that `Gemini 3.8 Flash (Medium)`); no quota fallback by default (Opus 4.6 retired by Antigravity) | `ZUVO_AGY_MODEL` (pins one model) / `ZUVO_MODEL_AGY_POOL` (the rotation, `\|`-separated) / `ZUVO_AGY_FALLBACK_MODEL` | `agy -p "<prompt>" --model <m> --dangerously-skip-permissions` (prompt = **arg**) |
-| `gpt-terra` | OpenAI | `gpt-6.1-terra` @ effort `low` (since 2026-10-29; was `gpt-6-sol` @ `none`). Not in the default review roster since 2026-12-01: reachable with `--provider gpt-terra`, and blind audit still uses it | `ZUVO_MODEL_CODEX_53` / `ZUVO_CODEX_EFFORT_PRIMARY` (`ZUVO_CODEX_EFFORT` sets both codex lanes' effort when the per-lane one is unset) | `codex` (gpt-6.1-terra needs codex CLI ≥0.165, gpt-6 ids ≥0.156; `codex_cli_guard` downgrades automatically on older) |
+| `gpt-terra` | OpenAI | `gpt-6.2-sol` @ effort `medium` on the ChatGPT subscription (since 2026-12-05; `gpt-6.1-terra` @ `low` from 2026-10-29, `gpt-6-sol` @ `none` before). Blind audit runs it at effort `high`. Not in the default review roster since 2026-12-01: reachable with `--provider gpt-terra`, and blind audit still uses it | `ZUVO_MODEL_CODEX_53` / `ZUVO_CODEX_EFFORT_PRIMARY` (`ZUVO_CODEX_EFFORT` sets both codex lanes' effort when the per-lane one is unset) | `codex` (gpt-6.2-sol needs codex CLI ≥0.174, gpt-6.1-terra ≥0.165, gpt-6 ids ≥0.156; `codex_cli_guard` downgrades automatically on older) |
 | `gpt-luna` | OpenAI | `gpt-6-luna` @ effort `medium` | `ZUVO_MODEL_CODEX_ALT` / `ZUVO_CODEX_EFFORT_ALT` | **not auto-selected** — reachable only by `--provider gpt-luna` (see roster note below) |
 | `openai-api` | OpenAI (API credits) | `gpt-6.2-sol` @ `reasoning_effort` medium | `ZUVO_MODEL_OPENAI_API` / `ZUVO_OPENAI_MODEL` | plain HTTP, in the roster with `ZUVO_ADV_OPENAI_API=1` (see "OpenAI API" below) |
 | `claude` | Anthropic | Opposite of author: `claude-sonnet-5-5` (Opus author; `ZUVO_MODEL_CLAUDE_REVIEWER_SONNET`) or `claude-opus-5-5` @ effort `high` (Sonnet/Haiku author or a Codex host; `ZUVO_MODEL_CLAUDE_REVIEWER_OPUS`) | `ZUVO_CLAUDE_REVIEWER_MODEL` (Sonnet branch, wins over the registry) / `ZUVO_MODEL_CLAUDE_REVIEWER_SONNET` / `ZUVO_MODEL_CLAUDE_REVIEWER_OPUS` | `claude --model <m> --print --output-format text` |
@@ -108,7 +108,7 @@ prompt). `--model` values for the agy CLI and `cursor-agent` are the **display /
 | Provider | Model | Status | Typical latency |
 |----------|-------|--------|-----------------|
 | `gemini` | Gemini 4 Hydrogen / Neon (Medium), one per run | ✅ working (Hydrogen Medium 2026-11-15: +20 defects nobody else finds, 89% precision; Neon Medium 2026-11-30: +25, 94% — see `docs/runbook/model-benchmark.md`) | ~35s Hydrogen, ~100s Neon |
-| `gpt-terra` | gpt-6.1-terra @`low` | ✅ working (not in the default roster since 2026-12-01) (benchmarked 2026-10-27 on the same 20 diffs: 97% precision, +4 new, ~14s; replaced gpt-6-sol @`none`, 81%/+5, ~141s in production; needs codex CLI ≥0.165) | ~14s (bench) |
+| `gpt-terra` | gpt-6.2-sol @`medium` | ✅ working (not in the default roster since 2026-12-01) (gpt-6.2-sol since 2026-12-05: 2026-11-30 bench +18 new, 99% precision, ~37 s; gpt-6.1-terra before it, benchmarked 2026-10-27 on the same 20 diffs: 97% precision, +4 new, ~14s; replaced gpt-6-sol @`none`, 81%/+5, ~141s in production; needs codex CLI ≥0.165) | ~14s (bench) |
 | `claude` | Sonnet 5 (Opus author) | ✅ working (benchmarked 2026-09-23: +21 defects nobody else finds, 83% precision) | ~40s |
 | `cursor-agent` | Composer 2.5 Fast | ✅ working (after `cursor-agent login`) | ~19s |
 | gemini CLI (free, retired; read as `gemini-cli-retired` in history) | — | ❌ dead: `IneligibleTierError: UNSUPPORTED_CLIENT` | — |

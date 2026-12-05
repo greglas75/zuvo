@@ -802,7 +802,7 @@ agy_pick_model() {
 lane_model() {
   case "$(lane_canon "$1")" in
     gpt-luna)     echo "${ZUVO_MODEL_CODEX_ALT:-gpt-6-luna}" ;;
-    gpt-terra)    echo "${ZUVO_MODEL_CODEX_53:-gpt-6.1-terra}" ;;
+    gpt-terra)    echo "${ZUVO_MODEL_CODEX_53:-gpt-6.2-sol}" ;;
     gemini)       agy_pick_model ;;
     openrouter)   echo "${ZUVO_OPENROUTER_MODEL:-${ZUVO_MODEL_OPENROUTER:-z-ai/glm-5.3-flashx}}" ;;
     mimo)         echo "${ZUVO_MODEL_OPENROUTER_ALT:-xiaomi/mimo-v2.6-flash}" ;;

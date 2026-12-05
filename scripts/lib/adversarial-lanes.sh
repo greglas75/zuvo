@@ -153,7 +153,8 @@ codex_cli_guard() {
 # MARGINAL coverage — defects no other model in the set finds — not raw finding counts:
 #
 #   gpt-6-sol  / none    93% precision, 38 REAL, 5 NEW, 33s, $0.042 per new defect  <- primary until 2026-10-29
-#   (codex-5.3 now runs gpt-6.1-terra / low: 97%, +4, ~14 s — see model-registry.sh)
+#   (codex-5.3 / gpt-terra ran gpt-6.1-terra / low 2026-10-29..12-05: 97%, +4, ~14 s; now gpt-6.2-sol / medium:
+#    99%, +18, ~37 s on the 2026-11-30 bench, where sol62/low gave +14 — see model-registry.sh)
 #   gpt-6-luna / medium  82% precision, 14 REAL, 2 NEW, 32s, $0.008 per new defect  <- alt
 #   gpt-5.6-sol (the previous primary) costs $4/$20 per 1M — twice gpt-6-sol, for less.
 #
@@ -171,7 +172,7 @@ run_codex_54() {
 run_codex_53() {
   runner_ready "gpt-terra" || return 2
   run_codex "$(codex_cli_guard "$(lane_model gpt-terra)" ZUVO_MODEL_CODEX_53)" \
-            "gpt-terra" "${ZUVO_CODEX_EFFORT_PRIMARY:-${ZUVO_CODEX_EFFORT:-low}}"
+            "gpt-terra" "${ZUVO_CODEX_EFFORT_PRIMARY:-${ZUVO_CODEX_EFFORT:-medium}}"
 }
 
 # claude_lane_note — the claude lane reviews with Sonnet by DEFAULT, not by proof (CLAUDE_MODEL unset, or an

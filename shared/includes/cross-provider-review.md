@@ -26,7 +26,7 @@ Lanes switched on by an explicit flag, never by a key on disk: OpenRouter lanes 
 (`ZUVO_ADV_BYTEPLUS=1`), `glm` (`ZUVO_ADV_ZAI=1`), `openai-api` (gpt-6.2-sol, `ZUVO_ADV_OPENAI_API=1`),
 `anthropic-api` (`ZUVO_ADV_ANTHROPIC_API=1`), `qwen` (`ZUVO_ADV_QWEN=1`).
 
-**gpt-terra** (`gpt-6.1-terra` at effort `low`) and **gpt-luna** (`gpt-6-luna` at `medium`) run through the `codex` CLI. Neither is in the
+**gpt-terra** (`gpt-6.2-sol` at effort `medium`, on the ChatGPT subscription; the name is historical) and **gpt-luna** (`gpt-6-luna` at `medium`) run through the `codex` CLI. Neither is in the
 default review roster; reach them with `--provider gpt-terra` / `--provider gpt-luna`. Blind audit adds gpt-terra as its OpenAI reviewer.
 
 Old lane names (`agy`, `codex-5.3`, `codex-5.4`, `byteplus-alt`, `zai`, `openrouter-alt`, `openrouter-3`) are accepted everywhere as aliases;
@@ -240,6 +240,6 @@ For cross-call rotation (extracting last-used provider for `--exclude-last`), us
 |----------|---------|-------------|
 | `ZUVO_REVIEW_PROVIDER` | (auto-detect) | Force one lane by its name (`gemini`, `claude`, `gpt-terra`, ...); an old name works too. Ignored in `--mode blind-audit` |
 | `ZUVO_MODEL_AGY` | (random Hydrogen/Neon Medium) | Pin the `gemini` lane to one model |
-| `ZUVO_MODEL_CODEX_53` | `gpt-6.1-terra` | Model of the `gpt-terra` lane |
+| `ZUVO_MODEL_CODEX_53` | `gpt-6.2-sol` | Model of the `gpt-terra` lane |
 | `ZUVO_MODEL_CODEX_ALT` | `gpt-6-luna` | Model of the `gpt-luna` lane |
 | `CLAUDE_MODEL` | — | Used for opposite-model detection |

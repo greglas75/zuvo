@@ -66,12 +66,12 @@ assert_eq "gpt-terra" "$(awk '$1 == "gpt-terra" { print $1 }' "$S/list-blind.out
 assert_eq "" "$(awk '$1 == "agy" || $1 == "codex-5.3"' "$S/list-blind.out")" "blind-audit lists no old name"
 
 # Bug caught: the old name accepted but run under a different lane/model, or logged under the old name.
-start_test "SMOKE1.2 --provider codex-5.3 runs as gpt-terra on gpt-6.1-terra and is logged as gpt-terra"
+start_test "SMOKE1.2 --provider codex-5.3 runs as gpt-terra on gpt-6.2-sol and is logged as gpt-terra"
 : > "$LOG"
 rc=0; drive alias -- --provider codex-5.3 --mode code --files "$S/x.ts" --json || rc=$?
 assert_exit_code "0" "$rc" "the old lane name is accepted"
 assert_eq '["gpt-terra"]' "$(jq -c '.providers_used_list' "$S/alias.out" 2>/dev/null)" "providers_used is the new name"
-assert_eq "gpt-6.1-terra" "$(spied_model)" "the client was asked for the terra model"
+assert_eq "gpt-6.2-sol" "$(spied_model)" "the client was asked for the lane model"
 assert_eq "gpt-terra" "$(awk -F'\t' 'NF >= 14 && $14 != "provider" { print $14 }' "$LOG" | sort -u)" "adversarial.log column 14 (provider) reads gpt-terra"
 
 # Bug caught: a history row under the old name keeps benching nothing (a second row appears) or the bench ignores the
