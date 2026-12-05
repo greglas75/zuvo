@@ -92,8 +92,9 @@ Entry points: `public/index.php` (Laravel, Symfony), `web/index.php` (Yii2), `ar
 `bin/console`, `yii`. Running `artisan`/`bin/console`/`yii` BOOTS the app: every service provider
 runs with whatever `.env` is present (database, mail and API credentials included). The static greps
 are the default; use `route:list` / `debug:router` only on trusted code with no production
-credentials in `.env` or in the shell environment (`env | grep -E 'DB_|DATABASE_URL|APP_KEY'`, a
-`.env.local` / `.env.production.local`), and never `migrate`. Yii2 `commands/` and `console/controllers/`
+credentials in `.env` or in the shell environment (list names only, never values:
+`env | cut -d= -f1 | grep -E 'DB_|DATABASE_URL|APP_KEY'`; also `.env.local` / `.env.production.local`),
+and never `migrate`. Yii2 `commands/` and `console/controllers/`
 (`yii\console\Controller`) are CLI commands, not HTTP routes.
 
 ## 6. Request input, validation, authorization

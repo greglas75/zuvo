@@ -210,9 +210,9 @@ ZOD=$(grep -rl "z\.object\|z\.string" "$SRC" --include="*.ts" 2>/dev/null | wc -
 CLASS_VAL=$(grep -rl "@IsString\|@IsNotEmpty\|ValidationPipe" "$SRC" --include="*.ts" 2>/dev/null | wc -l || true)
 echo "Validation: Zod=$ZOD, ClassValidator=$CLASS_VAL"
 # PHP: composer.json at $SRC or above it (php-stack.md §1); greps run from that root, vendor/ excluded
-# The walk-up stops at the git top-level, so an unrelated composer.json above the repo is never used;
+# The walk-up stops at the git top-level (outside git: at $SRC), so an unrelated composer.json above is never used;
 # a PHP project with no composer.json (php-stack.md header) scans $SRC itself.
-PHP_ROOT=$(top=$(git -C "$SRC" rev-parse --show-toplevel 2>/dev/null || echo /); d=$(cd "$SRC" 2>/dev/null && pwd) || d=/; while [ "$d" != "/" ] && [ "$d" != "$top" ] && [ ! -f "$d/composer.json" ]; do d=$(dirname "$d"); done; if [ -f "$d/composer.json" ]; then echo "$d"; elif find "$SRC" -name "*.php" -not -path "*/vendor/*" 2>/dev/null | head -1 | grep -q .; then (cd "$SRC" && pwd); fi)
+PHP_ROOT=$(top=$(git -C "$SRC" rev-parse --show-toplevel 2>/dev/null || (cd "$SRC" 2>/dev/null && pwd) || echo /); d=$(cd "$SRC" 2>/dev/null && pwd) || d=/; while [ "$d" != "/" ] && [ "$d" != "$top" ] && [ ! -f "$d/composer.json" ]; do d=$(dirname "$d"); done; if [ -f "$d/composer.json" ]; then echo "$d"; elif find "$SRC" -name "*.php" -not -path "*/vendor/*" -print -quit 2>/dev/null | grep -q .; then (cd "$SRC" && pwd); fi)
 PHP_XD=(--exclude-dir=vendor --exclude-dir=tests --exclude-dir=storage --exclude-dir=bootstrap --exclude-dir=var --exclude-dir=runtime)
 if [ -n "$PHP_ROOT" ]; then
   LARAVEL_ROUTES=$(grep -rhoE "Route::(get|post|put|patch|delete|any|match|resource|apiResource)\(" "$PHP_ROOT/routes" --include="*.php" 2>/dev/null | wc -l || true)

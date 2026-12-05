@@ -227,7 +227,7 @@ Build a canonical file list as the single source of truth for all tools and anal
 CODE_FILE_LIST="/tmp/structure-audit-code-files.txt"
 # PHP framework output dirs: excluded only in a PHP project (a JS app may own a real storage/ dir)
 PHP_EXCL=()
-if [ -f composer.json ] || find "$CODE_SCOPE" -name "*.php" -not -path "*/vendor/*" 2>/dev/null | head -1 | grep -q .; then
+if [ -f composer.json ] || find "$CODE_SCOPE" -name "*.php" -not -path "*/vendor/*" -not -path "*/node_modules/*" -print -quit 2>/dev/null | grep -q .; then
   PHP_EXCL=(-not -path "*/storage/*" -not -path "*/bootstrap/cache/*" -not -path "*/var/cache/*" \
     -not -path "*/runtime/*" -not -path "*/web/assets/*" -not -path "*/public/build/*")
 fi

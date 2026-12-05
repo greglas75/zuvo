@@ -236,8 +236,9 @@ with Blade/Twig plus a Vite/Mix bundle also gets D1-D3 and D10 for that bundle.
 
 The D-tables below are written in JS terms; for PHP read each check in these forms. A check
 with no PHP form is N/A, never a FAIL. That applies to single checks: a dimension in which every
-check is N/A reports INSUFFICIENT DATA (`php-stack.md` header). A PHP grep that ran over the code
-it targets and found nothing is a PASS for that check, not missing data.
+check is N/A reports INSUFFICIENT DATA (`php-stack.md` header). A PHP grep that found nothing is a PASS
+for that check only when the code it targets exists in scope and the grep covers its syntax;
+otherwise that check is N/A or INSUFFICIENT DATA.
 
 | Dim | PHP form |
 |-----|----------|

@@ -159,8 +159,9 @@ Run the full test suite 3 times. The first run warms caches; use the median of a
 `DatabaseMigrations` runs `migrate:fresh` against whatever `phpunit.xml` `<php><env>` and `.env.testing`
 / `.env` point at; Symfony/Yii2 fixtures purge tables the same way. Resolve the
 `DB_CONNECTION` / `DB_DATABASE` / `DATABASE_URL` the test process will actually open: `phpunit.xml`
-`<env … force="true">` wins, then variables already set in the shell, then `.env.testing`, then
-`.env`; Laravel's cached `bootstrap/cache/config.php` overrides all of them, so if it exists treat
+`<env … force="true">` wins, then variables already set in the shell, then plain `<env>` / `<server>`
+entries, then the framework's env files (Laravel `.env.testing` when `APP_ENV=testing`, else `.env`;
+Symfony `.env.test.local`, `.env.test`, `.env`); Laravel's cached `bootstrap/cache/config.php` overrides all of them, so if it exists treat
 the value as unresolved. Run the suite only when it is sqlite `:memory:`, a sqlite file that only
 the test config names (never the `.env` database, e.g. `database/database.sqlite`), a database whose
 name says test (`*_test`, `testing`) on a local or throwaway server, or a throwaway container.
@@ -172,7 +173,7 @@ plugins and scripts): ask once, or fall back to `--no-run` and say the baseline 
 Measure with coverage off and Xdebug off (`XDEBUG_MODE=off`) unless the project's normal run uses them —
 record which, since Xdebug alone can double the time.
 
-`$N` is the run number (1-3). Before run 1, create `memory/` and delete old
+`$N` is the run number (1-3). Run the command as `for N in 1 2 3; do …; done`. Before run 1, create `memory/` and delete old
 `memory/tests-performance.run*.junit.xml`, so a stale file is never read as this run's result.
 Redirect stderr to `memory/tests-performance.stderr.log` for diagnostic review.
 
