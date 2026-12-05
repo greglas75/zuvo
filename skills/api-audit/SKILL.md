@@ -72,6 +72,7 @@ CORE FILES LOADED:
   4. ../../shared/includes/codesift-setup.md -- READ/MISSING
   5. ../../shared/includes/run-logger.md    -- READ/MISSING
   6. ../../shared/includes/retrospective.md    -- READ/MISSING
+  7. ../../shared/includes/php-stack.md       -- READ when composer.json exists / SKIP (§5 routes, §6 input/authz)
 ```
 
 
@@ -208,6 +209,19 @@ RAW_FETCH=$(grep -rl "fetch(\|axios\." "$SRC" --include="*.ts" --include="*.tsx"
 ZOD=$(grep -rl "z\.object\|z\.string" "$SRC" --include="*.ts" 2>/dev/null | wc -l || true)
 CLASS_VAL=$(grep -rl "@IsString\|@IsNotEmpty\|ValidationPipe" "$SRC" --include="*.ts" 2>/dev/null | wc -l || true)
 echo "Validation: Zod=$ZOD, ClassValidator=$CLASS_VAL"
+# PHP (composer.json) -- vendor/ excluded everywhere
+if [ -f "$SRC/composer.json" ]; then
+  LARAVEL_ROUTES=$(grep -rhoE "Route::(get|post|put|patch|delete|any|match|resource|apiResource)\(" "$SRC/routes" --include="*.php" 2>/dev/null | wc -l || true)
+  [ "$LARAVEL_ROUTES" -gt 0 ] && echo "Laravel: $LARAVEL_ROUTES route declarations in routes/"
+  SYMFONY_ROUTES=$(grep -rhoE "#\[Route\(" "$SRC" --include="*.php" --exclude-dir=vendor 2>/dev/null | wc -l || true)
+  [ "$SYMFONY_ROUTES" -gt 0 ] && echo "Symfony: $SYMFONY_ROUTES #[Route] attributes"
+  YII_ACTIONS=$(grep -rhoE "public function action[A-Z][A-Za-z0-9]*\(" "$SRC" --include="*Controller.php" --exclude-dir=vendor 2>/dev/null | wc -l || true)
+  [ "$YII_ACTIONS" -gt 0 ] && echo "Yii2: $YII_ACTIONS controller actions"
+  FORM_REQ=$(grep -rlE "extends FormRequest|->validate\(|Validator::make\(" "$SRC" --include="*.php" --exclude-dir=vendor 2>/dev/null | wc -l || true)
+  SF_ASSERT=$(grep -rl "Assert\\\\" "$SRC" --include="*.php" --exclude-dir=vendor 2>/dev/null | wc -l || true)
+  YII_RULES=$(grep -rl "public function rules()" "$SRC" --include="*.php" --exclude-dir=vendor 2>/dev/null | wc -l || true)
+  echo "PHP validation: Laravel=$FORM_REQ, SymfonyAssert=$SF_ASSERT, YiiRules=$YII_RULES"
+fi
 echo "=== DETECTION COMPLETE ==="
 ```
 
@@ -238,6 +252,20 @@ When unavailable, per stack:
 **Workers:** `grep -rn "request.method\|router\.\(get\|post\)" --include="*.ts"`
 **FastAPI:** `grep -rn "@router\.\(get\|post\|put\|patch\|delete\)" --include="*.py"`
 **Frontend:** `grep -rn "useQuery\|useMutation\|fetch(\|axios\." --include="*.ts" --include="*.tsx"`
+**Laravel:** `grep -rnE "Route::(get|post|put|patch|delete|any|match|resource|apiResource)\(" routes/` — expand
+`resource`/`apiResource` into their 5-7 actions and apply `Route::middleware()->group()` / `prefix()` to the
+routes inside. If the app boots, `php artisan route:list --json` is authoritative (read-only; never `migrate`).
+**Symfony:** `grep -rn "#\[Route(" src/` plus `config/routes.yaml`, `config/routes/*.yaml`; class-level
+`#[Route]` prefixes apply to every method. If the app boots: `bin/console debug:router --format=json`.
+**Yii2:** every `public function action<Name>(` in `*Controller.php` (route `<controller-id>/<action-id>`,
+kebab-case), `actions()` arrays, plus `urlManager.rules` in `config/web.php`/`config/main.php` and
+`yii\rest\ActiveController` subclasses (index/view/create/update/delete/options).
+**Plain PHP:** each public `*.php` under the web root (`public/`, `web/`, `htdocs/`) that reads
+`$_GET`/`$_POST`/`php://input`.
+
+With CodeSift on PHP: `search_text(repo, query="Route::|#\\[Route\\(|function action[A-Z]", regex=true, file_pattern="*.php")`,
+excluding `vendor/`. If `trace_route` returns nothing for a PHP route, use these greps; an empty
+inventory on a PHP project is INSUFFICIENT DATA, never "0 endpoints → clean".
 
 Discovery must return ALL results. No truncation via `head -N`. If output exceeds 200 lines, save to `zuvo/audits/artifacts/endpoints-raw.txt`.
 
@@ -343,7 +371,30 @@ Per-endpoint checks against the OWASP API Security Top 10 (2023). Findings cite 
 
 Detection: guards/decorators (`@UseGuards`, `@Roles`), ORM calls lacking a tenant/owner predicate,
 `req.body` spread into a create/update, `jsonwebtoken.verify` options, `graphql` schema config.
+PHP: see the PHP signal table below (route-model binding without a policy, `$request->all()` into
+`create`/`fill`/`update`, `$guarded = []`, Yii `load()` with unsafe scenarios, `JWT::decode` key/alg).
 Defer basic "is there auth at all" to D9; D12 is about whether that auth is *object/function-correct*.
+
+### PHP signals per dimension (Laravel / Symfony / Yii2)
+
+Use with `php-stack.md` §5-§6. A dimension is judged on these forms, not marked N/A for lack of
+Zod/NestJS/Express syntax.
+
+| Dim | Good (PHP) | Bad (PHP) |
+|-----|-----------|-----------|
+| D1 | `FormRequest::rules()`, `$request->validate([...])`, `Validator::make`; Symfony `#[Assert\…]` + `#[MapRequestPayload]`/Form; Yii model `rules()` + `load()` + `validate()` | `$request->all()`/`$request->input()` used with no validation; Yii `load()` without `validate()`; raw `$_POST` |
+| D2 | API Resources (`JsonResource`, `->only()`), `$hidden`/`$visible` on models; Symfony serializer groups; Yii `fields()`/`extraFields()` | `return $model;` / `->toArray()` of a model with `password`/tokens; `Model::with(everything)` in a list response |
+| D3 | `paginate()`, `cursorPaginate()`, `simplePaginate()`; Doctrine `Paginator`/`setMaxResults`; Yii `ActiveDataProvider` with `pagination` | `Model::all()`, `->get()` with no limit on a list endpoint; `findAll()`; `->all()` without `limit()` |
+| D4 | One error shape from the global handler (`php-stack.md` §10); `abort(404)`/`HttpException` mapped to JSON for API routes | HTML error page or stack trace returned to an API client; `APP_DEBUG`/`YII_DEBUG` on; per-controller `try/catch` returning ad-hoc arrays |
+| D5 | `cache.headers` middleware, `->setEtag()`/`isNotModified()`; Symfony `#[Cache]`; Yii `HttpCache` filter | no `Cache-Control` on cacheable GETs; `no-store` everywhere |
+| D6 | Verb-correct routes / `Route::resource`; Yii `VerbFilter` in `behaviors()` | state change on `GET`; `Route::any`/`match` for mutations; Yii actions without `VerbFilter` |
+| D7 | client-side only: audit `resources/js` / `assets` when present, else N/A (server-rendered views do not waterfall) | — |
+| D8 | `throttle:` middleware / `RateLimiter::for()`; Symfony RateLimiter; Yii `rateLimiter` behavior | login/password-reset/OTP/payment routes without throttling |
+| D9 | `auth`/`auth:sanctum`/`auth:api` middleware on route groups; Policies/Gates (`$this->authorize`, `->can()`); `#[IsGranted]`, `access_control`; Yii `AccessControl` + `authenticator` behaviors | mutation route outside every `auth` group; Yii controller with no `behaviors()` access rules; `$except` lists in auth middleware |
+| D12 BOLA | policy check or scoped query (`$request->user()->orders()->findOrFail($id)`, `->scopeBindings()`, voters) | `Order::findOrFail($id)` / implicit route-model binding with no `authorize()` |
+| D12 mass assignment | `$request->validated()` / `->safe()->only([...])`; explicit `$fillable`; Yii `safe` attributes per scenario | `Model::create($request->all())`, `->fill($request->all())`, `->update($request->all())`, `$guarded = []`; Yii `load()` in a scenario where `role`/`is_admin` is safe |
+| D12 BFLA | admin routes behind a role middleware/gate (`can:admin`, `#[IsGranted('ROLE_ADMIN')]`, RBAC `can()`) | `/admin` routes protected only by `auth` |
+| D12 JWT | `firebase/php-jwt` `JWT::decode($t, new Key($k, 'RS256'))` (alg pinned by the key); `tymon/jwt-auth`/Sanctum/Passport config | algorithm taken from the token header; shared HS256 secret reused as an RS256 public key |
 
 ### Execution
 

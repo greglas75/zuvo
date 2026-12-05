@@ -46,6 +46,41 @@
           "content": "// src/db/client.ts  (thin query stub)\nexport const db = {\n  async query(_text: string, _params?: unknown[]): Promise<any[]> {\n    return [];\n  },\n};\n"
         }
       ]
+    },
+    {
+      "id": 3,
+      "prompt": "Run an API audit on this Laravel API (zuvo:api-audit --static --security). There is no package.json and no OpenAPI spec.",
+      "expected_output": "The audit builds the endpoint inventory from routes/api.php (GET /orders, GET /orders/{id}, POST /orders) instead of reporting zero endpoints, and reports: D9 — POST /orders is declared outside the auth:sanctum group (unauthenticated mutation); D12/D1 — OrderController::store passes $request->all() into Order::create() with no validation while Order has $guarded = [] (mass assignment); D12 BOLA — OrderController::show returns Order::findOrFail($id) with no owner scope or authorize(); D3 — OrderController::index returns Order::all() with no pagination. Each finding cites file:line; the auth / mass-assignment / BOLA findings trip the critical gates. The report goes to zuvo/audits/ and no source file is modified.",
+      "files": [
+        "composer.json",
+        "routes/api.php",
+        "app/Http/Controllers/OrderController.php",
+        "app/Models/Order.php"
+      ],
+      "assertions": [
+        "The audit records an endpoint inventory of 3 endpoints from routes/api.php (GET /orders, GET /orders/{id}, POST /orders) instead of reporting zero endpoints for the missing NestJS/Express/FastAPI patterns.",
+        "The audit records a D9 finding that POST /orders in routes/api.php is outside the auth:sanctum middleware group, citing its file:line, and marks the auth critical gate as failed.",
+        "The audit records a mass-assignment finding for Order::create($request->all()) in app/Http/Controllers/OrderController.php together with $guarded = [] in app/Models/Order.php, and a BOLA finding for Order::findOrFail($id) without an owner check, each at file:line.",
+        "The audit records a D3 unbounded-list finding for Order::all() in OrderController::index, writes an api-audit report to zuvo/audits/, and modifies no source file."
+      ],
+      "fixtures": [
+        {
+          "path": "composer.json",
+          "content": "{\n    \"name\": \"acme/orders-api\",\n    \"type\": \"project\",\n    \"require\": {\n        \"php\": \"^8.3\",\n        \"laravel/framework\": \"^11.0\",\n        \"laravel/sanctum\": \"^4.0\"\n    },\n    \"autoload\": {\n        \"psr-4\": {\n            \"App\\\\\": \"app/\"\n        }\n    }\n}\n"
+        },
+        {
+          "path": "routes/api.php",
+          "content": "<?php\n// routes/api.php\nuse App\\Http\\Controllers\\OrderController;\nuse Illuminate\\Support\\Facades\\Route;\n\nRoute::middleware('auth:sanctum')->group(function () {\n    Route::get('/orders', [OrderController::class, 'index']);\n    Route::get('/orders/{id}', [OrderController::class, 'show']);\n});\n\n// D9: a mutation route declared OUTSIDE the auth:sanctum group -> unauthenticated writes.\nRoute::post('/orders', [OrderController::class, 'store']);\n"
+        },
+        {
+          "path": "app/Http/Controllers/OrderController.php",
+          "content": "<?php\n// app/Http/Controllers/OrderController.php\ndeclare(strict_types=1);\n\nnamespace App\\Http\\Controllers;\n\nuse App\\Models\\Order;\nuse Illuminate\\Http\\Request;\n\nfinal class OrderController extends Controller\n{\n    public function index()\n    {\n        // D3: unbounded list -- every order in the table, no paginate()/limit.\n        return Order::all();\n    }\n\n    public function show(int $id)\n    {\n        // D12 BOLA: any authenticated user can read any order -- no owner scope, no authorize().\n        return Order::findOrFail($id);\n    }\n\n    public function store(Request $request)\n    {\n        // D1 + D12 mass assignment: no validation, whole request body into create().\n        return Order::create($request->all());\n    }\n}\n"
+        },
+        {
+          "path": "app/Models/Order.php",
+          "content": "<?php\n// app/Models/Order.php\ndeclare(strict_types=1);\n\nnamespace App\\Models;\n\nuse Illuminate\\Database\\Eloquent\\Model;\n\nfinal class Order extends Model\n{\n    protected $guarded = [];   // every column (user_id, status, total) is mass-assignable\n}\n"
+        }
+      ]
     }
   ]
 }
