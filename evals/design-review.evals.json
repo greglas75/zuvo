@@ -38,6 +38,36 @@
           "content": "// src/components/IconButton.tsx\nimport { save } from \"../lib/actions.ts\";\n\n// Consistent: spacing scale tokens (px-3/py-2/mt-6), semantic color tokens, full interactive\n// states (hover/focus-visible/disabled), and an accessible name (aria-label) with the\n// decorative icon hidden from the a11y tree.\nexport function IconButton() {\n  return (\n    <button\n      type=\"button\"\n      aria-label=\"Save\"\n      className=\"px-3 py-2 mt-6 rounded text-primary bg-surface hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50 disabled:pointer-events-none\"\n      onClick={() => save()}\n    >\n      <svg width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" aria-hidden=\"true\">\n        <path d=\"M2 8l4 4 8-8\" />\n      </svg>\n    </button>\n  );\n}\n"
         }
       ]
+    },
+    {
+      "id": 3,
+      "prompt": "Run a design review on this Laravel app (zuvo:design-review). The views are Blade templates; there is no src/ folder and no package.json.",
+      "expected_output": "The review does not stop with 'No frontend files found': it detects Laravel from composer.json, discovers resources/views/ as the view root and audits the Blade views. It reports the DX10 critical-gate failure in resources/views/users/index.blade.php — a DELETE form (@method('DELETE')) with no confirmation step — and the DX8 missing empty state (@foreach with no @forelse/@empty branch), each at file:line. It writes the report to zuvo/audits/ and modifies no view.",
+      "files": [
+        "composer.json",
+        "resources/views/users/index.blade.php",
+        "resources/views/layouts/app.blade.php"
+      ],
+      "assertions": [
+        "The review records findings for the Blade views under resources/views/ instead of stopping with 'No frontend files found' for the missing src/ folder.",
+        "The review records a DX10 destructive-action finding for the DELETE form in resources/views/users/index.blade.php (no confirm step), at its file:line, and marks the DX10 critical gate as failed.",
+        "The review records a DX8 missing-empty-state finding for the @foreach over $users in resources/views/users/index.blade.php, at its file:line.",
+        "The review writes a design-review report to zuvo/audits/ and modifies no file under resources/views/."
+      ],
+      "fixtures": [
+        {
+          "path": "composer.json",
+          "content": "{\n    \"name\": \"acme/crm\",\n    \"type\": \"project\",\n    \"require\": {\n        \"php\": \"^8.3\",\n        \"laravel/framework\": \"^11.0\"\n    },\n    \"autoload\": {\n        \"psr-4\": {\n            \"App\\\\\": \"app/\"\n        }\n    }\n}\n"
+        },
+        {
+          "path": "resources/views/users/index.blade.php",
+          "content": "{{-- resources/views/users/index.blade.php --}}\n@extends('layouts.app')\n\n@section('content')\n<h1>Users</h1>\n<table class=\"table\">\n    {{-- DX8: plain @foreach, no @forelse/@empty branch -> an empty list renders an empty table --}}\n    @foreach ($users as $user)\n        <tr>\n            <td>{{ $user->name }}</td>\n            <td>\n                {{-- DX10 (critical gate): destructive DELETE with no confirmation step --}}\n                <form method=\"POST\" action=\"{{ route('users.destroy', $user) }}\">\n                    @csrf\n                    @method('DELETE')\n                    <button type=\"submit\" class=\"btn btn-danger\">Delete</button>\n                </form>\n            </td>\n        </tr>\n    @endforeach\n</table>\n@endsection\n"
+        },
+        {
+          "path": "resources/views/layouts/app.blade.php",
+          "content": "{{-- resources/views/layouts/app.blade.php --}}\n<!DOCTYPE html>\n<html lang=\"en\">\n<head><meta charset=\"utf-8\"><title>CRM</title></head>\n<body>\n    <main>@yield('content')</main>\n</body>\n</html>\n"
+        }
+      ]
     }
   ]
 }
