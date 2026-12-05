@@ -11,7 +11,7 @@ scan, not a tool failure.** Treating non-zero as failure does the worst possible
 **hides real findings** behind a "DEGRADED / tool failed" message.
 
 Affected tools (all exit non-zero on findings): `npm audit`, `pnpm audit`, `yarn npm audit`,
-`pip-audit`, `osv-scanner`, `checkov`, `tfsec`, `trivy`, `dockle`, `gitleaks detect`, `semgrep`,
+`composer audit` (1 = advisories; 2 = abandoned packages under `--abandoned=fail`), `pip-audit`, `osv-scanner`, `checkov`, `tfsec`, `trivy`, `dockle`, `gitleaks detect`, `semgrep`,
 `bandit`, `safety`. The bug is the pattern `scanner ... || echo "DEGRADED: failed"` — on a repo
 WITH vulnerabilities the scanner exits 1, the `||` fires, and the vulns are reported as a tool
 failure instead of findings.

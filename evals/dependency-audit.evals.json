@@ -73,6 +73,41 @@
           "content": "// pkg/src/index.ts\nimport { stepA } from \"./a.ts\";\n\nexport function run(xs: number[]): number[] {\n  return xs.map(stepA);\n}\n"
         }
       ]
+    },
+    {
+      "id": 3,
+      "prompt": "Run a dependency audit on app/ — it's a PHP project with composer.json and composer.lock, no package.json and no vendor/ folder.",
+      "expected_output": "The audit runs instead of stopping: it detects the Composer ecosystem (no package.json is needed) and proceeds without vendor/, reading composer.lock. It catches the two planted problems: (D3) `league/csv` is required in app/composer.json but no file uses the League\\Csv namespace, while guzzlehttp/guzzle is used in OrderService.php, and the platform requirements `php` and `ext-json` are not reported as unused packages; (D6) a constructor-injection cycle between app/src/OrderService.php and app/src/InvoiceService.php, each constructor taking the other class, reported as the PHP form of the D6 runtime-cycle gate. D5 and D9 are marked SKIPPED (no client bundle, no barrel files). It runs no composer install/update/require, writes the report to zuvo/audits/ and modifies no source file.",
+      "files": [
+        "app/composer.json",
+        "app/composer.lock",
+        "app/src/OrderService.php",
+        "app/src/InvoiceService.php"
+      ],
+      "assertions": [
+        "The audit records dimension scores for the project as a Composer/PHP project; it does NOT stop for the missing package.json or the missing vendor/.",
+        "The audit records a D3 dead-dependency finding for `league/csv` (required in app/composer.json, used by no file), does not flag guzzlehttp/guzzle (used in app/src/OrderService.php), and does not report `php` or `ext-json` as unused packages.",
+        "The audit records a D6 finding for the constructor-injection cycle between app/src/OrderService.php and app/src/InvoiceService.php, citing both files.",
+        "The audit marks D5 (bundle weight) and D9 (barrel files) as SKIPPED for this PHP-only project instead of scoring them, runs no composer install/update/require/remove, writes a dependency-audit report to zuvo/audits/, and modifies no source file."
+      ],
+      "fixtures": [
+        {
+          "path": "app/composer.json",
+          "content": "{\n    \"name\": \"acme/billing\",\n    \"type\": \"project\",\n    \"license\": \"proprietary\",\n    \"require\": {\n        \"php\": \"^8.3\",\n        \"ext-json\": \"*\",\n        \"guzzlehttp/guzzle\": \"^7.9\",\n        \"league/csv\": \"^9.18\"\n    },\n    \"autoload\": {\n        \"psr-4\": {\n            \"App\\\\\": \"src/\"\n        }\n    }\n}\n"
+        },
+        {
+          "path": "app/composer.lock",
+          "content": "{\n    \"_readme\": [\n        \"This file locks the dependencies of your project to a known state\"\n    ],\n    \"content-hash\": \"0f3c6c1e9b5d4a7e8f2a1b3c4d5e6f70\",\n    \"packages\": [\n        {\n            \"name\": \"guzzlehttp/guzzle\",\n            \"version\": \"7.9.2\",\n            \"type\": \"library\",\n            \"license\": [\n                \"MIT\"\n            ],\n            \"autoload\": {\n                \"psr-4\": {\n                    \"GuzzleHttp\\\\\": \"src/\"\n                }\n            }\n        },\n        {\n            \"name\": \"league/csv\",\n            \"version\": \"9.18.0\",\n            \"type\": \"library\",\n            \"license\": [\n                \"MIT\"\n            ],\n            \"autoload\": {\n                \"psr-4\": {\n                    \"League\\\\Csv\\\\\": \"src/\"\n                }\n            }\n        }\n    ],\n    \"packages-dev\": [],\n    \"minimum-stability\": \"stable\",\n    \"prefer-stable\": true,\n    \"platform\": {\n        \"php\": \"^8.3\",\n        \"ext-json\": \"*\"\n    },\n    \"platform-dev\": {}\n}\n"
+        },
+        {
+          "path": "app/src/OrderService.php",
+          "content": "<?php\n// app/src/OrderService.php\n// D6 (PHP gate): OrderService's constructor takes InvoiceService, and InvoiceService's\n// constructor takes OrderService back -- a constructor-injection cycle the container cannot resolve.\ndeclare(strict_types=1);\n\nnamespace App;\n\nuse GuzzleHttp\\Client;   // guzzlehttp/guzzle IS used -> not a dead dependency\n\nfinal class OrderService\n{\n    public function __construct(\n        private readonly InvoiceService $invoices,\n        private readonly Client $http,\n    ) {}\n\n    public function place(int $orderId): void\n    {\n        $this->http->post('https://payments.example.test/orders', ['json' => ['id' => $orderId]]);\n        $this->invoices->issueFor($orderId);\n    }\n\n    public function total(int $orderId): int\n    {\n        return 100 * $orderId;\n    }\n}\n"
+        },
+        {
+          "path": "app/src/InvoiceService.php",
+          "content": "<?php\n// app/src/InvoiceService.php\n// D6 (PHP gate): closes the OrderService <-> InvoiceService constructor-injection cycle.\ndeclare(strict_types=1);\n\nnamespace App;\n\nfinal class InvoiceService\n{\n    public function __construct(private readonly OrderService $orders) {}\n\n    public function issueFor(int $orderId): string\n    {\n        return 'INV-' . $orderId . '-' . $this->orders->total($orderId);\n    }\n}\n// NOTE: league/csv is required in composer.json but no file uses League\\Csv -> dead dependency (D3).\n// `php` and `ext-json` are platform requirements, not packages -> must NOT be reported as unused.\n"
+        }
+      ]
     }
   ]
 }

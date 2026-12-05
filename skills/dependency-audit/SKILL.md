@@ -1,7 +1,7 @@
 ---
 name: dependency-audit
 description: >
-  Dependency health and internal coupling audit for Node.js/TypeScript projects.
+  Dependency health and internal coupling audit for Node.js/TypeScript (npm, pnpm, yarn, bun) and PHP (Composer) projects.
   11 dimensions: supply chain CVEs, supply-chain integrity (typosquat/dependency-confusion/malicious-package/SBOM), freshness, dead dependencies,
   license compliance, bundle weight, circular dependencies, coupling metrics,
   architecture boundary violations, barrel file health, and change coupling.
@@ -54,7 +54,9 @@ codesift_tools:
 Audit external dependency health and internal module coupling. Scores 11 dimensions with tiered tooling -- gracefully degrades when specialized tools
 are unavailable.
 
-**Scope:** Node.js / TypeScript projects (npm, pnpm, yarn, bun).
+**Scope:** Node.js / TypeScript projects (npm, pnpm, yarn, bun) and PHP projects
+(Composer: Laravel, Symfony, Yii2, plain PHP). A project with both manifests (e.g.
+Laravel + Vite) is audited in both ecosystems.
 **When to use:** Before releases, after adding many dependencies, periodic
 health check, after monorepo restructuring, before lock-in reviews.
 **When NOT to use:** Code quality (`zuvo:review`), DB-specific
@@ -62,7 +64,7 @@ health check, after monorepo restructuring, before lock-in reviews.
 (`/security-audit`).
 
 
-> **Scanner exit codes:** follow `../../shared/includes/scanner-invocation.md` — `npm/pip-audit/osv-scanner` exit non-zero WHEN they find vulns (success); never treat non-zero as failure.
+> **Scanner exit codes:** follow `../../shared/includes/scanner-invocation.md` — `npm/composer audit/pip-audit/osv-scanner` exit non-zero WHEN they find vulns (success); never treat non-zero as failure.
 
 ## Known Limitations
 
@@ -70,7 +72,10 @@ Dispatch follows `../../shared/includes/execution-policy.md` through env-compat.
 authorization within that policy; session restrictions take precedence. Run each required gate
 and report its actual independence or an unmet requirement.
 
-- Node.js/TypeScript only. Python, Go, Rust, and Java are not supported.
+- Node.js/TypeScript and PHP (Composer) only. Python, Go, Rust, and Java are not supported.
+- Composer has no package signing, so the signature/provenance checks (D1, D11) are excluded
+  for it. D5 and D9 are SKIPPED for a PHP-only project (no client bundle, no barrel files).
+  Details: `references/composer.md`.
 - `npm query` selectors are npm-specific. pnpm/yarn/bun fall back to lockfile
   analysis.
 - D5 (bundle impact) uses Bundlephobia API for triage -- not precise without
@@ -109,23 +114,24 @@ If any file is MISSING, STOP. Do not proceed from memory.
 | `--dead` | D3 only |
 | `--bundle` | D5 only |
 | `--lock-in` | D7 vendor lock-in focus |
-| `--no-api` | Skip Bundlephobia and OpenSSF API calls |
+| `--no-api` | Skip Bundlephobia, OpenSSF and EOL-date lookups |
 
 **Path scope rules:**
 
 | Path points to | Manifest found? | D1-D5, D11 (external) | D6-D10 (internal) |
 |----------------|-----------------|-------------------|---------------------|
-| Package root (own `package.json`) | Yes | Score for this package | Score within path |
+| Package root (own `package.json` or `composer.json`) | Yes | Score for this package | Score within path |
 | Subdirectory within a package | Inherited from parent | Mark INHERITED | Score within path |
-| No `package.json` above | No | Mark SKIPPED | Score within path |
+| No `package.json` / `composer.json` above | No | Mark SKIPPED | Score within path |
 
 ---
 
 ## Safety Gate
 
 This audit is **read-only**. The only write target is `zuvo/audits/`. Do not
-install, uninstall, or modify any dependency. Do not run `npm audit fix` or
-equivalent automatically.
+install, uninstall, or modify any dependency. Do not run `npm audit fix`,
+`composer update` or equivalent automatically. Composer commands run with
+`--no-plugins --no-scripts`, so the audit never executes third-party plugin code.
 
 ---
 
@@ -162,24 +168,43 @@ Mandatory-tools-acknowledgment: I will run find_dead_code + find_unused_imports 
 
 ## Phase 0: Preflight
 
-### 0.1 Manifest and Lockfile
+### 0.1 Ecosystem, Manifest and Lockfile
 
 ```
-Step 1: Find package.json at TARGET_ROOT, walk up to project root if needed.
-        If not found -> STOP: "No package.json. This skill requires Node.js."
+Step 1: Detect ecosystems. Look for package.json AND composer.json at TARGET_ROOT, walking up
+        to the project root if needed.
+          package.json only   -> ECOSYSTEMS = [node]
+          composer.json only  -> ECOSYSTEMS = [composer]
+          both                -> ECOSYSTEMS = [composer, node]  (e.g. Laravel/Symfony + Vite)
+          neither             -> STOP: "No package.json or composer.json. This skill supports
+                                 Node.js/TypeScript and PHP (Composer) projects."
+        Print: ECOSYSTEMS: <list>
 
-Step 2: Find lockfile (package-lock.json, pnpm-lock.yaml, yarn.lock, bun.lockb).
+Step 2: composer in ECOSYSTEMS -> READ references/composer.md now, and follow its
+        Preflight, Tool availability and Dimension mapping for that ecosystem.
+        [READ | MISSING -> STOP]
 
-Step 3: Validate package manager works: <pm> ls --json 2>&1
+Step 3 (node): Find the lockfile (package-lock.json, pnpm-lock.yaml, yarn.lock, bun.lockb)
+        and validate the package manager works: <pm> ls --json 2>&1
 
-Decision matrix:
+Step 4: Record uncommitted changes to the manifests/lockfiles
+        (git status --porcelain -- <manifest> <lockfile>). Audit the working tree as it is and
+        write "Manifest state: dirty (uncommitted changes)" in the report Metadata. A dirty
+        manifest is never a reason to stop.
+
+Node decision matrix:
   | Manifest | Lockfile | node_modules | Action |
   |----------|----------|-------------|--------|
   | Yes | Yes | Yes | Full audit D1-D11 |
-  | Yes | Yes | No | STOP: "Run <pm> install first." |
+  | Yes | Yes | No | Node only: STOP "Run <pm> install first." With composer too: node external dims DEGRADED, continue |
   | Yes | No | Yes | D1 capped at 6/15. D1.5 = CRITICAL. |
-  | Yes | No | No | STOP: "No lockfile and no node_modules." |
-  | No | -- | -- | STOP: "No package.json found." |
+  | Yes | No | No | Node only: STOP "No lockfile and no node_modules." With composer too: node external dims DEGRADED, continue |
+
+Composer decision matrix: references/composer.md -> Preflight. A missing vendor/ never stops
+the audit; Composer reads composer.lock with --locked.
+
+With two ecosystems, each dimension gets ONE score that combines both ecosystems' findings, and
+the Tool Used column names the tools of each.
 ```
 
 ### 0.2 Package Manager Detection
@@ -190,6 +215,7 @@ Decision matrix:
 | `pnpm-lock.yaml` | pnpm |
 | `yarn.lock` | Yarn (detect version: `yarn --version`, 1.x = Classic, 2+ = Berry) |
 | `bun.lockb` or `bun.lock` | Bun |
+| `composer.lock` / `composer.json` | Composer (see `references/composer.md`) |
 
 ### 0.3 Framework Detection (for D8 layer rules)
 
@@ -199,6 +225,9 @@ Decision matrix:
 | `nest-cli.json` or `@nestjs/core` | NestJS | controllers -> services -> repositories |
 | `vite.config.*` + no SSR | Vite SPA | pages -> features -> shared |
 | `express` in deps | Express | routes -> middleware -> services |
+| `laravel/framework` in composer.json | Laravel | Http -> Services/Actions/Jobs -> Models/Repositories |
+| `symfony/framework-bundle` in composer.json | Symfony | Controller -> Service -> Repository/Entity |
+| `yiisoft/yii2` in composer.json | Yii2 | controllers -> models/components |
 
 ### 0.4 Tool Availability
 
@@ -218,6 +247,8 @@ npx license-checker --json --production 2>/dev/null
 npx depcruise --version 2>/dev/null
 npx madge --version 2>/dev/null
 ```
+
+Composer: run the tool block from `references/composer.md` -> Tool availability instead.
 
 Record which tools are available. Missing tools degrade specific dimensions
 but do not block the audit.
@@ -240,6 +271,10 @@ but do not block the audit.
 **Manifest analysis:** Read `package.json` -- count prod/dev deps, version
 specifier types (`^`, `~`, exact), overrides, resolutions.
 
+**Composer:** read `composer.json` (`require`, `require-dev`, `repositories`, `scripts`,
+`config.allow-plugins`, `config.platform`, `extra`) and `composer.lock` (`packages`,
+`packages-dev`). The commands are in `references/composer.md`.
+
 ### 1.2 Internal Dependency Graph
 
 **With dependency-cruiser:**
@@ -256,6 +291,8 @@ npx --yes madge --orphans --json TARGET_ROOT
 
 **Grep fallback (always available):**
 Search for import/export statements to build an approximate dependency graph.
+For PHP, use `use` statements, FQN references and constructor parameter types
+(`references/composer.md` -> D6/D7).
 
 ---
 
@@ -275,7 +312,14 @@ Refer to `env-compat.md` for the dispatch pattern.
 
 **D10 (Change Coupling)** runs in the lead agent (requires git log).
 
+When composer is in ECOSYSTEMS, give every agent the path to `references/composer.md` and the
+detected framework. The agent reads that file and applies its rows for its dimensions.
+
 **Without parallel dispatch:** Execute all dimensions sequentially.
+
+The tables below are written for npm. For the Composer ecosystem, read each check through its
+row in `references/composer.md` -> Dimension mapping. That file restates the D4 and D6 gate
+conditions for server-side PHP and marks D5/D9 SKIPPED for PHP-only projects.
 
 ### D1: Supply Chain and Vulnerabilities -- Weight 15, Max 15, Critical Gate
 
@@ -414,6 +458,9 @@ production dependencies triggers FAIL (finding-presence, whatever the numeric sc
 | Layer violation in Next.js | Server component IS the server layer |
 | Barrel flagged | < 5 re-exports AND no circular deps caused |
 | `export *` | `sideEffects: false` is set in the package |
+| Composer: unused package | Platform requirement, auto-discovered provider, enabled bundle, config-only reference, plugin, or `vendor/bin` tool (full list: `references/composer.md` -> D3) |
+| Composer: no `composer.lock` | `"type": "library"` |
+| Composer: empty `dist.shasum` | GitHub-hosted dist archive |
 
 ### Scoring
 
@@ -422,8 +469,8 @@ production dependencies triggers FAIL (finding-presence, whatever the numeric sc
 | Gate | Fires on |
 |------|----------|
 | D1 | a known exploit-grade CVE reachable in production |
-| D4 | a GPL-family licence in a closed-source production app |
-| D6 | a runtime circular dependency causing an initialization bug |
+| D4 | a GPL-family licence in a closed-source production app (Composer: AGPL in any network-served app; GPL only when the app is distributed — `references/composer.md` -> D4) |
+| D6 | a runtime circular dependency causing an initialization bug (PHP: a constructor-injection cycle or a side-effecting include cycle — `references/composer.md` -> D6) |
 | D8 | a secret leaked to the client bundle |
 | D11 | a confirmed typosquat, dependency-confusion exposure, or malicious-package signal in production deps |
 
@@ -460,7 +507,8 @@ Save to: `zuvo/audits/dependency-audit-[YYYY-MM-DD].md` — at the **project roo
 |-------|-------|
 | Project | [name] |
 | Date | [YYYY-MM-DD] |
-| Package Manager | [npm/pnpm/yarn/bun] |
+| Package Manager | [npm/pnpm/yarn/bun/composer <version>; both in a polyglot project] |
+| Manifest state | [clean / dirty (uncommitted changes)] |
 | Scope | [full / path] |
 | Total prod deps | [N] |
 | Total dev deps | [N] |
@@ -525,7 +573,7 @@ Save to: `zuvo/audits/dependency-audit-[YYYY-MM-DD].md` — at the **project roo
 ```
 RECOMMENDED NEXT ACTION
 ------------------------------------
-D1 CRITICAL (CVE)           -> npm audit fix or manual upgrade
+D1 CRITICAL (CVE)           -> npm audit fix or manual upgrade; Composer: composer update vendor/pkg --with-dependencies
 D11 typosquat/malicious pkg -> REMOVE the package immediately + rotate any exposed creds; report to registry
 D11 dependency confusion    -> for an UNSCOPED internal name: rename to a private @scope (or defensively publish a placeholder on the public registry) + pin the private registry in .npmrc; for a scoped one: reserve the @scope publicly
 D11 no lockfile/provenance  -> commit lockfile, enable `npm ci`, add SBOM (CycloneDX) + provenance
@@ -547,7 +595,8 @@ Before printing the final output block, verify every item. Unfinished items = pi
 
 ```
 COMPLETION GATE CHECK
-[ ] Tool availability printed: PM audit, knip, dep-cruiser, license-checker
+[ ] Ecosystems printed (node / composer / both); references/composer.md read when composer
+[ ] Tool availability printed: PM audit, knip, dep-cruiser, license-checker (Composer: composer audit/outdated/licenses/validate, composer-unused, deptrac)
 [ ] D1 supply chain: CRITICAL/HIGH CVEs checked for reachability
 [ ] D4 license: GPL/AGPL in production flagged
 [ ] D6 circular dependency detection ran
@@ -560,7 +609,7 @@ COMPLETION GATE CHECK
 ## DEPENDENCY-AUDIT COMPLETE
 
 Score: [N] / [MAX] -- [grade]
-Package Manager: [npm/pnpm/yarn/bun]
+Package Manager: [npm/pnpm/yarn/bun/composer]
 Dimensions: [N scored] | Critical gates: [PASS/FAIL]
 Findings: [N critical] / [N total]
 
@@ -568,7 +617,7 @@ Findings: [N critical] / [N total]
 
 ```
 VALIDITY GATE
-  triggers_held: language=<X> python=<yes|no>
+  triggers_held: language=<X> ecosystems=<node|composer|composer+node> python=<yes|no>
   required_tool_calls:
     find_dead_code: [<N> unused exports | NOT_CALLED — VIOLATES_TRIGGER]
     find_unused_imports: [<N> | NOT_CALLED — VIOLATES_TRIGGER]
@@ -618,5 +667,7 @@ VERDICT: PASS (0 critical findings), WARN (1-3 critical), FAIL (4+ critical).
   different command syntax
 - `npm query` selectors are npm-only; pnpm/yarn/bun use lockfile grep as
   fallback
+- Composer commands always carry `--no-plugins --no-scripts` and prefer
+  `--locked`, so a PHP audit needs neither `vendor/` nor plugin execution
 - `--no-api` flag skips Bundlephobia and OpenSSF calls for air-gapped or
   rate-limited environments
