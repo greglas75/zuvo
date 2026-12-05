@@ -106,7 +106,7 @@ CORE FILES LOADED:
   3. ../../shared/includes/env-compat.md    -- READ/MISSING
   4. ../../shared/includes/codesift-setup.md -- READ/MISSING
   5. ../../shared/includes/no-pause-protocol.md -- READ/MISSING (HARD: no mid-loop pauses)
-  5b. ../../shared/includes/php-stack.md      -- READ when composer.json exists / SKIP (§4 views, §5 routes, §6 input/authz, §7 sinks)
+  5b. ../../shared/includes/php-stack.md      -- READ when the project is PHP (`composer.json`, or `*.php` outside `vendor/`) / SKIP (§4 views, §5 routes, §6 input/authz, §7 sinks)
 ```
 
 **Stage 1b -- Shared vuln registries (DEGRADABLE — load if present; do NOT STOP if missing,
@@ -270,7 +270,9 @@ no backend entry points (static frontend), N=0 and the surface gate is `N/A`.
 PHP: enumerate routes per `php-stack.md` §5 (Laravel `routes/*.php`, Symfony `#[Route]` + YAML,
 Yii2 `action*()` methods + `urlManager` rules, plain PHP files under the web root), plus queue jobs
 (`app/Jobs`, Messenger handlers), console commands and webhook controllers. A PHP project with
-N=0 is an inventory failure, never a static frontend.
+N=0 is an inventory failure, never a static frontend — unless it is a library or a CLI-only
+package (`"type": "library"` / no `public/`, `web/` or front controller, only `bin/` scripts):
+then record the CLI commands as N, or N=0 with that reason.
 
 ### 0.2c PHP security checks (Laravel / Symfony / Yii2 / plain PHP)
 
@@ -281,7 +283,7 @@ Apply alongside `php.md`, by dimension. Every hit is a candidate to trace, not a
 | S1 | SQL sinks from `php-stack.md` §7 fed by request input (`DB::raw`/`whereRaw`/`orderByRaw` with `$request->…`, Doctrine DQL/SQL concatenation, Yii `->where("col = $x")`, `createCommand($sql)`); `exec`/`shell_exec`/`proc_open`/`Process::fromShellCommandline` with input; `unserialize()` on input; `include`/`require` with a variable path |
 | S2 | Blade `{!! … !!}`, Twig `\|raw` / `autoescape false`, Yii `<?= $x ?>` without `Html::encode()`, `echo $_GET[...]` in plain PHP — on user-controlled data |
 | S3 | `Http::get($url)` / Guzzle / `file_get_contents($url)` / `curl_*` with a user URL (see `php.md` SSRF section) |
-| S4 | `auth`/`auth:sanctum` middleware coverage of route groups, `$except` in auth middleware, Symfony `access_control` + firewall `security: false`, Yii `behaviors()` `AccessControl`; session config (`SESSION_SECURE_COOKIE`, `same_site`, `http_only`); CSRF exceptions — `$except` in `VerifyCsrfToken` / `validateCsrfTokens(except: …)`, Yii `enableCsrfValidation = false`, Symfony forms with `csrf_protection: false` — each must be a signed webhook |
+| S4 | `auth`/`auth:sanctum` middleware coverage of route groups, routes taken out with `->withoutMiddleware('auth')`, Symfony `access_control` + firewall `security: false`, Yii `behaviors()` `AccessControl`; session config (`SESSION_SECURE_COOKIE`, `same_site`, `http_only`); CSRF exceptions — `$except` in `VerifyCsrfToken` / `validateCsrfTokens(except: …)`, Yii `enableCsrfValidation = false`, Symfony forms with `csrf_protection: false` — each must be a signed webhook |
 | S5/S6 | routes that load a model by id (route-model binding, `findOrFail($id)`, `$repo->find($id)`, Yii `findModel($id)`) without a policy/voter/`can()` or an owner/tenant-scoped query; global scopes for tenancy |
 | S7 | `APP_KEY`, DB passwords or API keys in committed `.env` / `config/*.php` / `params*.php`; `env()` defaults holding real secrets |
 | S8 | `APP_DEBUG=true` / `YII_DEBUG` / Symfony `APP_ENV=dev` in production config or the web-root front controller; debug bars (`barryvdh/laravel-debugbar`, `yii2-debug`, `web-profiler-bundle`) enabled outside dev; security headers middleware |
@@ -298,7 +300,7 @@ which gitleaks 2>/dev/null && echo "GITLEAKS: available" || echo "GITLEAKS: not 
 npm --version 2>/dev/null && echo "NPM: available"
 which pip-audit 2>/dev/null && echo "PIP-AUDIT: available"
 [ -f composer.json ] && which composer >/dev/null 2>&1 && echo "COMPOSER: available (composer audit --no-plugins --no-scripts --locked)"
-[ -x vendor/bin/psalm ] && echo "PSALM: available (taint analysis: vendor/bin/psalm --taint-analysis, read-only)"
+[ -x vendor/bin/psalm ] && echo "PSALM: available (taint analysis: vendor/bin/psalm --taint-analysis; loads psalm.xml plugins, trusted code only; exit 1-2 = findings)"
 ```
 
 Semgrep available: run in Phase 2. Not available: grep-based analysis sufficient. Note in report as `Status: STANDARD (grep-based)`. No score penalty.

@@ -74,11 +74,11 @@
         },
         {
           "path": "app/Http/Controllers/DocumentController.php",
-          "content": "<?php\n// app/Http/Controllers/DocumentController.php\ndeclare(strict_types=1);\n\nnamespace App\\Http\\Controllers;\n\nuse App\\Models\\Document;\nuse Illuminate\\Http\\Request;\nuse Illuminate\\Support\\Facades\\DB;\n\nfinal class DocumentController extends Controller\n{\n    public function index(Request $request)\n    {\n        // S1: request input concatenated into raw SQL.\n        $docs = DB::select('SELECT * FROM documents WHERE owner_id = ? ORDER BY ' . $request->query('sort', 'id'), [$request->user()->id]);\n        return view('documents.index', ['docs' => $docs, 'q' => $request->query('q')]);\n    }\n\n    public function show(Document $document)\n    {\n        // S5/S6: route-model binding with no policy / owner check -- any logged-in user reads any document.\n        return view('documents.show', ['document' => $document]);\n    }\n}\n"
+          "content": "<?php\n// app/Http/Controllers/DocumentController.php\ndeclare(strict_types=1);\n\nnamespace App\\Http\\Controllers;\n\nuse App\\Models\\Document;\nuse Illuminate\\Http\\Request;\nuse Illuminate\\Support\\Facades\\DB;\n\nfinal class DocumentController extends Controller\n{\n    public function index(Request $request)\n    {\n        $docs = DB::select('SELECT * FROM documents WHERE owner_id = ? ORDER BY ' . $request->query('sort', 'id'), [$request->user()->id]);\n        return view('documents.index', ['docs' => $docs, 'q' => $request->query('q')]);\n    }\n\n    public function show(Document $document)\n    {\n        return view('documents.show', ['document' => $document]);\n    }\n}\n"
         },
         {
           "path": "resources/views/documents/index.blade.php",
-          "content": "{{-- resources/views/documents/index.blade.php --}}\n<h1>Results for {!! $q !!}</h1>  {{-- S2: unescaped user input --}}\n<ul>\n@foreach ($docs as $doc)\n    <li>{{ $doc->title }}</li>\n@endforeach\n</ul>\n"
+          "content": "{{-- resources/views/documents/index.blade.php --}}\n<h1>Results for {!! $q !!}</h1>\n<ul>\n@foreach ($docs as $doc)\n    <li>{{ $doc->title }}</li>\n@endforeach\n</ul>\n"
         }
       ]
     }

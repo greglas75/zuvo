@@ -220,7 +220,7 @@ Gather quantitative metrics before qualitative scoring. They provide evidence an
    For Python: `uvx radon cc [source-dir] -a -nc` (or `pipx run radon`, or `radon` if present)
    For PHP: `npx --yes jscpd [source-dir] --format php --min-lines 10 --reporters json` for
    duplication (jscpd reads PHP); `vendor/bin/deptrac analyse --no-progress` when `deptrac.yaml`
-   exists (layer rules and violations); `vendor/bin/phpstan` / `vendor/bin/psalm` output for
+   exists (layer rules and violations; exit 1 = violations found; trusted code only, since configs can run code); `vendor/bin/phpstan` / `vendor/bin/psalm` output for
    complexity hints if configured. madge does not read PHP: build the cycle and fan-in/fan-out graph
    from `use App\…` / `use <RootNamespace>\…` statements grouped by top-level namespace (CodeSift
    `search_text` or grep over `app/` / `src/`, never `vendor/`). Do not `composer require` a tool into

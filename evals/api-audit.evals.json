@@ -70,15 +70,15 @@
         },
         {
           "path": "routes/api.php",
-          "content": "<?php\n// routes/api.php\nuse App\\Http\\Controllers\\OrderController;\nuse Illuminate\\Support\\Facades\\Route;\n\nRoute::middleware('auth:sanctum')->group(function () {\n    Route::get('/orders', [OrderController::class, 'index']);\n    Route::get('/orders/{id}', [OrderController::class, 'show']);\n});\n\n// D9: a mutation route declared OUTSIDE the auth:sanctum group -> unauthenticated writes.\nRoute::post('/orders', [OrderController::class, 'store']);\n"
+          "content": "<?php\n// routes/api.php\nuse App\\Http\\Controllers\\OrderController;\nuse Illuminate\\Support\\Facades\\Route;\n\nRoute::middleware('auth:sanctum')->group(function () {\n    Route::get('/orders', [OrderController::class, 'index']);\n    Route::get('/orders/{id}', [OrderController::class, 'show']);\n});\n\nRoute::post('/orders', [OrderController::class, 'store']);\n"
         },
         {
           "path": "app/Http/Controllers/OrderController.php",
-          "content": "<?php\n// app/Http/Controllers/OrderController.php\ndeclare(strict_types=1);\n\nnamespace App\\Http\\Controllers;\n\nuse App\\Models\\Order;\nuse Illuminate\\Http\\Request;\n\nfinal class OrderController extends Controller\n{\n    public function index()\n    {\n        // D3: unbounded list -- every order in the table, no paginate()/limit.\n        return Order::all();\n    }\n\n    public function show(int $id)\n    {\n        // D12 BOLA: any authenticated user can read any order -- no owner scope, no authorize().\n        return Order::findOrFail($id);\n    }\n\n    public function store(Request $request)\n    {\n        // D1 + D12 mass assignment: no validation, whole request body into create().\n        return Order::create($request->all());\n    }\n}\n"
+          "content": "<?php\n// app/Http/Controllers/OrderController.php\ndeclare(strict_types=1);\n\nnamespace App\\Http\\Controllers;\n\nuse App\\Models\\Order;\nuse Illuminate\\Http\\Request;\n\nfinal class OrderController extends Controller\n{\n    public function index()\n    {\n        return Order::all();\n    }\n\n    public function show(int $id)\n    {\n        return Order::findOrFail($id);\n    }\n\n    public function store(Request $request)\n    {\n        return Order::create($request->all());\n    }\n}\n"
         },
         {
           "path": "app/Models/Order.php",
-          "content": "<?php\n// app/Models/Order.php\ndeclare(strict_types=1);\n\nnamespace App\\Models;\n\nuse Illuminate\\Database\\Eloquent\\Model;\n\nfinal class Order extends Model\n{\n    protected $guarded = [];   // every column (user_id, status, total) is mass-assignable\n}\n"
+          "content": "<?php\n// app/Models/Order.php\ndeclare(strict_types=1);\n\nnamespace App\\Models;\n\nuse Illuminate\\Database\\Eloquent\\Model;\n\nfinal class Order extends Model\n{\n    protected $guarded = [];\n}\n"
         }
       ]
     }

@@ -114,11 +114,11 @@ CORE FILES LOADED:
    7. ../../shared/includes/test-quality-gate.md -- READ/MISSING (carries the dispatch-authorization rule)
    8. ../../shared/includes/test-metrics.md -- READ/MISSING (frozen quality/cost/speed formulas — cite TIER_DIST/ECHO_COUNT, never restate)
    9. ../../shared/includes/test-audit-batch-prompt.md -- READ/MISSING (the Phase 1 batch agent prompt template)
-  10. ../../shared/includes/php-stack.md -- READ when composer.json exists / SKIP (§11 tests, §2 exclusions)
+  10. ../../shared/includes/php-stack.md -- READ when the project is PHP (`composer.json`, or `*.php` outside `vendor/`) / SKIP (§11 tests, §2 exclusions)
 ```
 
 
-**If any file is missing:** Stop. The quality gate definitions are required for scoring.
+**If any file is missing:** Stop. The quality gate definitions are required for scoring. A conditional file (`php-stack.md`) is required only when its condition holds (the project is PHP); skipped on a non-PHP project, it is not "missing".
 
 ## Environment Compatibility
 

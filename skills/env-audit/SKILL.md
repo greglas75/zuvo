@@ -69,7 +69,7 @@ CORE FILES LOADED:
   2. ../../shared/includes/env-compat.md        -- [READ | MISSING -> STOP]
   3. ../../shared/includes/run-logger.md        -- [READ | MISSING -> STOP]
   4. ../../shared/includes/retrospective.md        -- [READ | MISSING -> STOP]
-  5. ../../shared/includes/php-stack.md            -- [READ when composer.json exists | SKIP] (§8 env access)
+  5. ../../shared/includes/php-stack.md            -- [READ when the project is PHP (`composer.json`, or `*.php` outside `vendor/`) | SKIP] (§8 env access)
 ```
 
 If any required file is MISSING, STOP. Do not proceed from memory.
@@ -152,7 +152,9 @@ Detect which env access patterns to search for:
 | `composer.json` → `symfony/framework-bundle` | Symfony | `%env(VAR)%` / `%env(int:VAR)%` in `config/**/*.yaml`, `#[Autowire(env: 'VAR')]` |
 | `composer.json` → `yiisoft/yii2` | Yii2 | `getenv`/`$_ENV` in `config/*.php`, `params*.php`; often `vlucas/phpdotenv` |
 | `wrangler.toml` | Cloudflare Workers | `env.VAR` (binding) |
+| `docker-compose.*` | Docker Compose | `environment:` / `env_file:` directives |
 
+A Laravel, Symfony or Yii2 project applies the `PHP (all)` row and its framework row together.
 PHP scans exclude `vendor/` and the other `php-stack.md` §2 paths. Laravel config files map env names
 to config keys: a var counts as used when `config/*.php` reads it with `env()` and the code reads that
 config key — do not demand that the env name itself appear in `app/`.
@@ -163,7 +165,6 @@ config key — do not demand that the env name itself appear in `app/`.
   `.env.local`, which is git-ignored, or to the `secrets:` vault). For Symfony read `.env` as the
   example file in ENV1, and a committed `.env` is NOT an ENV4 finding unless it holds a real secret
   value (a live key, a production password) rather than a placeholder/dev default.
-| `docker-compose.*` | Docker Compose | `environment:` / `env_file:` directives |
 
 ### 0.3 Variable Name Extraction
 
@@ -243,9 +244,10 @@ Does the app fail fast on missing or invalid configuration?
 - PHP: `Dotenv::createImmutable(...)->required([...])` (`->notEmpty()`, `->isInteger()`,
   `->allowedValues()`), usually in `bootstrap/app.php`, `config/bootstrap.php` or the front controller;
   a boot-time check in a service provider (`throw_if(empty(config('services.x.key')))`, an
-  `AppServiceProvider::boot()` assertion); Symfony env processors (`%env(int:X)%`, `%env(bool:X)%`,
-  `%env(require:X)%`) with no `.env` default for the required var — Symfony throws
-  `EnvNotFoundException` instead of running with an empty value; Yii2 config that throws when
+  `AppServiceProvider::boot()` assertion); Symfony typed env processors (`%env(int:X)%`, `%env(bool:X)%`,
+  `%env(json:X)%`) with no `.env` default for the required var — Symfony throws
+  `EnvNotFoundException` instead of running with an empty value (`%env(require:X)%` is NOT a
+  required-var check: it `require`s the PHP file whose path the var holds); Yii2 config that throws when
   `getenv()` returns `false`. Laravel has no built-in required-env check: a Laravel app with none of
   the above IS an ENV3 finding (it starts and fails at first use), state it as such.
 

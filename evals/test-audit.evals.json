@@ -63,7 +63,8 @@
         "The audit records tests/Unit/Pricing/DiscountCalculatorTest.php as an audited test file paired with app/Pricing/DiscountCalculator.php, instead of reporting that no test files exist.",
         "The audit records the weak assertNotNull($result) assertion (should be an exact assertSame on the computed 900) as a Q4/Q15 or AP14 finding at its file:line.",
         "The audit records the missing negative-total exception test and the missing unknown-coupon branch as Q7/Q11 critical-gate failures, and it records a tier of C or lower for the file.",
-        "The audit writes a test-audit report to zuvo/audits/ and modifies no file under app/ or tests/."
+        "The audit records the mock expectation $coupons->expects($this->once())->method('percentFor') with no ->with('SAVE10') argument check as a Q3 finding at its file:line.",
+        "The audit writes a test-audit report to zuvo/audits/ and modifies no file."
       ],
       "fixtures": [
         {
@@ -80,7 +81,7 @@
         },
         {
           "path": "tests/Unit/Pricing/DiscountCalculatorTest.php",
-          "content": "<?php\n// tests/Unit/Pricing/DiscountCalculatorTest.php\ndeclare(strict_types=1);\n\nnamespace Tests\\Unit\\Pricing;\n\nuse App\\Pricing\\CouponRepository;\nuse App\\Pricing\\DiscountCalculator;\nuse PHPUnit\\Framework\\TestCase;\n\nfinal class DiscountCalculatorTest extends TestCase\n{\n    public function testApply(): void\n    {\n        $coupons = $this->createMock(CouponRepository::class);\n        // No ->with('SAVE10'): the code argument is never checked (PHP form of \"no CalledWith\", Q3).\n        $coupons->expects($this->once())->method('percentFor')->willReturn(10);\n\n        $result = (new DiscountCalculator($coupons))->apply(1000, 'SAVE10');\n\n        // Weak assertion: proves only that something came back, not the 900 it should be (Q4/Q15/AP14).\n        $this->assertNotNull($result);\n    }\n    // Missing: negative total (throws InvalidArgumentException) and unknown code (returns total unchanged) — Q7/Q11.\n}\n"
+          "content": "<?php\n// tests/Unit/Pricing/DiscountCalculatorTest.php\ndeclare(strict_types=1);\n\nnamespace Tests\\Unit\\Pricing;\n\nuse App\\Pricing\\CouponRepository;\nuse App\\Pricing\\DiscountCalculator;\nuse PHPUnit\\Framework\\TestCase;\n\nfinal class DiscountCalculatorTest extends TestCase\n{\n    public function testApply(): void\n    {\n        $coupons = $this->createMock(CouponRepository::class);\n        $coupons->expects($this->once())->method('percentFor')->willReturn(10);\n\n        $result = (new DiscountCalculator($coupons))->apply(1000, 'SAVE10');\n\n        $this->assertNotNull($result);\n    }\n}\n"
         }
       ]
     }

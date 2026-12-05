@@ -185,7 +185,7 @@ Detect the test framework and runner from config files:
 | `jest.config.*` or `"jest"` in package.json | Jest | `npx jest` |
 | `vitest.config.*` or `"vitest"` in package.json | Vitest | `npx vitest run` |
 | `pytest.ini`, `pyproject.toml [tool.pytest]`, `conftest.py` | Pytest | `pytest` |
-| `phpunit.xml` / `phpunit.xml.dist` | PHPUnit | `vendor/bin/phpunit` |
+| `phpunit.xml` / `phpunit.xml.dist`, and no Pest signal (Pest projects ship `phpunit.xml` too: the Pest row wins) | PHPUnit | `vendor/bin/phpunit` |
 | `tests/Pest.php` or `pestphp/pest` in composer.json require-dev | Pest | `vendor/bin/pest` (Infection: `--test-framework=pest`) |
 | `codeception.yml` | Codeception | `vendor/bin/codecept run` (Infection: `--test-framework=codeception`) |
 | `_test.go` files | Go testing | `go test` |

@@ -64,7 +64,7 @@ Phase 5 re-measures after *they* have been applied.
 ```
   1. ../../shared/includes/codesift-setup.md      -- [READ | MISSING -> WARN]
   2. ../../shared/includes/env-compat.md          -- [READ | MISSING -> WARN]
-  3. ../../shared/includes/php-stack.md           -- [READ when composer.json exists | SKIP] (§11 tests, §12 tooling)
+  3. ../../shared/includes/php-stack.md           -- [READ when the project is PHP (`composer.json`, or `*.php` outside `vendor/`) | SKIP] (§11 tests, §12 tooling)
 ```
 
 `retrospective.md` and `run-logger.md` are END-of-run includes — they are loaded at completion, not here.
@@ -151,9 +151,17 @@ Run the full test suite 3 times. The first run warms caches; use the median of a
 | Vitest | `rt --light npx vitest run --reporter=json` | JSON includes per-file duration |
 | Jest | `rt --light npx jest --json` | JSON includes testResults[].perfStats |
 | pytest | `python -m pytest --durations=0 -q` | --durations=0 lists all test times |
-| PHPUnit | `rt --light vendor/bin/phpunit --no-coverage --log-junit memory/tests-performance.junit.xml` | JUnit XML: `<testsuite file=… time=…>` per class/file, `<testcase time=…>` per test |
-| Pest | `rt --light vendor/bin/pest --no-coverage --log-junit memory/tests-performance.junit.xml` | same JUnit XML |
-| Codeception | `rt --light vendor/bin/codecept run --xml` | JUnit XML in `tests/_output/report.xml` (or the configured `output` dir) |
+| PHPUnit | `rt --light env XDEBUG_MODE=off vendor/bin/phpunit --no-coverage --log-junit memory/tests-performance.run<N>.junit.xml` | JUnit XML: `<testsuite file=… time=…>` per class/file, `<testcase time=…>` per test |
+| Pest | `rt --light env XDEBUG_MODE=off vendor/bin/pest --no-coverage --log-junit memory/tests-performance.run<N>.junit.xml` | same JUnit XML |
+| Codeception | `rt --light env XDEBUG_MODE=off vendor/bin/codecept run --xml` | JUnit XML in `tests/_output/report.xml` (or the configured `output` dir): copy it to `memory/tests-performance.run<N>.junit.xml` after each run, since the next run overwrites it |
+
+**PHP database guard (before the first run).** A Laravel suite with `RefreshDatabase` /
+`DatabaseMigrations` runs `migrate:fresh` against whatever `phpunit.xml` `<php><env>` and `.env.testing`
+/ `.env` point at; Symfony/Yii2 fixtures purge tables the same way. Read the effective
+`DB_CONNECTION` / `DB_DATABASE` / `DATABASE_URL` for the test run: run the suite only when it is
+sqlite (`:memory:` or a file), a database whose name says test (`*_test`, `testing`), or a
+throwaway container. Anything else — or a value you cannot resolve — STOP and ask; never baseline
+against a database that might hold real data.
 
 PHP baseline needs `vendor/`. If it is absent, do not run `composer install` on your own (it runs
 plugins and scripts): ask once, or fall back to `--no-run` and say the baseline was not measured.
@@ -182,6 +190,10 @@ If stddev exceeds 15% of median, mark as UNSTABLE with warning.
 ### Save Baseline
 
 Save to `memory/tests-performance-baseline.<runner>.json` in the project root. If `memory/` does not exist, create it.
+PHP runners produce JUnit XML, one file per run (`memory/tests-performance.run<N>.junit.xml`).
+Convert them into the same baseline JSON: total time per run from the root `<testsuite time=…>`,
+the median across runs, and per-file durations from each `<testsuite file=… time=…>` (median per
+file). Phase 3.1 and Phase 5 read that JSON, never the XML.
 
 **If argument is `baseline`: stop here. Print baseline summary and exit.**
 
@@ -222,7 +234,7 @@ its PHP form; never mark one N/A only because the Jest/Vitest key is absent.
 | TP | PHP optimal |
 |----|-------------|
 | TP1 | Xdebug not active for plain runs (`XDEBUG_MODE=off`, or the extension not loaded in CI); a loaded Xdebug in `develop`/`debug` mode is 0 |
-| TP2 | Test env in `<php><env>`: Laravel `DB_CONNECTION=sqlite` + `DB_DATABASE=:memory:` for suites that allow it, `CACHE_STORE=array`, `SESSION_DRIVER=array`, `QUEUE_CONNECTION=sync`, `MAIL_MAILER=array`, **`BCRYPT_ROUNDS=4`** (default 12 makes every hashed-password factory slow) |
+| TP2 | Test env in `<php><env>`: Laravel `DB_CONNECTION=sqlite` + `DB_DATABASE=:memory:` for suites that allow it, `CACHE_STORE=array` (`CACHE_DRIVER=array` before Laravel 11; accept either), `SESSION_DRIVER=array`, `QUEUE_CONNECTION=sync`, `MAIL_MAILER=array`, **`BCRYPT_ROUNDS=4`** (default 12 makes every hashed-password factory slow) |
 | TP3 | N/A |
 | TP4 | Parallel: `brianium/paratest` / `php artisan test --parallel` / `pest --parallel`; Codeception has no built-in parallel — split by `--group`/shards in CI |
 | TP5 | `processIsolation="false"` (default); `processIsolation="true"` or `@runInSeparateProcess`/`#[RunInSeparateProcess]` on many tests = 0 (each forks a PHP process) |

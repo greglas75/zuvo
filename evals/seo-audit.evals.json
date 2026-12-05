@@ -67,11 +67,11 @@
         },
         {
           "path": "routes/console.php",
-          "content": "<?php\n// routes/console.php\nuse App\\Models\\Post;\nuse Illuminate\\Support\\Facades\\Schedule;\nuse Spatie\\Sitemap\\Sitemap;\nuse Spatie\\Sitemap\\Tags\\Url;\n\n// The sitemap is generated daily into public/sitemap.xml -- there is no committed sitemap.xml file.\nSchedule::call(function () {\n    $sitemap = Sitemap::create()->add(Url::create('/'));\n    Post::published()->each(fn (Post $p) => $sitemap->add(Url::create(\"/posts/{$p->slug}\")->setLastModificationDate($p->updated_at)));\n    $sitemap->writeToFile(public_path('sitemap.xml'));\n})->daily();\n"
+          "content": "<?php\n// routes/console.php\nuse App\\Models\\Post;\nuse Illuminate\\Support\\Facades\\Schedule;\nuse Spatie\\Sitemap\\Sitemap;\nuse Spatie\\Sitemap\\Tags\\Url;\n\n// The sitemap is generated daily into public/sitemap.xml.\nSchedule::call(function () {\n    $sitemap = Sitemap::create()->add(Url::create('/'));\n    Post::published()->each(fn (Post $p) => $sitemap->add(Url::create(\"/posts/{$p->slug}\")->setLastModificationDate($p->updated_at)));\n    $sitemap->writeToFile(public_path('sitemap.xml'));\n})->daily();\n"
         },
         {
           "path": "resources/views/layouts/app.blade.php",
-          "content": "{{-- resources/views/layouts/app.blade.php --}}\n<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n    <meta charset=\"utf-8\">\n    <title>@yield('title', 'Acme Blog')</title>\n    <link rel=\"canonical\" href=\"{{ url()->current() }}\">\n    {{-- No meta description anywhere in the layout or the views. --}}\n</head>\n<body>\n    @yield('content')\n</body>\n</html>\n"
+          "content": "{{-- resources/views/layouts/app.blade.php --}}\n<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n    <meta charset=\"utf-8\">\n    <title>@yield('title', 'Acme Blog')</title>\n    <link rel=\"canonical\" href=\"{{ url()->current() }}\">\n</head>\n<body>\n    @yield('content')\n</body>\n</html>\n"
         },
         {
           "path": "public/robots.txt",

@@ -23,8 +23,11 @@ That is a successful scan, so wrap it in `run_scanner` (`../../../shared/include
 | No | -- | -- | Not this ecosystem. |
 
 Also record:
-- the Composer version (`composer --version`). Below 2.4 there is no `composer audit`, so use
-  osv-scanner or mark D1 CVEs DEGRADED.
+- the Composer version (`composer --version`). Below 2.4 there is no `composer audit`; below 2.7
+  `audit` rejects `--abandoned`. On 2.4-2.6 drop `--abandoned=report` and read the abandoned flag
+  from `composer outdated` instead. If `audit` still rejects an option, retry without `--locked`
+  when `vendor/` exists, else use osv-scanner on `composer.lock`. Mark D1 CVEs DEGRADED only when
+  none of these ran, and name the Composer version in that line.
 - uncommitted changes to `composer.json` / `composer.lock` (`git status --porcelain -- composer.json composer.lock`).
   Audit the working tree as it is and write `Manifest state: dirty (uncommitted changes)` in the
   report Metadata. A dirty manifest is not a finding and not a reason to stop.
@@ -46,10 +49,12 @@ Framework detection (for the D8 layers and the D3 false-positive rules):
 ```bash
 composer --version
 run_scanner composer audit --no-plugins --no-scripts --locked --format=json --abandoned=report \
-  || echo "DEGRADED: composer audit (Composer < 2.4 or unreachable advisories)"
-composer outdated --no-plugins --no-scripts --direct --locked --format=json
-composer licenses --no-plugins --no-scripts --locked --no-dev --format=json   # production set
-composer validate --no-plugins --no-scripts --no-check-publish --no-check-all # text; lock/manifest drift
+  || echo "DEGRADED: composer audit (option rejected, Composer < 2.7, or unreachable advisories) -- see the version fallback above"
+composer outdated --no-plugins --no-scripts --direct --locked --format=json \
+  || composer outdated --no-plugins --no-scripts --direct --format=json   # older Composer: no --locked, needs vendor/
+composer licenses --no-plugins --no-scripts --locked --no-dev --format=json \
+  || composer licenses --no-plugins --no-scripts --no-dev --format=json   # production set
+composer validate --no-plugins --no-scripts --no-check-publish --no-check-all || true # non-zero = drift found (D1.5), not a tool failure
 run_scanner osv-scanner --format json --lockfile composer.lock || echo "DEGRADED: osv-scanner not installed"
 # Optional analysers: use only if already present, never install them
 ls vendor/bin/composer-unused vendor/bin/composer-require-checker vendor/bin/deptrac \
@@ -85,7 +90,8 @@ JSON key names vary between Composer versions (for example `installed` vs `locke
 
 ### D3 Dead dependencies
 
-Tools, in order of preference:
+Tools, in order of preference (1 and 2 run code from the project's `vendor/`: use them only on
+trusted code; on an untrusted checkout go straight to 3):
 1. `vendor/bin/composer-unused --output-format=json` for unused `require` entries.
 2. `vendor/bin/composer-require-checker check composer.json` for phantom dependencies: symbols used
    from a package that is only installed transitively.
@@ -152,8 +158,9 @@ counts, so count them as dependencies too. Vendor lock-in: SDK namespaces (`Aws\
 
 ### D8 Architecture boundaries
 
-When a deptrac config exists, run `vendor/bin/deptrac analyse --no-progress` (use its JSON
-formatter if the installed version supports it) and cite its violations. Also check that the
+When a deptrac config exists and the code is trusted (a `deptrac.php` config runs code), run
+`vendor/bin/deptrac analyse --no-progress` (use its JSON formatter if the installed version supports
+it) and cite its violations. It exits 1 when it finds violations: that is a result, not a failure. Also check that the
 config's layers cover the source directories. A directory outside every layer is unenforced. A
 project that already enforces deptrac in CI still gets this coverage check. Without deptrac, use
 `check_boundaries` and the default layers:

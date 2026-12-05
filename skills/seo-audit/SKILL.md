@@ -180,6 +180,7 @@ WP=$(find . -maxdepth 3 -name "wp-config.php" 2>/dev/null | wc -l)
 LARAVEL=$(grep -c '"laravel/framework"' composer.json 2>/dev/null || true)
 SYMFONY=$(grep -c '"symfony/framework-bundle"' composer.json 2>/dev/null || true)
 YII2=$(grep -c '"yiisoft/yii2"' composer.json 2>/dev/null || true)
+LARAVEL=${LARAVEL:-0}; SYMFONY=${SYMFONY:-0}; YII2=${YII2:-0}   # no composer.json -> grep prints nothing
 REACT=$(rg -l "from ['\"]react['\"]" . -g '*.tsx' -g '*.jsx' 2>/dev/null | head -5 | wc -l || grep -rl "from 'react'" . --include="*.tsx" --include="*.jsx" 2>/dev/null | head -5 | wc -l || true)
 ```
 
@@ -195,9 +196,10 @@ Also detect (with heuristics):
 - `sitemap` — check `public/sitemap*.xml`, `web/sitemap*.xml`, framework config (`@astrojs/sitemap` in config, `app/sitemap.ts`), or generated output. PHP apps usually build the
   sitemap at request time or from a scheduled command, so also count: a `sitemap` route
   (`Route::get('sitemap.xml'…)`, `#[Route('/sitemap.xml')]`, a Yii `urlManager` rule `'sitemap.xml' => …`),
-  `spatie/laravel-sitemap` / `presta/sitemap-bundle` / a Yii2 sitemap module in `composer.json`, or a
-  console command/scheduled job that writes `sitemap.xml`. Any of these = sitemap found (CG1 PASS);
-  verify the route/command actually emits `<urlset>`.
+  or a console command/scheduled job that writes `sitemap.xml`. Each of these counts only when it
+  emits `<urlset>` (read the route action / command). `spatie/laravel-sitemap` /
+  `presta/sitemap-bundle` / a Yii2 sitemap module in `composer.json` is a hint where to look, never
+  CG1 PASS by itself: an installed but unused package produces no sitemap.
 - `llms.txt` — check `public/llms.txt`
 - `llms-full.txt` — check `public/llms-full.txt` or framework-equivalent static output
 
@@ -420,7 +422,8 @@ search_text(repo, "llms.txt")
 ```
 
 For framework-specific deep analysis, see agent instruction files which contain per-framework search patterns (Next.js Metadata API, Astro frontmatter, Hugo partials, WordPress hooks, Blade/Twig/Yii layouts).
-On PHP stacks `*.php` matches also hit `vendor/`: drop those (`php-stack.md` §2).
+On PHP stacks `*.php` matches also hit `vendor/`: drop those, and the other generated paths
+(`storage/`, `bootstrap/cache/`, `var/`, `runtime/`, `web/assets/`, `public/build/`).
 
 ---
 

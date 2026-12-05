@@ -78,7 +78,7 @@ CORE FILES LOADED:
   1. ../../shared/includes/codesift-setup.md      -- [READ | MISSING -> STOP]
   2. ../../shared/includes/env-compat.md           -- [READ | MISSING -> STOP]
   3. ../../shared/includes/run-logger.md           -- [READ | MISSING -> STOP]
-  4. ../../shared/includes/php-stack.md            -- [READ when composer.json exists | SKIP] (§9 ORM/migrations/connections)
+  4. ../../shared/includes/php-stack.md            -- [READ when the project is PHP (`composer.json`, or `*.php` outside `vendor/`) | SKIP] (§9 ORM/migrations/connections)
 ```
 
 **Deferred (lazy load):**
@@ -664,9 +664,10 @@ mod_php deployment. Judge DB4 on these instead:
 |-------|------|-----|----------|
 | Worker × connection budget | `pm.max_children` (× app servers, + queue workers) stays below the DB `max_connections`, or an external pooler (PgBouncer, ProxySQL, RDS Proxy) sits in front | `max_children` × servers above `max_connections` → "Too many connections" under load | HIGH (CRITICAL when the config shows it is already exceeded) |
 | Persistent connections | `PDO::ATTR_PERSISTENT` off, or on with a reason and no session state (`SET`, temp tables, open transactions) left on the connection | persistent connections with per-request `SET`/transactions leaking between requests | HIGH |
-| Connection per call | one connection per request through the framework's `db` component / `DB::connection()` | `new PDO(...)` / `mysqli_connect()` inside a loop, a helper or every method call | CRITICAL (this is the PHP form of "new client per request" and does fire the gate) |
+| Connection per call | one connection per request through the framework's `db` component / `DB::connection()` | `new PDO(...)` / `mysqli_connect()` inside a loop or on every method call (a helper that memoizes one connection per request is fine) | CRITICAL (this is the PHP form of "new client per request" and does fire the gate) |
 | Long-running workers | Octane/RoadRunner/Swoole and queue workers reconnect on "server has gone away" and are recycled (`--max-jobs` / `--max-time`, `queue:restart` on deploy) | workers that keep a dead or ever-growing set of connections | HIGH |
-: Transaction Safety -- Weight 12, Max 12, Critical Gate
+
+### DB5: Transaction Safety -- Weight 12, Max 12, Critical Gate
 
 | Check | Good | Bad | Severity |
 |-------|------|-----|----------|

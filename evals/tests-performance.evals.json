@@ -27,7 +27,7 @@
         },
         {
           "path": "tests/Feature/CheckoutTest.php",
-          "content": "<?php\n// tests/Feature/CheckoutTest.php\ndeclare(strict_types=1);\n\nnamespace Tests\\Feature;\n\nuse App\\Models\\User;\nuse Illuminate\\Foundation\\Testing\\RefreshDatabase;\nuse Tests\\TestCase;\n\nfinal class CheckoutTest extends TestCase\n{\n    use RefreshDatabase;\n\n    public function test_checkout_waits_for_payment_confirmation(): void\n    {\n        $user = User::factory()->create();   // hashed password with default bcrypt rounds (12)\n        $this->actingAs($user)->post('/checkout', ['sku' => 'A1'])->assertCreated();\n\n        sleep(2);   // real wait for the async payment webhook instead of Queue::fake()/Carbon::setTestNow()\n\n        $this->assertDatabaseHas('orders', ['user_id' => $user->id, 'status' => 'paid']);\n    }\n}\n"
+          "content": "<?php\n// tests/Feature/CheckoutTest.php\ndeclare(strict_types=1);\n\nnamespace Tests\\Feature;\n\nuse App\\Models\\User;\nuse Illuminate\\Foundation\\Testing\\RefreshDatabase;\nuse Tests\\TestCase;\n\nfinal class CheckoutTest extends TestCase\n{\n    use RefreshDatabase;\n\n    public function test_checkout_waits_for_payment_confirmation(): void\n    {\n        $user = User::factory()->create();\n        $this->actingAs($user)->post('/checkout', ['sku' => 'A1'])->assertCreated();\n\n        sleep(2);\n\n        $this->assertDatabaseHas('orders', ['user_id' => $user->id, 'status' => 'paid']);\n    }\n}\n"
         }
       ]
     },
@@ -62,7 +62,7 @@
         },
         {
           "path": "tests/Feature/ExchangeRateTest.php",
-          "content": "<?php\n// tests/Feature/ExchangeRateTest.php\ndeclare(strict_types=1);\n\nnamespace Tests\\Feature;\n\nuse App\\Services\\ExchangeRates;\nuse PHPUnit\\Framework\\Attributes\\RunInSeparateProcess;\nuse Tests\\TestCase;\n\nfinal class ExchangeRateTest extends TestCase\n{\n    // Forks a fresh PHP process and re-boots the framework just to reset one static cache.\n    #[RunInSeparateProcess]\n    public function test_converts_eur_to_pln_with_cached_rate(): void\n    {\n        ExchangeRates::seed(['EUR/PLN' => 4.30]);\n\n        $this->assertSame(430, app(ExchangeRates::class)->convertCents(100, 'EUR', 'PLN'));\n    }\n}\n"
+          "content": "<?php\n// tests/Feature/ExchangeRateTest.php\ndeclare(strict_types=1);\n\nnamespace Tests\\Feature;\n\nuse App\\Services\\ExchangeRates;\nuse PHPUnit\\Framework\\Attributes\\RunInSeparateProcess;\nuse Tests\\TestCase;\n\nfinal class ExchangeRateTest extends TestCase\n{\n    #[RunInSeparateProcess]\n    public function test_converts_eur_to_pln_with_cached_rate(): void\n    {\n        ExchangeRates::seed(['EUR/PLN' => 4.30]);\n\n        $this->assertSame(430, app(ExchangeRates::class)->convertCents(100, 'EUR', 'PLN'));\n    }\n}\n"
         }
       ]
     }

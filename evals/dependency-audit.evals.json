@@ -101,11 +101,11 @@
         },
         {
           "path": "app/src/OrderService.php",
-          "content": "<?php\n// app/src/OrderService.php\n// D6 (PHP gate): OrderService's constructor takes InvoiceService, and InvoiceService's\n// constructor takes OrderService back -- a constructor-injection cycle the container cannot resolve.\ndeclare(strict_types=1);\n\nnamespace App;\n\nuse GuzzleHttp\\Client;   // guzzlehttp/guzzle IS used -> not a dead dependency\n\nfinal class OrderService\n{\n    public function __construct(\n        private readonly InvoiceService $invoices,\n        private readonly Client $http,\n    ) {}\n\n    public function place(int $orderId): void\n    {\n        $this->http->post('https://payments.example.test/orders', ['json' => ['id' => $orderId]]);\n        $this->invoices->issueFor($orderId);\n    }\n\n    public function total(int $orderId): int\n    {\n        return 100 * $orderId;\n    }\n}\n"
+          "content": "<?php\n// app/src/OrderService.php\ndeclare(strict_types=1);\n\nnamespace App;\n\nuse GuzzleHttp\\Client;\n\nfinal class OrderService\n{\n    public function __construct(\n        private readonly InvoiceService $invoices,\n        private readonly Client $http,\n    ) {}\n\n    public function place(int $orderId): void\n    {\n        $this->http->post('https://payments.example.test/orders', ['json' => ['id' => $orderId]]);\n        $this->invoices->issueFor($orderId);\n    }\n\n    public function total(int $orderId): int\n    {\n        return 100 * $orderId;\n    }\n}\n"
         },
         {
           "path": "app/src/InvoiceService.php",
-          "content": "<?php\n// app/src/InvoiceService.php\n// D6 (PHP gate): closes the OrderService <-> InvoiceService constructor-injection cycle.\ndeclare(strict_types=1);\n\nnamespace App;\n\nfinal class InvoiceService\n{\n    public function __construct(private readonly OrderService $orders) {}\n\n    public function issueFor(int $orderId): string\n    {\n        return 'INV-' . $orderId . '-' . $this->orders->total($orderId);\n    }\n}\n// NOTE: league/csv is required in composer.json but no file uses League\\Csv -> dead dependency (D3).\n// `php` and `ext-json` are platform requirements, not packages -> must NOT be reported as unused.\n"
+          "content": "<?php\n// app/src/InvoiceService.php\ndeclare(strict_types=1);\n\nnamespace App;\n\nfinal class InvoiceService\n{\n    public function __construct(private readonly OrderService $orders) {}\n\n    public function issueFor(int $orderId): string\n    {\n        return 'INV-' . $orderId . '-' . $this->orders->total($orderId);\n    }\n}\n"
         }
       ]
     }

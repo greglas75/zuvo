@@ -115,7 +115,7 @@ AP21 have no PHP form: report them `N/A (PHP)`, not `0`, so an empty triage is n
 | Q3-CalledWith | `->expects(` or `->shouldReceive(` with no `->with(` on the same chain, in a file with zero `->with(` | add `->with(<exact args derived from the production call>)` |
 | Q7-API | a test file for a service/client that calls HTTP/DB with zero `expectException` / `willThrowException` / `andThrow` / `Http::fake([...=> Http::response(…, 500)])` | add the failure-path test(s) |
 | P-62 | more than 15 `createMock(` / `Mockery::mock(` / `$this->mock(` in one file | real collaborators / in-memory fakes |
-| P-64 | `'password' => 'literal'`, API keys as string literals in tests | config/env test values, factories |
+| P-64 | API keys, tokens and real-looking secrets as string literals in tests | config/env test values, factories. Not a finding: the idiomatic Laravel test login `'password' => 'password'` and factory defaults hashed with `Hash::make`/`bcrypt` |
 | P-65 | Laravel/Symfony feature tests (`$this->get/post/put/delete(`, `$client->request(`, Codeception `$I->send*`) with fewer than 6 cases for one route | add auth, validation, not-found and error cases |
 | P-68 | `createMock(App\…)` / `$this->mock(App\…)` / `Mockery::mock(App\…)` of the project's own pure classes | use the real class |
 | P-70 | expected value computed with the same arithmetic as the production code | a literal from the spec / a hand-computed value |
@@ -162,7 +162,7 @@ CORE FILES LOADED:
   7. ../../shared/includes/no-pause-protocol.md -- READ/MISSING (HARD: no mid-batch pauses)
   8. ../../shared/includes/test-bugfix-protocol.md -- READ/MISSING (in-run fix of surfaced production bugs)
   9. ../../shared/includes/backlog-protocol.md -- READ/MISSING (out-of-scope items only)
- 10. ../../shared/includes/php-stack.md       -- READ when composer.json exists / SKIP (§11 tests, §2 exclusions)
+ 10. ../../shared/includes/php-stack.md       -- READ when the project is PHP (`composer.json`, or `*.php` outside `vendor/`) / SKIP (§11 tests, §2 exclusions)
 ```
 
 **Conditional (loaded when the pattern requires domain knowledge):**
@@ -306,7 +306,9 @@ Group affected files into batches of 5. Process each batch:
 
 ## Step 5: Verify
 
-Run the modified test files:
+Run the modified test files. PHP: apply the database guard first — a `RefreshDatabase` /
+`DatabaseMigrations` test wipes whatever database `phpunit.xml` / `.env.testing` / `.env` names. Run
+only against sqlite, a `*_test`/`testing` database or a throwaway container; otherwise STOP and ask.
 
 ```bash
 [test runner] [modified test files]

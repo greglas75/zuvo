@@ -126,7 +126,7 @@
         },
         {
           "path": "components/priceHelper.php",
-          "content": "<?php\n// components/priceHelper.php -- file name does not match the PSR-4 class name PriceHelper\nnamespace app\\components;\n\nclass PriceHelper\n{\n    public static function format(int $cents): string\n    {\n        return number_format($cents / 100, 2);\n    }\n}\n"
+          "content": "<?php\n// components/priceHelper.php\nnamespace app\\components;\n\nclass PriceHelper\n{\n    public static function format(int $cents): string\n    {\n        return number_format($cents / 100, 2);\n    }\n}\n"
         },
         {
           "path": "views/site/index.php",
@@ -134,7 +134,7 @@
         },
         {
           "path": "views/order/index.php",
-          "content": "<?php\n// views/order/index.php\nuse app\\models\\Order;\nuse app\\components\\PriceHelper;\n\n/** @var yii\\web\\View $this */\n// SA6 F1: the view queries the database itself instead of receiving data from the controller.\n$orders = Order::find()->where(['status' => 'open'])->orderBy(['id' => SORT_DESC])->all();\n?>\n<ul>\n<?php foreach ($orders as $order): ?>\n    <li><?= PriceHelper::format($order->total) ?></li>\n<?php endforeach; ?>\n</ul>\n"
+          "content": "<?php\n// views/order/index.php\nuse app\\models\\Order;\nuse app\\components\\PriceHelper;\n\n/** @var yii\\web\\View $this */\n$orders = Order::find()->where(['status' => 'open'])->orderBy(['id' => SORT_DESC])->all();\n?>\n<ul>\n<?php foreach ($orders as $order): ?>\n    <li><?= PriceHelper::format($order->total) ?></li>\n<?php endforeach; ?>\n</ul>\n"
         },
         {
           "path": "migrations/m240101_120000_create_order_table.php",
@@ -150,7 +150,7 @@
         },
         {
           "path": "vendor/yiisoft/yii2/BaseYii.php",
-          "content": "<?php\n// vendor/yiisoft/yii2/BaseYii.php -- third-party code: must be excluded from every count and finding\nnamespace yii;\n\nclass baseyii_mismatched_name\n{\n}\n"
+          "content": "<?php\n// vendor/yiisoft/yii2/BaseYii.php\nnamespace yii;\n\nclass baseyii_mismatched_name\n{\n}\n"
         }
       ]
     }

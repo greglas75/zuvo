@@ -70,11 +70,11 @@
         },
         {
           "path": "app/Http/Controllers/InvoiceController.php",
-          "content": "<?php\n// app/Http/Controllers/InvoiceController.php\ndeclare(strict_types=1);\n\nnamespace App\\Http\\Controllers;\n\nuse App\\Models\\Invoice;\n\nfinal class InvoiceController extends Controller\n{\n    public function show(int $id)\n    {\n        // No try/catch on purpose: ModelNotFoundException reaches the global handler (404 JSON).\n        return Invoice::findOrFail($id);\n    }\n}\n"
+          "content": "<?php\n// app/Http/Controllers/InvoiceController.php\ndeclare(strict_types=1);\n\nnamespace App\\Http\\Controllers;\n\nuse App\\Models\\Invoice;\n\nfinal class InvoiceController extends Controller\n{\n    public function show(int $id)\n    {\n        return Invoice::findOrFail($id);\n    }\n}\n"
         },
         {
           "path": "app/Services/RateClient.php",
-          "content": "<?php\n// app/Services/RateClient.php\ndeclare(strict_types=1);\n\nnamespace App\\Services;\n\nuse GuzzleHttp\\Client;\n\nfinal class RateClient\n{\n    public function eurToPln(): ?float\n    {\n        // CQ8: Guzzle has no timeout by default -- a hung rates API blocks the PHP-FPM worker.\n        $client = new Client(['base_uri' => 'https://rates.example.com']);\n        try {\n            $body = json_decode((string) $client->get('/eur-pln')->getBody(), true);\n            return (float) $body['rate'];\n        } catch (\\Throwable $e) {\n            // CQ8: swallowed -- no log, no rethrow; callers cannot tell \"no rate\" from \"API down\".\n            return null;\n        }\n    }\n}\n"
+          "content": "<?php\n// app/Services/RateClient.php\ndeclare(strict_types=1);\n\nnamespace App\\Services;\n\nuse GuzzleHttp\\Client;\n\nfinal class RateClient\n{\n    public function eurToPln(): ?float\n    {\n        $client = new Client(['base_uri' => 'https://rates.example.com']);\n        try {\n            $body = json_decode((string) $client->get('/eur-pln')->getBody(), true);\n            return (float) $body['rate'];\n        } catch (\\Throwable $e) {\n            return null;\n        }\n    }\n}\n"
         }
       ]
     }

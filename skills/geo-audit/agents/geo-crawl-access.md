@@ -206,7 +206,7 @@ Evaluate sitemap presence, robots.txt Sitemap directive, lastmod quality, and co
 | **Hugo** | `static/sitemap.xml` or build output | `[sitemap]` in `hugo.toml` |
 | **WordPress** | Plugin-generated | Core sitemap (WP 5.5+), Yoast/RankMath |
 | **React / HTML** | `public/sitemap.xml` | Static file |
-| **Laravel / Symfony / Yii2** | `routes/web.php` / `#[Route]` / `urlManager` rule, scheduled command | `spatie/laravel-sitemap`, `presta/sitemap-bundle`, a Yii2 sitemap module or an `actionSitemap()`: a route- or command-generated sitemap counts as present |
+| **Laravel / Symfony / Yii2** | `routes/web.php` / `#[Route]` / `urlManager` rule, scheduled command | a route, `actionSitemap()` or scheduled command that emits `<urlset>` counts as present; `spatie/laravel-sitemap` / `presta/sitemap-bundle` / a Yii2 sitemap module installed but never called does not |
 
 **Search strategy (CodeSift available):**
 ```

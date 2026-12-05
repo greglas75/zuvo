@@ -73,8 +73,8 @@ authorization within that policy; session restrictions take precedence. Run each
 and report its actual independence or an unmet requirement.
 
 - Node.js/TypeScript and PHP (Composer) only. Python, Go, Rust, and Java are not supported.
-- Composer has no package signing, so the signature/provenance checks (D1, D11) are excluded
-  for it. D5 and D9 are SKIPPED for a PHP-only project (no client bundle, no barrel files).
+- Composer has no package signing, so only the signature/provenance sub-checks of D1 and D11
+  are skipped for it; D1 CVEs still run through `composer audit`. D5 and D9 are SKIPPED for a PHP-only project (no client bundle, no barrel files).
   Details: `references/composer.md`.
 - `npm query` selectors are npm-specific. pnpm/yarn/bun fall back to lockfile
   analysis.

@@ -69,7 +69,7 @@ CORE FILES LOADED:
   2. env-compat.md       -- [READ | MISSING -> STOP]
   3. ../../shared/includes/run-logger.md -- [READ | MISSING -> STOP]
   4. ../../shared/includes/retrospective.md -- [READ | MISSING -> STOP]
-  5. ../../shared/includes/php-stack.md -- [READ when composer.json exists | SKIP otherwise]
+  5. ../../shared/includes/php-stack.md -- [READ when the project is PHP (`composer.json`, or `*.php` outside `vendor/`) | SKIP otherwise]
 ```
 
 If any required file is missing, STOP. `php-stack.md` is required only for a PHP project; its §4
@@ -154,8 +154,8 @@ Default: all views, code-only, with cross-view analysis.
 
 | Stack signal | View roots | View files |
 |---|---|---|
-| `package.json` (React/Vue/Svelte/Angular) | `src/`, `app/`, `pages/`, `components/` | `*.tsx`, `*.jsx`, `*.vue`, `*.svelte` |
-| Laravel (`composer.json` → `laravel/framework`) | `resources/views/`, `resources/js/` (Inertia/Vue/React), `app/Livewire/` | `*.blade.php`, plus the JS files above in `resources/js/` |
+| `package.json` (React/Vue/Svelte/Angular) | `src/`, `app/`, `pages/`, `components/` | `*.tsx`, `*.jsx`, `*.vue`, `*.svelte`, Angular `*.component.html` |
+| Laravel (`composer.json` → `laravel/framework`) | `resources/views/` (Livewire views in `resources/views/livewire/`), `resources/js/` (Inertia/Vue/React), `app/Livewire/` (component classes) | `*.blade.php`, plus the JS files above in `resources/js/` |
 | Symfony | `templates/`, `assets/` (Stimulus/React) | `*.twig`, JS files above in `assets/` |
 | Yii2 | `views/`, `*/views/` (advanced: `frontend/views`, `backend/views`), `widgets/` | `*.php` under those dirs |
 | plain PHP | `templates/`, `views/`, `public/` | `*.php`, `*.phtml`, `*.html` |
@@ -168,7 +168,7 @@ Print: `VIEW_ROOTS: <list> | VIEW FILES: <N> (<engine counts>)`.
 | Check | How | If missing |
 |-------|-----|------------|
 | chrome-devtools MCP | Check whether chrome-devtools tooling is available | Skip visual, run code-only audit |
-| Dev server running | `curl -sI [url] | head -1` | STOP -- suggest the stack's dev server: `npm run dev`, `php artisan serve` (Laravel, :8000), `symfony serve` (Symfony), `php yii serve` (Yii2, :8080) |
+| Dev server running | `curl -sI [url] \| head -1` | STOP -- suggest the stack's dev server: `npm run dev`, `php artisan serve` (Laravel, :8000), `symfony serve` (Symfony), `php yii serve` (Yii2, :8080) |
 
 ### Optional
 

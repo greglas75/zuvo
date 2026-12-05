@@ -88,7 +88,7 @@ Read these files before any work begins. Print the checklist with status.
 CORE FILES LOADED:
   1. ../../shared/includes/codesift-setup.md  -- [READ | MISSING -> STOP]
   2. ../../shared/includes/env-compat.md      -- [READ | MISSING -> STOP]
-  2b. ../../shared/includes/php-stack.md      -- [READ when composer.json exists | SKIP] (§2 exclusions, §4 template forms)
+  2b. ../../shared/includes/php-stack.md      -- [READ when the project is PHP (`composer.json`, or `*.php` outside `vendor/`) | SKIP] (§2 exclusions, §4 template forms)
 ```
 
 **Stage 2 -- Before Phase 5 (report writing):**
@@ -145,8 +145,8 @@ Read `../../shared/includes/codesift-setup.md` for the full initialization seque
 
 `*.tsx` above is the React case. Run every markup scan against the detected stack's templates:
 `*.vue`, `*.svelte`, `*.astro`, `*.html`; PHP: `*.blade.php` (Laravel), `*.twig` / `*.html.twig`
-(Symfony), `views/**/*.php` (Yii2, plain PHP). Exclude `vendor/`, `storage/`, `var/`, `runtime/`,
-`node_modules/`. A PHP project scanned with `*.tsx` only finds nothing and must never score A1/A5/A6 as
+(Symfony), `views/**/*.php` (Yii2, plain PHP). Exclude the `php-stack.md` §2 paths: `vendor/`, `storage/`, `bootstrap/cache/`, `var/`, `runtime/`,
+`web/assets/`, `public/build/`, `public/vendor/`, `node_modules/` (published and compiled assets are not templates). A PHP project scanned with `*.tsx` only finds nothing and must never score A1/A5/A6 as
 PASS or N/A from that empty result.
 
 ### Degraded Mode (CodeSift unavailable)
@@ -350,12 +350,12 @@ Helpers generate markup, so judge what they produce, not the raw tag count:
 
 | Check | Counts as present | Still a finding |
 |-------|-------------------|-----------------|
-| A5 labels | Symfony `form_row`/`form_label`/`form_widget` with a label option; Yii2 `ActiveForm` `->field($model, 'x')` (renders `<label for>`); Laravel `<x-input-label for=…>` / Breeze/Jetstream components; `Html::activeLabel` | `->label(false)` / `'label' => false` with no `aria-label`; a bare `<input>` in Blade without `<label for>` |
+| A5 labels | Symfony `form_row` / `form_label` (a bare `form_widget` renders no label: pair it with `form_label`); Yii2 `ActiveForm` `->field($model, 'x')` (renders `<label for>`); Laravel `<x-input-label for=…>` / Breeze/Jetstream components; `Html::activeLabel` | `->label(false)` / `'label' => false` with no `aria-label`; a bare `<input>` in Blade without `<label for>` |
 | A6 alt text | `alt="{{ $post->title }}"`, Twig `alt="{{ … }}"`, Yii `Html::img($src, ['alt' => …])` | `Html::img($src)` with no `alt`; `alt=""` on an informative image; `alt="{{ $image->filename }}"` |
 | A9 lang | `<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">`, Twig `lang="{{ app.request.locale }}"`, Yii `lang="<?= Yii::$app->language ?>"` | layout `<html>` with no `lang` |
 | A1 landmarks | landmarks in the layout (`resources/views/layouts/*.blade.php`, `templates/base.html.twig`, `views/layouts/main.php`) cover every page that extends it | a page that does not extend the layout and has no `<main>` |
 | A2/A3 interactivity | Livewire `wire:click` / Alpine `@click` on `<button>`; Alpine `x-trap`, `aria-expanded` bound with `:aria-expanded` | `wire:click` / `@click` / `x-on:click` on a `<div>`/`<span>` without `role` + `tabindex` + key handler |
-| A9 translations | `__('…')`, `trans()`, `{{ 'key'\|trans }}`, `Yii::t()` link text | "click here" / "read more" in any locale file the links use |
+| A9 link text (2.4.4) | `__('…')`, `trans()`, `{{ 'key'\|trans }}`, `Yii::t()` link text | "click here" / "read more" in any locale file the links use |
 
 ### 1.3 Per-Component Scoring
 

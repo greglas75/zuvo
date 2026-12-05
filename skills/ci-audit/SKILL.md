@@ -178,7 +178,7 @@ Single-pass inline execution. No sub-agents required.
 - GitHub Actions: `actions/cache`, `setup-node` with `cache:`, `hashFiles`, `restore-keys`
 - GitLab CI: `cache:` sections, `key:` with `$CI_COMMIT` or lockfile reference
 - CircleCI: `save_cache` / `restore_cache`, `checksum`
-- PHP (Composer): `actions/cache` on `~/.composer/cache` / `$(composer config cache-files-dir)` or `vendor/` keyed on `hashFiles('**/composer.lock')`; `ramsey/composer-install` (caches by itself); `shivammathur/setup-php` with `tools:` / `coverage:` set; GitLab `cache: key: files: [composer.lock]`. `composer update` in CI (instead of `composer install` from the lockfile) is a CI1 finding: the build is not reproducible and the cache key is meaningless
+- PHP (Composer): `actions/cache` on `~/.composer/cache` / `$(composer config cache-files-dir)` or `vendor/` keyed on `hashFiles('**/composer.lock')`; `ramsey/composer-install` (caches by itself); `shivammathur/setup-php` with `tools:` / `coverage:` set; GitLab `cache: key: files: [composer.lock]`. `composer update` in an application's CI (instead of `composer install` from the lockfile) is a CI1 finding: the build is not reproducible and the cache key is meaningless. Exempt: a library (`"type": "library"` in `composer.json`, usually no committed lock) and a `--prefer-lowest` / `--prefer-stable` matrix job, where `update` is the point
 
 Score 0-15 based on coverage.
 
@@ -238,9 +238,11 @@ to check whether it is set via `env:` block (safe) or inlined in `run:` script
 
 PHP forms: private Composer repositories authenticate through `COMPOSER_AUTH` from a secret (safe)
 — a committed `auth.json`, a token in `composer config http-basic…` inside `run:`, or a GitHub token
-in the `repositories` URL of `composer.json` is a hardcoded secret. A literal `APP_KEY=base64:…` in the
-workflow is a hardcoded secret too; a test-only key generated in the job (`php artisan key:generate`)
-or committed in `phpunit.xml` / `.env.testing` for the test database is not.
+in the `repositories` URL of `composer.json` is a hardcoded secret. A literal `APP_KEY=base64:…` in a
+workflow is a finding: CRITICAL when the same value appears in a deploy job, a production/staging
+environment or deploy config, MEDIUM otherwise (a test key belongs in `phpunit.xml` / `.env.testing`
+or is generated in the job with `php artisan key:generate`). Location alone never proves a key is
+test-only: compare the value, not the file.
 
 ### CI6: Action Pinning -- Weight 10, Max 10, Critical Gate
 

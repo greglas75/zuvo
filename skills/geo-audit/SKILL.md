@@ -179,6 +179,7 @@ REMIX=$(find . -maxdepth 3 -name "remix.config.*" 2>/dev/null | wc -l)
 LARAVEL=$(grep -c '"laravel/framework"' composer.json 2>/dev/null || true)
 SYMFONY=$(grep -c '"symfony/framework-bundle"' composer.json 2>/dev/null || true)
 YII2=$(grep -c '"yiisoft/yii2"' composer.json 2>/dev/null || true)
+LARAVEL=${LARAVEL:-0}; SYMFONY=${SYMFONY:-0}; YII2=${YII2:-0}   # no composer.json -> grep prints nothing
 ```
 
 PHP stacks render every page on the server: their templates are `resources/views/**/*.blade.php`
@@ -189,7 +190,7 @@ Also detect:
 
 **SEO/GEO files:**
 - `robots.txt` -- check `public/robots.txt`, `static/robots.txt`, or framework route (`src/pages/robots.txt.ts`, `app/robots.ts`)
-- `sitemap` -- check `public/sitemap*.xml`, `web/sitemap*.xml`, framework config (`@astrojs/sitemap` in config, `app/sitemap.ts`), or generated output; for PHP also a `sitemap.xml` route, `spatie/laravel-sitemap` / `presta/sitemap-bundle` / a Yii2 sitemap module, or a scheduled command writing it (= found)
+- `sitemap` -- check `public/sitemap*.xml`, `web/sitemap*.xml`, framework config (`@astrojs/sitemap` in config, `app/sitemap.ts`), or generated output; for PHP also a `sitemap.xml` route or a scheduled command that emits `<urlset>` (= found); `spatie/laravel-sitemap` / `presta/sitemap-bundle` / a Yii2 sitemap module in `composer.json` only says where to look, it is not a sitemap by itself
 - `llms.txt` -- check `public/llms.txt`, `static/llms.txt`, `web/llms.txt`
 - `llms-full.txt` -- check `public/llms-full.txt`, `static/llms-full.txt`
 

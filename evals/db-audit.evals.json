@@ -81,7 +81,7 @@
         },
         {
           "path": "app/Http/Controllers/ReportController.php",
-          "content": "<?php\n// app/Http/Controllers/ReportController.php\ndeclare(strict_types=1);\n\nnamespace App\\Http\\Controllers;\n\nuse App\\Models\\Order;\nuse Illuminate\\Http\\Request;\nuse Illuminate\\Support\\Facades\\DB;\n\nfinal class ReportController extends Controller\n{\n    public function index()\n    {\n        $rows = [];\n        // DB1: N+1 -- one customer query per order (no ->with('customer')).\n        foreach (Order::latest()->limit(200)->get() as $order) {\n            $rows[] = [$order->id, $order->customer->name];\n        }\n        return $rows;\n    }\n\n    public function search(Request $request)\n    {\n        // DB12: SQL built by string concatenation from request input.\n        return DB::select(\"SELECT * FROM orders WHERE reference = '\" . $request->input('ref') . \"'\");\n    }\n}\n"
+          "content": "<?php\n// app/Http/Controllers/ReportController.php\ndeclare(strict_types=1);\n\nnamespace App\\Http\\Controllers;\n\nuse App\\Models\\Order;\nuse Illuminate\\Http\\Request;\nuse Illuminate\\Support\\Facades\\DB;\n\nfinal class ReportController extends Controller\n{\n    public function index()\n    {\n        $rows = [];\n        foreach (Order::latest()->limit(200)->get() as $order) {\n            $rows[] = [$order->id, $order->customer->name];\n        }\n        return $rows;\n    }\n\n    public function search(Request $request)\n    {\n        return DB::select(\"SELECT * FROM orders WHERE reference = '\" . $request->input('ref') . \"'\");\n    }\n}\n"
         },
         {
           "path": "app/Models/Order.php",

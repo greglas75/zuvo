@@ -90,7 +90,7 @@ If any file is MISSING, STOP. Do not proceed from memory.
 | File | Load when |
 |------|-----------|
 | `../../rules/cq-checklist.md` | Scoring cross-cutting CQ overlap (CQ6 resources, CQ7 unbounded, CQ17 N+1) |
-| `../../shared/includes/php-stack.md` | `composer.json` exists (Profile F): vendor exclusions, framework detection, PHP-FPM connection model |
+| `../../shared/includes/php-stack.md` | The project is PHP (`composer.json`, or `*.php` outside `vendor/`) (Profile F): vendor exclusions, framework detection, PHP-FPM connection model |
 
 ---
 
@@ -235,7 +235,8 @@ with Blade/Twig plus a Vite/Mix bundle also gets D1-D3 and D10 for that bundle.
 #### Profile F check forms (PHP)
 
 The D-tables below are written in JS terms; for PHP read each check in these forms. A check
-with no PHP form is N/A, never a FAIL.
+with no PHP form is N/A, never a FAIL. That applies to single checks: a dimension in which every
+check is N/A, or whose PHP greps find nothing, reports INSUFFICIENT DATA (`php-stack.md` header).
 
 | Dim | PHP form |
 |-----|----------|

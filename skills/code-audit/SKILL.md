@@ -169,7 +169,7 @@ Print: `[CLASSIFIED] Domain: {data|async|security|general}`
 | `../../rules/cq-patterns.md` | CQ6,7,9,16,17 focus | CQ15,17 focus | CQ4,5 focus | Full |
 | `../../rules/security.md` | **SKIP** | **SKIP** | Full | **SKIP** |
 | `../../rules/file-limits.md` | **SKIP** | **SKIP** | **SKIP** | Full |
-| `../../shared/includes/php-stack.md` | Full when `composer.json` exists, else **SKIP** | same | same | same |
+| `../../shared/includes/php-stack.md` | Full when the project is PHP (`composer.json`, or `*.php` outside `vendor/`), else **SKIP** | same | same | same |
 
 Print loaded files:
 ```
@@ -298,7 +298,8 @@ find . \( -name "*.ts" -o -name "*.tsx" -o -name "*.js" -o -name "*.jsx" -o -nam
 
 PHP: CodeSift `name_pattern="*.php"`, the same exclusions (php-stack.md §2). Views (`*.blade.php`,
 `*.twig`, Yii `views/`) are templates, not production code for CQ scoring — audit them only for
-CAP6/CAP7 sinks.
+CAP6/CAP7 sinks, from their own list:
+`find . \( -name "*.blade.php" -o -name "*.twig" -o -path "*/views/*.php" \) ! -path "*/vendor/*" ! -path "*/storage/*"`.
 
 If the file count exceeds 80 and `--deep` was not explicitly requested, auto-switch to `--quick` mode. An explicit `--deep` flag always takes precedence.
 
@@ -357,7 +358,8 @@ CQ8=0 in PHP is:
 - `catch (\Throwable|\Exception $e) {}` or a catch that only returns `null`/`false`/`[]` without
   logging or rethrowing; `@`-suppressed calls (`@file_get_contents(...)`, `@$x->...`) on I/O;
 - an outbound call with no timeout: Guzzle `new Client()` without `timeout`/`connect_timeout` (its
-  default is no timeout), `file_get_contents('http…')` / `curl_*` without `CURLOPT_TIMEOUT`, Symfony
+  default is no timeout) — judge the client's config, including a container-built client or a
+  per-request `['timeout' => …]` option, not only the `new Client()` line, `file_get_contents('http…')` / `curl_*` without `CURLOPT_TIMEOUT`, Symfony
   HttpClient without `timeout`/`max_duration` on a slow dependency; Laravel `Http::` already defaults
   to 30 s, so a missing `->timeout()` there is at most a note;
 - an HTTP response used without a status check: Laravel `Http::get()->json()` without

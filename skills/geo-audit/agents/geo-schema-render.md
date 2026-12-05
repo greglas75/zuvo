@@ -158,8 +158,11 @@ Verify that JSON-LD is rendered server-side (present in initial HTML response), 
 - Hugo: JSON-LD in template files (always server-rendered)
 - WordPress: JSON-LD output via `wp_head` action hook
 - Laravel / Symfony / Yii2: JSON-LD in a Blade, Twig or Yii view/layout (server-rendered), e.g.
-  `<script type="application/ld+json">{!! json_encode($schema) !!}</script>` (Blade),
-  `{{ schema|json_encode|raw }}` (Twig) or an inline `<script type="application/ld+json">` in a Yii view;
+  `<script type="application/ld+json">@json($schema)</script>` (Blade: `@json` adds `JSON_HEX_TAG`
+  and friends), `{{ schema|json_encode(constant('JSON_HEX_TAG') b-or constant('JSON_HEX_AMP'))|raw }}`
+  (Twig) or `Json::htmlEncode($schema)` in a Yii view. A plain `{!! json_encode(...) !!}` or
+  `|json_encode|raw` is server-rendered (G-PASS here) but lets a `</script>` in any user-sourced
+  field break out of the tag: report it as an XSS note and never recommend that form;
   FAIL only when front-end JS (`resources/js`, `assets/`) injects it after load
 
 - PASS: JSON-LD is server-side rendered and present in initial HTML

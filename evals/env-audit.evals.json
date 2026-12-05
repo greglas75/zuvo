@@ -86,11 +86,11 @@
         },
         {
           "path": "config/services.php",
-          "content": "<?php\n// config/services.php\nreturn [\n    'stripe' => [\n        // ENV7: a secret with a usable fallback -- the app runs with a fake key instead of failing.\n        'secret' => env('STRIPE_SECRET', 'sk_test_fallback'),\n        // ENV1: STRIPE_WEBHOOK_SECRET is read here but missing from .env.example.\n        'webhook_secret' => env('STRIPE_WEBHOOK_SECRET'),\n    ],\n];\n"
+          "content": "<?php\n// config/services.php\nreturn [\n    'stripe' => [\n        'secret' => env('STRIPE_SECRET', 'sk_test_fallback'),\n        'webhook_secret' => env('STRIPE_WEBHOOK_SECRET'),\n    ],\n];\n"
         },
         {
           "path": "app/Http/Controllers/WebhookController.php",
-          "content": "<?php\n// app/Http/Controllers/WebhookController.php\ndeclare(strict_types=1);\n\nnamespace App\\Http\\Controllers;\n\nuse Illuminate\\Http\\Request;\n\nfinal class WebhookController extends Controller\n{\n    public function handle(Request $request)\n    {\n        // ENV6: env() outside config/ -- returns null once `php artisan config:cache` runs in production.\n        if (env('WEBHOOKS_ENABLED')) {\n            return response()->json(['ok' => true]);\n        }\n        return response()->noContent();\n    }\n}\n"
+          "content": "<?php\n// app/Http/Controllers/WebhookController.php\ndeclare(strict_types=1);\n\nnamespace App\\Http\\Controllers;\n\nuse Illuminate\\Http\\Request;\n\nfinal class WebhookController extends Controller\n{\n    public function handle(Request $request)\n    {\n        if (env('WEBHOOKS_ENABLED')) {\n            return response()->json(['ok' => true]);\n        }\n        return response()->noContent();\n    }\n}\n"
         }
       ]
     }

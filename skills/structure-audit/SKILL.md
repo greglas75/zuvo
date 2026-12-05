@@ -76,7 +76,7 @@ and report its actual independence or an unmet requirement.
 3. `../../rules/file-limits.md` -- Size limits for SA7 file categorization
 4. `../../shared/includes/run-logger.md` -- Run logging contract
 5. `../../shared/includes/retrospective.md` -- Retrospective protocol
-6. `../../shared/includes/php-stack.md` -- PHP scope, exclusions, tooling (READ when `composer.json` exists, else SKIP)
+6. `../../shared/includes/php-stack.md` -- PHP scope, exclusions, tooling (READ when the project is PHP (`composer.json`, or `*.php` outside `vendor/`), else SKIP)
 
 Print the checklist:
 
@@ -87,7 +87,7 @@ CORE FILES LOADED:
   3. file-limits.md      -- [READ | MISSING -> use defaults: 300L service, 200L component]
   4. run-logger.md       -- [READ | MISSING -> STOP]
   5. retrospective.md    -- [READ | MISSING -> STOP]
-  6. php-stack.md        -- [READ when composer.json exists | SKIP]
+  6. php-stack.md        -- [READ when the project is PHP (`composer.json`, or `*.php` outside `vendor/`) | SKIP]
 ```
 
 If file 1, 2, 4, or 5 is missing, STOP. File 3 has a documented fallback.
@@ -225,6 +225,9 @@ Build a canonical file list as the single source of truth for all tools and anal
 
 ```bash
 CODE_FILE_LIST="/tmp/structure-audit-code-files.txt"
+# PHP framework output dirs: excluded only in a PHP project (a JS app may own a real storage/ dir)
+PHP_EXCL=(); [ -f composer.json ] && PHP_EXCL=(-not -path "*/storage/*" -not -path "*/bootstrap/cache/*" \
+  -not -path "*/var/cache/*" -not -path "*/runtime/*" -not -path "*/web/assets/*")
 
 find "$CODE_SCOPE" -type f \( \
   -name "*.ts" -o -name "*.tsx" -o -name "*.js" -o -name "*.jsx" \
@@ -232,9 +235,7 @@ find "$CODE_SCOPE" -type f \( \
   -o -name "*.java" -o -name "*.rb" -o -name "*.swift" \) \
   -not -path "*/node_modules/*" -not -path "*/dist/*" -not -path "*/.next/*" \
   -not -path "*/coverage/*" -not -path "*/__pycache__/*" -not -path "*/.venv/*" \
-  -not -path "*/.git/*" -not -path "*/vendor/*" -not -path "*/storage/*" \
-  -not -path "*/bootstrap/cache/*" -not -path "*/var/cache/*" -not -path "*/runtime/*" \
-  -not -path "*/web/assets/*" \
+  -not -path "*/.git/*" -not -path "*/vendor/*" "${PHP_EXCL[@]}" \
   > "$CODE_FILE_LIST"
 
 CODE_FILE_COUNT=$(wc -l < "$CODE_FILE_LIST" 2>/dev/null || echo 0)
@@ -323,7 +324,7 @@ Feeds: SA6 (layer violations), SA8 (circular deps, orphans).
 **Verify output:** check for "modules.*cruised" or violation text. `0 modules cruised` = TOOL_EMPTY.
 
 **PHP:** if `deptrac.yaml` exists and `vendor/bin/deptrac` is installed, run
-`vendor/bin/deptrac analyse --formatter=json --no-progress` (read-only) for SA6 layer violations;
+`vendor/bin/deptrac analyse --formatter=json --no-progress` (trusted code only: a `deptrac.php` config runs code; exit 1 = violations found, not a tool failure) for SA6 layer violations;
 otherwise SA6 uses the grep fitness rules in 3.10. Never install it from the audit.
 
 ### 1.4 Code Duplication (SA10)

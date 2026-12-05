@@ -1,8 +1,9 @@
 # PHP stack reference (Laravel, Symfony, Yii2, plain PHP)
 
 > Shared by every skill that has to find PHP files, routes, tests, env access, ORM calls or views.
-> A skill loads this file when `composer.json` exists at the project root (or above the target
-> path), and uses the rows its dimensions need. It replaces the JS/TS globs and patterns for the
+> A skill loads this file when the project is PHP: `composer.json` at the project root (or above
+> the target path), or — for a plain PHP app with no Composer — its own `*.php` files outside
+> `vendor/` (for example under `public/`, `web/` or `htdocs/`). It uses the rows its dimensions need. It replaces the JS/TS globs and patterns for the
 > PHP part of the project. In a polyglot repo (Laravel + Vite/Inertia) apply both: this file
 > for PHP, the skill's own rows for `resources/js`.
 >
@@ -82,14 +83,17 @@ tags are usually in a layout (`resources/views/layouts/*.blade.php`, `templates/
 
 | Framework | Where routes are declared | Endpoint grep |
 |---|---|---|
-| Laravel | `routes/web.php`, `routes/api.php`, `routes/*.php`; `bootstrap/app.php` (11+) or `app/Http/Kernel.php` for middleware | `Route::(get\|post\|put\|patch\|delete\|any\|match\|resource\|apiResource)\(` ; `php artisan route:list --json` when the app boots |
+| Laravel | `routes/web.php`, `routes/api.php`, `routes/*.php`; `bootstrap/app.php` (11+) or `app/Http/Kernel.php` for middleware | `Route::(get\|post\|put\|patch\|delete\|options\|any\|match\|resource\|apiResource\|resources\|apiResources\|view\|redirect\|fallback\|livewire)\(` plus fluent chains (`Route::middleware(…)->group(…)`, `->prefix()`, `->controller(X::class)->group()` whose inner `Route::get('x', 'method')` names a method of X) ; `php artisan route:list --json` when the app boots |
 | Symfony | `#[Route(...)]` attributes in `src/Controller/`, `config/routes.yaml`, `config/routes/*.yaml` | `#\[Route\(` ; `bin/console debug:router --format=json` when the app boots |
-| Yii2 | controller `action<Name>()` methods (route `controller-id/action-name`), `urlManager.rules` in `config/web.php` / `config/main.php`, REST `yii\rest\UrlRule` | `public function action[A-Z]` ; `'rules' =>` |
+| Yii2 | controller `action<Name>()` methods (route `controller-id/action-name`), `urlManager.rules` in `config/web.php` / `config/main.php`, REST `yii\rest\UrlRule` | `public function action[A-Z]` ; `'rules' =>` ; `public function actions()` maps (standalone actions such as `yii\rest\IndexAction`, `ViewAction`, `ErrorAction` — each key is a route with no `action*()` method) |
 | plain PHP | each public `*.php` under the web root, or a front controller's router | files under `public/`, `web/`, `htdocs/` |
 
 Entry points: `public/index.php` (Laravel, Symfony), `web/index.php` (Yii2), `artisan`,
-`bin/console`, `yii`. Running `artisan`/`bin/console` boots the app and may need a database:
-treat them as optional and read-only (`route:list`, `debug:router`), never `migrate`.
+`bin/console`, `yii`. Running `artisan`/`bin/console`/`yii` BOOTS the app: every service provider
+runs with whatever `.env` is present (database, mail and API credentials included). The static greps
+are the default; use `route:list` / `debug:router` only on trusted code with no production
+credentials in `.env`, and never `migrate`. Yii2 `commands/` and `console/controllers/`
+(`yii\console\Controller`) are CLI commands, not HTTP routes.
 
 ## 6. Request input, validation, authorization
 
@@ -108,8 +112,8 @@ treat them as optional and read-only (`route:list`, `debug:router`), never `migr
   concatenation; Doctrine `createQuery`/`executeQuery`/`executeStatement` with concatenation;
   Yii `createCommand($sql)` / `->where("col = $x")` with interpolation; `mysqli_query`, `PDO::query`
   with concatenation. Bound parameters (`?`, `:name`, array conditions) are the safe form.
-- Code/command: `eval`, `assert` with a string, `create_function`, `preg_replace` with `/e`,
-  `exec`, `shell_exec`, `system`, `passthru`, `proc_open`, `popen`, backticks, `Process::fromShellCommandline`.
+- Code/command: `eval`, `exec`, `shell_exec`, `system`, `passthru`, `proc_open`, `popen`, backticks, `Process::fromShellCommandline`. Legacy PHP only (removed in PHP 8):
+  `assert` with a string, `create_function`, `preg_replace` with `/e`.
 - Deserialization: `unserialize()` on input (safe only with `['allowed_classes' => false]`),
   `phar://` paths.
 - File: `include`/`require` with a variable path, `file_get_contents`/`fopen` with user URLs (SSRF),
@@ -209,6 +213,12 @@ Assertions and doubles:
 | Dependencies | `composer audit`, `composer outdated`, `composer-unused`, `composer-require-checker` |
 | Mutation | `infection` |
 | Security | `composer audit`, `psalm --taint-analysis`, `semgrep --config p/php` |
+
+These tools read the project's own config, and that config can run code: `phpstan.neon`
+`bootstrapFiles`, Psalm plugins in `psalm.xml`, a `deptrac.php` config, Rector/Infection configs.
+Run them only on code you trust, never call them "read-only", and treat their non-zero exit on
+findings as a successful scan (`scanner-invocation.md`): `phpstan`/`psalm` exit 1-2 and `deptrac`
+exits 1 when they find something.
 
 ## 13. Packaging, CI and containers
 

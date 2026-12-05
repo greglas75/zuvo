@@ -237,8 +237,11 @@ rule_ids: `K2-root-user`, `K2-privileged`, `K2-no-cap-drop`, `K2-no-new-privileg
 | No hardcoded creds | secrets via runtime env / manager | literal password/token in Dockerfile | CRITICAL |
 
 K3 only flags ENV/ARG whose NAME matches secret patterns (`*KEY*`, `*SECRET*`, `*TOKEN*`,
-`*PASSWORD*`, `*CRED*`, `*AUTH*` — e.g. `COMPOSER_AUTH`, `NPM_AUTH`), never benign build config
-(`VERSION`, `NODE_ENV`, `APP_ENV`, `COMPOSER_NO_DEV`, `COMPOSER_ALLOW_SUPERUSER`). PHP images: a
+`*PASSWORD*`, `*CRED*`, and the auth forms `*_AUTH`, `*AUTH_TOKEN*`, `COMPOSER_AUTH`, `NPM_AUTH`),
+never benign build config (`VERSION`, `NODE_ENV`, `APP_ENV`, `COMPOSER_NO_DEV`,
+`COMPOSER_ALLOW_SUPERUSER`) and never names that only contain the letters "auth" (`AUTHOR`,
+`AUTH_DRIVER`, `OAUTH_PROVIDER`). An auth-named ENV/ARG is a K3 finding only when it carries a
+literal value, not a build-time `--mount=type=secret` or an empty ARG. PHP images: a
 `COPY auth.json` / `COPY .env` into a layer, or `composer config http-basic…`/`github-oauth…` with a
 literal in a `RUN`, is a baked secret; `RUN --mount=type=secret,id=composer_auth,env=COMPOSER_AUTH
 composer install` is the safe form. Critical gate: any secret baked into the image, OR a blind `COPY . .` with no `.dockerignore`
@@ -257,6 +260,9 @@ rule_ids: `K3-secret-in-env`, `K3-secret-in-arg`, `K3-no-dockerignore`, `K3-hard
 PHP images: the good shape is a `composer:2` (or `php:*-cli`) build stage running
 `composer install --no-dev --optimize-autoloader --no-scripts`, copying `vendor/` into a
 `php:*-fpm-alpine` / `-cli-alpine` runtime that does not ship `composer`, `git` or `xdebug`.
+`--no-scripts` also skips Laravel's `package:discover`: the image must run
+`php artisan package:discover` (or `composer dump-autoload --optimize` with scripts) after the app
+source is copied, else the provider manifest is stale — a correctness note, not a K4 finding.
 `composer install` without `--no-dev`, `pecl install xdebug` / `docker-php-ext-enable xdebug`, or
 the Composer binary left in the final stage is `K4-debug-tools`.
 

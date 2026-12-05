@@ -61,7 +61,7 @@
         },
         {
           "path": "resources/views/users/index.blade.php",
-          "content": "{{-- resources/views/users/index.blade.php --}}\n@extends('layouts.app')\n\n@section('content')\n<h1>Users</h1>\n<table class=\"table\">\n    {{-- DX8: plain @foreach, no @forelse/@empty branch -> an empty list renders an empty table --}}\n    @foreach ($users as $user)\n        <tr>\n            <td>{{ $user->name }}</td>\n            <td>\n                {{-- DX10 (critical gate): destructive DELETE with no confirmation step --}}\n                <form method=\"POST\" action=\"{{ route('users.destroy', $user) }}\">\n                    @csrf\n                    @method('DELETE')\n                    <button type=\"submit\" class=\"btn btn-danger\">Delete</button>\n                </form>\n            </td>\n        </tr>\n    @endforeach\n</table>\n@endsection\n"
+          "content": "{{-- resources/views/users/index.blade.php --}}\n@extends('layouts.app')\n\n@section('content')\n<h1>Users</h1>\n<table class=\"table\">\n    @foreach ($users as $user)\n        <tr>\n            <td>{{ $user->name }}</td>\n            <td>\n                <form method=\"POST\" action=\"{{ route('users.destroy', $user) }}\">\n                    @csrf\n                    @method('DELETE')\n                    <button type=\"submit\" class=\"btn btn-danger\">Delete</button>\n                </form>\n            </td>\n        </tr>\n    @endforeach\n</table>\n@endsection\n"
         },
         {
           "path": "resources/views/layouts/app.blade.php",
