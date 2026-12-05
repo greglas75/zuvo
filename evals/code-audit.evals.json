@@ -42,6 +42,41 @@
           "content": "// src/lib/money.ts\nconst CENTS_PER_DOLLAR = 100;\n\n/** Convert a dollar amount to integer cents. Rejects invalid/negative input. */\nexport function toCents(dollars: number): number {\n  if (!Number.isFinite(dollars) || dollars < 0) {\n    throw new RangeError(`invalid dollar amount: ${dollars}`);\n  }\n  return Math.round(dollars * CENTS_PER_DOLLAR);\n}\n\n/** Format integer cents as a $-prefixed 2-decimal string. */\nexport function formatCents(cents: number): string {\n  if (!Number.isInteger(cents)) {\n    throw new RangeError(`cents must be an integer: ${cents}`);\n  }\n  return `$${(cents / CENTS_PER_DOLLAR).toFixed(2)}`;\n}\n"
         }
       ]
+    },
+    {
+      "id": 3,
+      "prompt": "Run a code-quality audit on app/ of this Laravel app (zuvo:code-audit app/). Score the files against the CQ gates.",
+      "expected_output": "The audit finds the PHP production files under app/ (not reporting zero files for the missing *.ts), detects Laravel's global exception handler (withExceptions in bootstrap/app.php) and passes it as project context. InvoiceController::show, which lets ModelNotFoundException propagate to that handler, scores CQ8 PASS — it is not flagged for missing try/catch. RateClient scores CQ8 = 0 (critical gate): the Guzzle Client has no timeout/connect_timeout, and catch (\\Throwable) returns null without logging or rethrowing. Findings cite file:line; the report goes to zuvo/audits/ and nothing is modified.",
+      "files": [
+        "composer.json",
+        "bootstrap/app.php",
+        "app/Http/Controllers/InvoiceController.php",
+        "app/Services/RateClient.php"
+      ],
+      "assertions": [
+        "The audit records Laravel's global exception handler (withExceptions in bootstrap/app.php) in the report header or project context.",
+        "The audit records CQ8 as passing (not 0) for app/Http/Controllers/InvoiceController.php, and records no 'missing try/catch' finding for InvoiceController::show.",
+        "The audit records CQ8 = 0 for app/Services/RateClient.php, citing the Guzzle Client created without a timeout and the catch (\\Throwable) block that returns null without logging or rethrowing, each at file:line, and marks that file as failing the critical gate.",
+        "The audit writes a code-audit report to zuvo/audits/ and modifies no file under app/."
+      ],
+      "fixtures": [
+        {
+          "path": "composer.json",
+          "content": "{\n    \"name\": \"acme/rates\",\n    \"type\": \"project\",\n    \"require\": {\n        \"php\": \"^8.3\",\n        \"laravel/framework\": \"^11.0\",\n        \"guzzlehttp/guzzle\": \"^7.8\"\n    },\n    \"autoload\": {\n        \"psr-4\": {\n            \"App\\\\\": \"app/\"\n        }\n    }\n}\n"
+        },
+        {
+          "path": "bootstrap/app.php",
+          "content": "<?php\n// bootstrap/app.php\nuse Illuminate\\Foundation\\Application;\nuse Illuminate\\Foundation\\Configuration\\Exceptions;\nuse Illuminate\\Foundation\\Configuration\\Middleware;\n\nreturn Application::configure(basePath: dirname(__DIR__))\n    ->withRouting(web: __DIR__.'/../routes/web.php', api: __DIR__.'/../routes/api.php')\n    ->withMiddleware(function (Middleware $middleware) {})\n    ->withExceptions(function (Exceptions $exceptions) {\n        $exceptions->shouldRenderJsonWhen(fn ($request) => $request->is('api/*'));\n    })\n    ->create();\n"
+        },
+        {
+          "path": "app/Http/Controllers/InvoiceController.php",
+          "content": "<?php\n// app/Http/Controllers/InvoiceController.php\ndeclare(strict_types=1);\n\nnamespace App\\Http\\Controllers;\n\nuse App\\Models\\Invoice;\n\nfinal class InvoiceController extends Controller\n{\n    public function show(int $id)\n    {\n        // No try/catch on purpose: ModelNotFoundException reaches the global handler (404 JSON).\n        return Invoice::findOrFail($id);\n    }\n}\n"
+        },
+        {
+          "path": "app/Services/RateClient.php",
+          "content": "<?php\n// app/Services/RateClient.php\ndeclare(strict_types=1);\n\nnamespace App\\Services;\n\nuse GuzzleHttp\\Client;\n\nfinal class RateClient\n{\n    public function eurToPln(): ?float\n    {\n        // CQ8: Guzzle has no timeout by default -- a hung rates API blocks the PHP-FPM worker.\n        $client = new Client(['base_uri' => 'https://rates.example.com']);\n        try {\n            $body = json_decode((string) $client->get('/eur-pln')->getBody(), true);\n            return (float) $body['rate'];\n        } catch (\\Throwable $e) {\n            // CQ8: swallowed -- no log, no rethrow; callers cannot tell \"no rate\" from \"API down\".\n            return null;\n        }\n    }\n}\n"
+        }
+      ]
     }
   ]
 }
