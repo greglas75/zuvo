@@ -26,8 +26,8 @@ Lanes switched on by an explicit flag, never by a key on disk: OpenRouter lanes 
 (`ZUVO_ADV_BYTEPLUS=1`), `glm` (`ZUVO_ADV_ZAI=1`), `openai-api` (gpt-6.2-sol, `ZUVO_ADV_OPENAI_API=1`),
 `anthropic-api` (`ZUVO_ADV_ANTHROPIC_API=1`), `qwen` (`ZUVO_ADV_QWEN=1`).
 
-**gpt-terra** (`gpt-6.2-sol` at effort `medium`, on the ChatGPT subscription; the name is historical) and **gpt-luna** (`gpt-6-luna` at `medium`) run through the `codex` CLI. Neither is in the
-default review roster; reach them with `--provider gpt-terra` / `--provider gpt-luna`. Blind audit adds gpt-terra as its OpenAI reviewer.
+**gpt-terra** (`gpt-6.2-sol` at effort `medium`, on the ChatGPT subscription; the name is historical) and **gpt-luna** (`gpt-6-luna` at `medium`) run through the `codex` CLI. With `ZUVO_ADV_OPENAI_API=1`
+gpt-terra shares the review modes' sol slot with `openai-api`: one of the two per run, drawn at random (since 2026-12-05). gpt-luna is only reached with `--provider gpt-luna`. Blind audit adds gpt-terra as its OpenAI reviewer.
 
 Old lane names (`agy`, `codex-5.3`, `codex-5.4`, `byteplus-alt`, `zai`, `openrouter-alt`, `openrouter-3`) are accepted everywhere as aliases;
 the table is in `docs/adversarial-providers.md`.
