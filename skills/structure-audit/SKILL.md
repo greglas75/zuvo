@@ -6,7 +6,8 @@ description: >
   exports, separation of concerns, file size distribution, dead code, complexity
   distribution, duplication, root organization, documentation, hotspots.
   Tool-driven with CodeSift primary and CLI fallbacks (cloc, knip, dep-cruiser,
-  jscpd, eslint, git mining). Flags: full (default), [path], --naming, --size,
+  jscpd, eslint, phpmd, deptrac, git mining); JS/TS, Python and PHP (Laravel,
+  Symfony, Yii2) aware. Flags: full (default), [path], --naming, --size,
   --dead-code, --duplication, --hotspots, --quick, --fix.
 category: Structure/SEO/GEO
 codesift_tools:
@@ -75,6 +76,7 @@ and report its actual independence or an unmet requirement.
 3. `../../rules/file-limits.md` -- Size limits for SA7 file categorization
 4. `../../shared/includes/run-logger.md` -- Run logging contract
 5. `../../shared/includes/retrospective.md` -- Retrospective protocol
+6. `../../shared/includes/php-stack.md` -- PHP scope, exclusions, tooling (READ when `composer.json` exists, else SKIP)
 
 Print the checklist:
 
@@ -85,6 +87,7 @@ CORE FILES LOADED:
   3. file-limits.md      -- [READ | MISSING -> use defaults: 300L service, 200L component]
   4. run-logger.md       -- [READ | MISSING -> STOP]
   5. retrospective.md    -- [READ | MISSING -> STOP]
+  6. php-stack.md        -- [READ when composer.json exists | SKIP]
 ```
 
 If file 1, 2, 4, or 5 is missing, STOP. File 3 has a documented fallback.
@@ -189,11 +192,13 @@ Detect language, framework, and project type from config files. Be restrictive -
 | Next.js | JS/TS AND `next` in package.json deps | SA1: App Router conventions, SA3: deep routes expected |
 | NestJS | TypeScript AND (`nest-cli.json` OR `@nestjs/core` in deps) | SA2: suffix conventions, SA1: module structure |
 | Python | `pyproject.toml` OR `requirements.txt` AND >5 `.py` files | SA9: radon, SA8: vulture, no knip/madge |
-| PHP | `composer.json` AND >5 `.php` files | SA9: phpmd, SA10: phpcpd |
+| PHP | `composer.json` AND >5 `.php` files (outside `vendor/`) | CodeSift `file_pattern="*.php"`; fallbacks phpmd / deptrac / jscpd if installed; knip/dep-cruiser/eslint = N/A; per-SA PHP rules in 3.10 |
+| Laravel / Symfony / Yii2 | PHP AND `laravel/framework` / `symfony/framework-bundle` / `yiisoft/yii2` in `composer.json` | SA1: framework layout is FRAMEWORK, not a mixed pattern (php-stack.md §3) |
 | Monorepo | `turbo.json` OR `nx.json` OR `pnpm-workspace.yaml` | SA1: per-package evaluation |
 | Generic | None of above | Grep-only analysis, JS/TS tools = N/A |
 
-**Ignore for detection:** files in `dist/`, `node_modules/`, `coverage/`, `.next/`, `__pycache__/`, `.venv/`, `.git/`.
+**Ignore for detection:** files in `dist/`, `node_modules/`, `coverage/`, `.next/`, `__pycache__/`, `.venv/`, `.git/`,
+and for PHP `vendor/`, `storage/`, `bootstrap/cache/`, `var/`, `runtime/`, `web/assets/` (php-stack.md §2).
 
 ### 0.3 Source Root and Code Scope
 
@@ -211,6 +216,7 @@ Two separate concepts:
 | `lib/` exists as main source dir | `lib/` |
 | `backend/` + `frontend/` | Per-app: `backend/src/` and `frontend/src/` |
 | `packages/*/src/` (monorepo) | Per-package |
+| PHP framework (Laravel / Symfony / Yii2 basic / Yii2 advanced) | the framework's code dirs from php-stack.md §3 (Laravel `app/` + `routes/` + `config/` + `database/` + `resources/views/`; Yii2 basic `controllers/`, `models/`, … at the root) |
 | None of above but code files at root | `.` (project root) |
 
 ### 0.3.1 Build Code File List (ALWAYS)
@@ -226,7 +232,9 @@ find "$CODE_SCOPE" -type f \( \
   -o -name "*.java" -o -name "*.rb" -o -name "*.swift" \) \
   -not -path "*/node_modules/*" -not -path "*/dist/*" -not -path "*/.next/*" \
   -not -path "*/coverage/*" -not -path "*/__pycache__/*" -not -path "*/.venv/*" \
-  -not -path "*/.git/*" \
+  -not -path "*/.git/*" -not -path "*/vendor/*" -not -path "*/storage/*" \
+  -not -path "*/bootstrap/cache/*" -not -path "*/var/cache/*" -not -path "*/runtime/*" \
+  -not -path "*/web/assets/*" \
   > "$CODE_FILE_LIST"
 
 CODE_FILE_COUNT=$(wc -l < "$CODE_FILE_LIST" 2>/dev/null || echo 0)
@@ -266,6 +274,11 @@ Run external tools. Save all outputs to `zuvo/audits/structure-audit-{YYYY-MM-DD
 
 **CodeSift is the primary engine.** Tools 1.2 (dead code), 1.4 (duplication), 1.5 (complexity) try CodeSift first. Phase 2 (hotspots) also uses CodeSift `analyze_hotspots` first. Fall back to CLI tools only if CodeSift is unavailable.
 
+**CodeSift file pattern:** use the detected stack's pattern in every CodeSift call below —
+`*.{ts,tsx}` for TypeScript, `*.{js,jsx}` for JavaScript, `*.py` for Python, `*.php` for PHP (drop
+results under the php-stack.md §2 paths). A `*.{ts,tsx}` pattern on a PHP repo returns nothing and
+must never be read as "no dead code / no clones / low complexity".
+
 **JS/TS tool gate (fallback tools only):** Fallback tools 1.2 (knip) and 1.3 (dep-cruiser) require BOTH: (a) `package.json` exists, AND (b) stack detected as JavaScript or TypeScript. Tool 1.1 (cloc) and 1.4 fallback (jscpd) are stack-agnostic.
 
 ### 1.1 cloc (ALWAYS -- uses code file list)
@@ -290,6 +303,12 @@ npx knip --reporter json
 ```
 Fallback: grep-based export tracing (MEDIUM confidence).
 
+**PHP fallback:** no knip equivalent. Grep each `class X` under `$CODE_SCOPE` for references
+(`X::`, `new X`, `X::class`, `use …\X;`, string service ids in `config/`) outside its own file —
+zero references = candidate (MEDIUM). Never count controllers, console commands, migrations, event
+listeners, jobs, policies or service providers as dead: the framework loads them by convention or
+config. If `vendor/bin/phpstan` exists with a dead-code extension configured, use its output.
+
 ### 1.3 dependency-cruiser (JS/TS only -- fallback tool)
 
 **Gate:** `package.json` exists AND JS/TS stack detected. Otherwise: `N/A`.
@@ -302,6 +321,10 @@ tr '\n' '\0' < "$CODE_DIR_LIST" | xargs -0 npx --yes dependency-cruiser \
 ```
 Feeds: SA6 (layer violations), SA8 (circular deps, orphans).
 **Verify output:** check for "modules.*cruised" or violation text. `0 modules cruised` = TOOL_EMPTY.
+
+**PHP:** if `deptrac.yaml` exists and `vendor/bin/deptrac` is installed, run
+`vendor/bin/deptrac analyse --formatter=json --no-progress` (read-only) for SA6 layer violations;
+otherwise SA6 uses the grep fitness rules in 3.10. Never install it from the audit.
 
 ### 1.4 Code Duplication (SA10)
 
@@ -336,11 +359,15 @@ Try in order, stop at first success:
 
 **Never use `--no-config-lookup` on `.ts`/`.tsx` files -- it cannot parse TypeScript without a parser config.**
 
+**PHP fallback:** `vendor/bin/phpmd <dirs> json codesize` if installed (cyclomatic complexity,
+NPath, long methods); otherwise the grep heuristic. `phpcpd` is abandoned — use jscpd (1.4) for PHP
+duplication.
+
 ### Tool Summary
 
 After all tools, print:
 ```
-Tools: cloc [OK/SKIP] | dead-code [CodeSift/knip/SKIP] | dep-cruiser [OK/SKIP] | duplication [CodeSift/jscpd/SKIP] | complexity [CodeSift/eslint/SKIP]
+Tools: cloc [OK/SKIP] | dead-code [CodeSift/knip/grep/SKIP] | dep-cruiser [OK/deptrac/SKIP] | duplication [CodeSift/jscpd/SKIP] | complexity [CodeSift/eslint/phpmd/SKIP]
 Code files scanned: [N] | Non-code excluded: [dirs]
 ```
 
@@ -467,6 +494,22 @@ Each grep hit is a CANDIDATE. Read surrounding context to verify.
 3. Check for docs/adr/ directory (if project >50 files)
 4. Check for OpenAPI/Swagger spec (if API project)
 5. Check for CONTRIBUTING.md (if >3 git contributors)
+
+### 3.10 PHP rules per dimension (when the PHP stack is detected)
+
+Apply on top of 3.1-3.9; where a rule below conflicts with the JS-shaped default, this wins.
+
+| SA | PHP rule |
+|----|----------|
+| SA1 | The framework skeleton (Laravel `app/Http/Controllers`, `app/Models`, …; Symfony `src/Controller`, `src/Entity`, `src/Repository`; Yii2 `controllers/`, `models/`, `views/`, advanced `common/frontend/backend/console`) is FRAMEWORK. Findings are what the team added: feature folders mixed with layer folders under `app/`, business logic dirs outside the PSR-4 root |
+| SA2 | PSR-4: class files are PascalCase and match the class name (mismatch = HIGH, it breaks autoload); tests `*Test.php`/`*Cest.php`; Laravel migrations `YYYY_MM_DD_HHMMSS_snake.php`, config files snake_case; Yii2 views and migrations (`m<date>_<time>_name.php`) are lowercase by convention. Different cases across these directory types are NOT mixed naming |
+| SA3 | Laravel `app/Http/Controllers/Api/V1/...` and Symfony bundle paths are framework depth; flag only team-made nesting |
+| SA4 | Centralized `tests/Unit` + `tests/Feature` (PHPUnit/Pest) or `tests/unit` + `tests/functional` (Codeception) is the PHP convention — not a colocation finding. Mixed = some tests in `tests/`, others next to source |
+| SA5 | Barrel exports: N/A (no `index.ts`). Import hygiene = `require`/`include` of project files instead of PSR-4 autoload, and `use` of classes that are never referenced (unused imports) |
+| SA6 | F1: queries in views (`DB::`, `->where(`, `::find(`, `->createCommand(`, `Yii::$app->db` inside `*.blade.php`, `*.twig`, Yii `views/`); F2: a controller calling another controller; F3: a model/service importing a controller or `Request`; F4: `Tests\` / `Faker` / factories used in `app/`/`src/`; F5: HTTP calls (`Http::`, Guzzle) from views; F6: `env()` / `getenv()` outside `config/` (Laravel returns null after `config:cache`); F7 unchanged |
+| SA7 | Categories: controller, model/entity, service, repository, job/command, view (`*.blade.php`, `*.twig`, Yii views), migration. Migrations and generated files (`_ide_helper.php`, Gii scaffolds left untouched) are excluded from size limits. A Yii2/Laravel "fat model" with >3x median LOC is the god-module check |
+| SA8 | Dead code via the PHP fallback above; circular deps = constructor-injection cycles (A needs B, B needs A), not `use`-statement cycles — PHP autoloads lazily |
+| SA11 | Root essentials for PHP: `composer.json`, `composer.lock` (apps), `artisan` / `bin/console` / `yii`, `phpunit.xml(.dist)`, `.env.example`; `.gitignore` must list `vendor/`, `.env`, and the framework cache dirs (`storage/*.key`, `var/`, `runtime/`, `web/assets/`) |
 
 ---
 
