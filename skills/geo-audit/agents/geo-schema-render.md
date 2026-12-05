@@ -161,8 +161,9 @@ Verify that JSON-LD is rendered server-side (present in initial HTML response), 
   `<script type="application/ld+json">@json($schema)</script>` (Blade: `@json` adds `JSON_HEX_TAG`
   and friends), `{{ schema|json_encode(constant('JSON_HEX_TAG') b-or constant('JSON_HEX_AMP'))|raw }}`
   (Twig) or `Json::htmlEncode($schema)` in a Yii view. A plain `{!! json_encode(...) !!}` or
-  `|json_encode|raw` is server-rendered (G-PASS here) but lets a `</script>` in any user-sourced
-  field break out of the tag: report it as an XSS note and never recommend that form;
+  `|json_encode|raw` is server-rendered (G-PASS here); PHP escapes `/` by default (`<\/script>`), but
+  with `JSON_UNESCAPED_SLASHES` (common for schema output) a `</script>` in a user-sourced field
+  breaks out of the tag — report that as an XSS note, and recommend the HEX-flag forms above;
   FAIL only when front-end JS (`resources/js`, `assets/`) injects it after load
 
 - PASS: JSON-LD is server-side rendered and present in initial HTML

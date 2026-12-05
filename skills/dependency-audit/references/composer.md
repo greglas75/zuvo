@@ -26,7 +26,7 @@ Also record:
 - the Composer version (`composer --version`). Below 2.4 there is no `composer audit`; below 2.7
   `audit` rejects `--abandoned`. On 2.4-2.6 drop `--abandoned=report` and read the abandoned flag
   from `composer outdated` instead. If `audit` still rejects an option, retry without `--locked`
-  when `vendor/` exists, else use osv-scanner on `composer.lock`. Mark D1 CVEs DEGRADED only when
+  when `vendor/` exists (that audits the installed set: say so, and note any lock drift from `validate`), else use osv-scanner on `composer.lock`. Mark D1 CVEs DEGRADED only when
   none of these ran, and name the Composer version in that line.
 - uncommitted changes to `composer.json` / `composer.lock` (`git status --porcelain -- composer.json composer.lock`).
   Audit the working tree as it is and write `Manifest state: dirty (uncommitted changes)` in the
@@ -49,12 +49,12 @@ Framework detection (for the D8 layers and the D3 false-positive rules):
 ```bash
 composer --version
 run_scanner composer audit --no-plugins --no-scripts --locked --format=json --abandoned=report \
-  || echo "DEGRADED: composer audit (option rejected, Composer < 2.7, or unreachable advisories) -- see the version fallback above"
+  || echo "composer audit failed (option rejected, Composer < 2.7, or unreachable advisories): apply the version fallback above; DEGRADED only if none of it runs"
 composer outdated --no-plugins --no-scripts --direct --locked --format=json \
   || composer outdated --no-plugins --no-scripts --direct --format=json   # older Composer: no --locked, needs vendor/
 composer licenses --no-plugins --no-scripts --locked --no-dev --format=json \
   || composer licenses --no-plugins --no-scripts --no-dev --format=json   # production set
-composer validate --no-plugins --no-scripts --no-check-publish --no-check-all || true # non-zero = drift found (D1.5), not a tool failure
+composer validate --no-plugins --no-scripts --no-check-publish --no-check-all; echo "validate exit=$?"   # non-zero = drift found (D1.5), not a tool failure
 run_scanner osv-scanner --format json --lockfile composer.lock || echo "DEGRADED: osv-scanner not installed"
 # Optional analysers: use only if already present, never install them
 ls vendor/bin/composer-unused vendor/bin/composer-require-checker vendor/bin/deptrac \

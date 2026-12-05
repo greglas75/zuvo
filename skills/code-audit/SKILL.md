@@ -299,7 +299,8 @@ find . \( -name "*.ts" -o -name "*.tsx" -o -name "*.js" -o -name "*.jsx" -o -nam
 PHP: CodeSift `name_pattern="*.php"`, the same exclusions (php-stack.md §2). Views (`*.blade.php`,
 `*.twig`, Yii `views/`) are templates, not production code for CQ scoring — audit them only for
 CAP6/CAP7 sinks, from their own list:
-`find . \( -name "*.blade.php" -o -name "*.twig" -o -path "*/views/*.php" \) ! -path "*/vendor/*" ! -path "*/storage/*"`.
+`find . \( -name "*.blade.php" -o -name "*.twig" -o -path "*/views/*.php" \) ! -path "*/vendor/*" ! -path "*/storage/*" ! -path "*/runtime/*" ! -path "*/var/cache/*"`,
+and drop those paths from the CQ file list (CodeSift `name_pattern="*.php"` includes them).
 
 If the file count exceeds 80 and `--deep` was not explicitly requested, auto-switch to `--quick` mode. An explicit `--deep` flag always takes precedence.
 
@@ -357,8 +358,8 @@ an exception reach the framework handler is CQ8 PASS — never score it 0 for "n
 CQ8=0 in PHP is:
 - `catch (\Throwable|\Exception $e) {}` or a catch that only returns `null`/`false`/`[]` without
   logging or rethrowing; `@`-suppressed calls (`@file_get_contents(...)`, `@$x->...`) on I/O;
-- an outbound call with no timeout: Guzzle `new Client()` without `timeout`/`connect_timeout` (its
-  default is no timeout) — judge the client's config, including a container-built client or a
+- an outbound call with no timeout: Guzzle `new Client()` without `timeout` (its default is no
+  timeout; `connect_timeout` alone bounds only the connect phase, not a slow response) — judge the client's config, including a container-built client or a
   per-request `['timeout' => …]` option, not only the `new Client()` line, `file_get_contents('http…')` / `curl_*` without `CURLOPT_TIMEOUT`, Symfony
   HttpClient without `timeout`/`max_duration` on a slow dependency; Laravel `Http::` already defaults
   to 30 s, so a missing `->timeout()` there is at most a note;

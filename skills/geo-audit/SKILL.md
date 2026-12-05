@@ -190,7 +190,7 @@ Also detect:
 
 **SEO/GEO files:**
 - `robots.txt` -- check `public/robots.txt`, `static/robots.txt`, or framework route (`src/pages/robots.txt.ts`, `app/robots.ts`)
-- `sitemap` -- check `public/sitemap*.xml`, `web/sitemap*.xml`, framework config (`@astrojs/sitemap` in config, `app/sitemap.ts`), or generated output; for PHP also a `sitemap.xml` route or a scheduled command that emits `<urlset>` (= found); `spatie/laravel-sitemap` / `presta/sitemap-bundle` / a Yii2 sitemap module in `composer.json` only says where to look, it is not a sitemap by itself
+- `sitemap` -- check `public/sitemap*.xml`, `web/sitemap*.xml`, framework config (`@astrojs/sitemap` in config, `app/sitemap.ts`), or generated output; for PHP also a `sitemap.xml` route or a scheduled command that produces a sitemap — `<urlset>` / `<sitemapindex>`, literal or from a sitemap package it calls (= found); `spatie/laravel-sitemap` / `presta/sitemap-bundle` / a Yii2 sitemap module in `composer.json` only says where to look, it is not a sitemap by itself
 - `llms.txt` -- check `public/llms.txt`, `static/llms.txt`, `web/llms.txt`
 - `llms-full.txt` -- check `public/llms-full.txt`, `static/llms-full.txt`
 

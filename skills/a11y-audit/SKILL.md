@@ -350,12 +350,12 @@ Helpers generate markup, so judge what they produce, not the raw tag count:
 
 | Check | Counts as present | Still a finding |
 |-------|-------------------|-----------------|
-| A5 labels | Symfony `form_row` / `form_label` (a bare `form_widget` renders no label: pair it with `form_label`); Yii2 `ActiveForm` `->field($model, 'x')` (renders `<label for>`); Laravel `<x-input-label for=…>` / Breeze/Jetstream components; `Html::activeLabel` | `->label(false)` / `'label' => false` with no `aria-label`; a bare `<input>` in Blade without `<label for>` |
+| A5 labels | Symfony `form_row` / `form_label` (a bare `form_widget` renders no label: pair it with `form_label`); Yii2 `ActiveForm` `->field($model, 'x')` (renders `<label for>`); Laravel `<x-input-label for=…>` / Breeze/Jetstream components; `Html::activeLabel` | `->label(false)` / `'label' => false` with no `aria-label`; a bare `<input>` in Blade with no `<label for>`, wrapping `<label>`, `aria-label` or `aria-labelledby` |
 | A6 alt text | `alt="{{ $post->title }}"`, Twig `alt="{{ … }}"`, Yii `Html::img($src, ['alt' => …])` | `Html::img($src)` with no `alt`; `alt=""` on an informative image; `alt="{{ $image->filename }}"` |
-| A9 lang | `<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">`, Twig `lang="{{ app.request.locale }}"`, Yii `lang="<?= Yii::$app->language ?>"` | layout `<html>` with no `lang` |
+| A9 lang (3.1.1) | `<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">`, Twig `lang="{{ app.request.locale }}"`, Yii `lang="<?= Yii::$app->language ?>"` | layout `<html>` with no `lang` |
 | A1 landmarks | landmarks in the layout (`resources/views/layouts/*.blade.php`, `templates/base.html.twig`, `views/layouts/main.php`) cover every page that extends it | a page that does not extend the layout and has no `<main>` |
 | A2/A3 interactivity | Livewire `wire:click` / Alpine `@click` on `<button>`; Alpine `x-trap`, `aria-expanded` bound with `:aria-expanded` | `wire:click` / `@click` / `x-on:click` on a `<div>`/`<span>` without `role` + `tabindex` + key handler |
-| A9 link text (2.4.4) | `__('…')`, `trans()`, `{{ 'key'\|trans }}`, `Yii::t()` link text | "click here" / "read more" in any locale file the links use |
+| A9 link text (2.4.4) | descriptive link text, read through the helper: resolve `__('…')`, `trans()`, `{{ 'key'\|trans }}`, `Yii::t()` keys in the locale files | "click here" / "read more" in the template or in any locale file the links use (a translation helper proves i18n, not descriptive text) |
 
 ### 1.3 Per-Component Scoring
 

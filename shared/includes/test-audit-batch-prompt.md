@@ -41,7 +41,8 @@ is the same, only the syntax differs:
 - AP25 (`.length` vs `toHaveLength`) has no PHP form: mark it N/A. AP27 in PHP is
   `assertGreaterThan(0, count($x))` / `assertNotEmpty($x)` when the fixture's exact count is known
   (should be `assertCount(N, $x)`).
-- AP28 skip: `markTestSkipped()`, `markTestIncomplete()`, `#[Group('skip')]`, Pest `->skip()`,
+- AP28 skip: `markTestSkipped()`, `markTestIncomplete()`, Pest `->skip()`, `#[Group('skip')]` only
+  when `phpunit.xml(.dist)` `<groups><exclude>` or the committed test command excludes that group,
   Codeception `$scenario->skip()` / `@skip`, with no ticket or expiry. Not AP28: a conditional
   environment guard (`if (!extension_loaded('redis')) { $this->markTestSkipped(...); }`,
   `#[RequiresPhpExtension]`) and Pest `->todo()` (a placeholder with no body, report under coverage).

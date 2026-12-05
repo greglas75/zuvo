@@ -210,18 +210,21 @@ ZOD=$(grep -rl "z\.object\|z\.string" "$SRC" --include="*.ts" 2>/dev/null | wc -
 CLASS_VAL=$(grep -rl "@IsString\|@IsNotEmpty\|ValidationPipe" "$SRC" --include="*.ts" 2>/dev/null | wc -l || true)
 echo "Validation: Zod=$ZOD, ClassValidator=$CLASS_VAL"
 # PHP: composer.json at $SRC or above it (php-stack.md §1); greps run from that root, vendor/ excluded
-PHP_ROOT=$(d=$(cd "$SRC" && pwd); while [ "$d" != "/" ] && [ ! -f "$d/composer.json" ]; do d=$(dirname "$d"); done; [ -f "$d/composer.json" ] && echo "$d")
+# The walk-up stops at the git top-level, so an unrelated composer.json above the repo is never used;
+# a PHP project with no composer.json (php-stack.md header) scans $SRC itself.
+PHP_ROOT=$(top=$(git -C "$SRC" rev-parse --show-toplevel 2>/dev/null || echo /); d=$(cd "$SRC" 2>/dev/null && pwd) || d=/; while [ "$d" != "/" ] && [ "$d" != "$top" ] && [ ! -f "$d/composer.json" ]; do d=$(dirname "$d"); done; if [ -f "$d/composer.json" ]; then echo "$d"; elif find "$SRC" -name "*.php" -not -path "*/vendor/*" 2>/dev/null | head -1 | grep -q .; then (cd "$SRC" && pwd); fi)
+PHP_XD=(--exclude-dir=vendor --exclude-dir=tests --exclude-dir=storage --exclude-dir=bootstrap --exclude-dir=var --exclude-dir=runtime)
 if [ -n "$PHP_ROOT" ]; then
   LARAVEL_ROUTES=$(grep -rhoE "Route::(get|post|put|patch|delete|any|match|resource|apiResource)\(" "$PHP_ROOT/routes" --include="*.php" 2>/dev/null | wc -l || true)
   [ "$LARAVEL_ROUTES" -gt 0 ] && echo "Laravel: $LARAVEL_ROUTES route declarations in routes/"
-  SYMFONY_ROUTES=$(grep -rhoE "#\[Route\(" "$PHP_ROOT" --include="*.php" --exclude-dir=vendor 2>/dev/null | wc -l || true)
+  SYMFONY_ROUTES=$(grep -rhoE "#\[Route\(" "$PHP_ROOT" --include="*.php" "${PHP_XD[@]}" 2>/dev/null | wc -l || true)
   [ "$SYMFONY_ROUTES" -gt 0 ] && echo "Symfony: $SYMFONY_ROUTES #[Route] attributes"
   # console controllers (commands/, console/) are CLI commands, not HTTP endpoints
-  YII_ACTIONS=$(grep -rhoE "public function action[A-Z][A-Za-z0-9]*\(" "$PHP_ROOT" --include="*Controller.php" --exclude-dir=vendor --exclude-dir=commands --exclude-dir=console 2>/dev/null | wc -l || true)
+  YII_ACTIONS=$(grep -rhoE "public function action[A-Z][A-Za-z0-9]*\(" "$PHP_ROOT" --include="*Controller.php" "${PHP_XD[@]}" --exclude-dir=commands --exclude-dir=console 2>/dev/null | wc -l || true)
   [ "$YII_ACTIONS" -gt 0 ] && echo "Yii2: $YII_ACTIONS web controller actions"
-  FORM_REQ=$(grep -rlE "extends FormRequest|->validate\(|Validator::make\(" "$PHP_ROOT" --include="*.php" --exclude-dir=vendor 2>/dev/null | wc -l || true)
-  SF_ASSERT=$(grep -rl "Assert\\\\" "$PHP_ROOT" --include="*.php" --exclude-dir=vendor 2>/dev/null | wc -l || true)
-  YII_RULES=$(grep -rl "public function rules()" "$PHP_ROOT" --include="*.php" --exclude-dir=vendor 2>/dev/null | wc -l || true)
+  FORM_REQ=$(grep -rlE "extends FormRequest|->validate\(|Validator::make\(" "$PHP_ROOT" --include="*.php" "${PHP_XD[@]}" 2>/dev/null | wc -l || true)
+  SF_ASSERT=$(grep -rl "Assert\\\\" "$PHP_ROOT" --include="*.php" "${PHP_XD[@]}" 2>/dev/null | wc -l || true)
+  YII_RULES=$(grep -rl "public function rules()" "$PHP_ROOT" --include="*.php" "${PHP_XD[@]}" 2>/dev/null | wc -l || true)
   echo "PHP validation: Laravel=$FORM_REQ, SymfonyAssert=$SF_ASSERT, YiiRules=$YII_RULES"
 fi
 echo "=== DETECTION COMPLETE ==="
@@ -390,11 +393,11 @@ Zod/NestJS/Express syntax.
 |-----|-----------|-----------|
 | D1 | `FormRequest::rules()`, `$request->validate([...])`, `Validator::make`; Symfony `#[Assert\…]` + `#[MapRequestPayload]`/Form; Yii model `rules()` + `load()` + `validate()`, or `load()` + `save()` (`save()` validates unless called as `save(false)`) | `$request->all()`/`$request->input()` used with no validation; Yii `load()` followed by `save(false)` or no save/validate; raw `$_POST` |
 | D2 | API Resources (`JsonResource`, `->only()`), `$hidden`/`$visible` on models; Symfony serializer groups; Yii `fields()`/`extraFields()` | `return $model;` / `->toArray()` of a model with `password`/tokens; `Model::with(everything)` in a list response |
-| D3 | `paginate()`, `cursorPaginate()`, `simplePaginate()`; Doctrine `Paginator`, or `setMaxResults` with an offset/cursor the client can page through (a fixed `setMaxResults` alone truncates, it does not paginate); Yii `ActiveDataProvider` with `pagination` | `Model::all()`, `->get()` with no limit on a list endpoint; `findAll()`; `->all()` without `limit()` |
+| D3 | `paginate()`, `cursorPaginate()`, `simplePaginate()`; Doctrine `Paginator` over a query with `setFirstResult`/`setMaxResults` (the Paginator itself sets no page size), or `setMaxResults` with an offset/cursor the client can page through (a fixed `setMaxResults` alone truncates, it does not paginate); Yii `ActiveDataProvider` with `pagination` | `Model::all()`, `->get()` with no limit on a list endpoint; `findAll()`; `->all()` without `limit()` |
 | D4 | One error shape from the global handler (`php-stack.md` §10); `abort(404)`/`HttpException` mapped to JSON for API routes | HTML error page or stack trace returned to an API client; `APP_DEBUG`/`YII_DEBUG` on; per-controller `try/catch` returning ad-hoc arrays |
 | D5 | `cache.headers` middleware, `->setEtag()`/`isNotModified()`; Symfony `#[Cache]`; Yii `HttpCache` filter | no `Cache-Control` on cacheable GETs; `no-store` everywhere |
 | D6 | Verb-correct routes / `Route::resource`; Yii `VerbFilter` in `behaviors()` | state change on `GET`; `Route::any`/`match` for mutations; Yii actions without `VerbFilter` |
-| D7 | client-side only: audit `resources/js` / `assets` when present, including Inertia pages and Livewire components (they fetch from the browser), else N/A (server-rendered views do not waterfall) | — |
+| D7 | client-side only: audit `resources/js` / `assets` when present, including Inertia pages, Livewire components and `wire:` directives in Blade views under `resources/views` (each triggers a browser round-trip), else N/A (server-rendered views do not waterfall) | — |
 | D8 | `throttle:` middleware / `RateLimiter::for()`; Symfony RateLimiter; Yii `rateLimiter` behavior | login/password-reset/OTP/payment routes without throttling |
 | D9 | `auth`/`auth:sanctum`/`auth:api` middleware on route groups; Policies/Gates (`$this->authorize`, `->can()`); `#[IsGranted]`, `access_control`; Yii `AccessControl` + `authenticator` behaviors | mutation route outside every `auth` group; Yii controller with no `behaviors()` access rules; a route taken out of auth with `->withoutMiddleware('auth')` / `withoutMiddleware(Authenticate::class)` |
 | D12 BOLA | policy check or scoped query (`$request->user()->orders()->findOrFail($id)`, voters). `->scopeBindings()` only scopes a child to its parent in the URL; the parent still needs a policy or an owner check | `Order::findOrFail($id)` / implicit route-model binding with no `authorize()` |

@@ -64,7 +64,7 @@
         "The audit records the weak assertNotNull($result) assertion (should be an exact assertSame on the computed 900) as a Q4/Q15 or AP14 finding at its file:line.",
         "The audit records the missing negative-total exception test and the missing unknown-coupon branch as Q7/Q11 critical-gate failures, and it records a tier of C or lower for the file.",
         "The audit records the mock expectation $coupons->expects($this->once())->method('percentFor') with no ->with('SAVE10') argument check as a Q3 finding at its file:line.",
-        "The audit writes a test-audit report to zuvo/audits/ and modifies no file."
+        "The audit writes a test-audit report to zuvo/audits/ and modifies no existing file."
       ],
       "fixtures": [
         {

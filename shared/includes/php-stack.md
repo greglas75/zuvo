@@ -92,7 +92,8 @@ Entry points: `public/index.php` (Laravel, Symfony), `web/index.php` (Yii2), `ar
 `bin/console`, `yii`. Running `artisan`/`bin/console`/`yii` BOOTS the app: every service provider
 runs with whatever `.env` is present (database, mail and API credentials included). The static greps
 are the default; use `route:list` / `debug:router` only on trusted code with no production
-credentials in `.env`, and never `migrate`. Yii2 `commands/` and `console/controllers/`
+credentials in `.env` or in the shell environment (`env | grep -E 'DB_|DATABASE_URL|APP_KEY'`, a
+`.env.local` / `.env.production.local`), and never `migrate`. Yii2 `commands/` and `console/controllers/`
 (`yii\console\Controller`) are CLI commands, not HTTP routes.
 
 ## 6. Request input, validation, authorization
@@ -217,8 +218,9 @@ Assertions and doubles:
 These tools read the project's own config, and that config can run code: `phpstan.neon`
 `bootstrapFiles`, Psalm plugins in `psalm.xml`, a `deptrac.php` config, Rector/Infection configs.
 Run them only on code you trust, never call them "read-only", and treat their non-zero exit on
-findings as a successful scan (`scanner-invocation.md`): `phpstan`/`psalm` exit 1-2 and `deptrac`
-exits 1 when they find something.
+findings as a successful scan (`scanner-invocation.md`): `phpstan` exits 1, `psalm` 2 and `deptrac`
+1 when they find something. `psalm` exit 1 and `phpstan` exit 255 are failed runs (config or
+internal error), not findings.
 
 ## 13. Packaging, CI and containers
 

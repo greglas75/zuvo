@@ -237,11 +237,13 @@ rule_ids: `K2-root-user`, `K2-privileged`, `K2-no-cap-drop`, `K2-no-new-privileg
 | No hardcoded creds | secrets via runtime env / manager | literal password/token in Dockerfile | CRITICAL |
 
 K3 only flags ENV/ARG whose NAME matches secret patterns (`*KEY*`, `*SECRET*`, `*TOKEN*`,
-`*PASSWORD*`, `*CRED*`, and the auth forms `*_AUTH`, `*AUTH_TOKEN*`, `COMPOSER_AUTH`, `NPM_AUTH`),
+`*PASSWORD*`, `*CRED*`, and the auth forms `*_AUTH`, `*AUTH_TOKEN*`, `*AUTHORIZATION*`, `COMPOSER_AUTH`, `NPM_AUTH`),
 never benign build config (`VERSION`, `NODE_ENV`, `APP_ENV`, `COMPOSER_NO_DEV`,
-`COMPOSER_ALLOW_SUPERUSER`) and never names that only contain the letters "auth" (`AUTHOR`,
+`COMPOSER_ALLOW_SUPERUSER`) and never other names that merely contain the letters "auth" (`AUTHOR`,
 `AUTH_DRIVER`, `OAUTH_PROVIDER`). An auth-named ENV/ARG is a K3 finding only when it carries a
-literal value, not a build-time `--mount=type=secret` or an empty ARG. PHP images: a
+literal value, or when an auth-named ARG (even one declared empty, filled by `--build-arg`) is
+read in a `RUN` — build args stay in the image history. Only a BuildKit `--mount=type=secret` is
+safe. PHP images: a
 `COPY auth.json` / `COPY .env` into a layer, or `composer config http-basic…`/`github-oauth…` with a
 literal in a `RUN`, is a baked secret; `RUN --mount=type=secret,id=composer_auth,env=COMPOSER_AUTH
 composer install` is the safe form. Critical gate: any secret baked into the image, OR a blind `COPY . .` with no `.dockerignore`

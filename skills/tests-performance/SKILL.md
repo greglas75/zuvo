@@ -151,24 +151,30 @@ Run the full test suite 3 times. The first run warms caches; use the median of a
 | Vitest | `rt --light npx vitest run --reporter=json` | JSON includes per-file duration |
 | Jest | `rt --light npx jest --json` | JSON includes testResults[].perfStats |
 | pytest | `python -m pytest --durations=0 -q` | --durations=0 lists all test times |
-| PHPUnit | `rt --light env XDEBUG_MODE=off vendor/bin/phpunit --no-coverage --log-junit memory/tests-performance.run<N>.junit.xml` | JUnit XML: `<testsuite file=… time=…>` per class/file, `<testcase time=…>` per test |
-| Pest | `rt --light env XDEBUG_MODE=off vendor/bin/pest --no-coverage --log-junit memory/tests-performance.run<N>.junit.xml` | same JUnit XML |
-| Codeception | `rt --light env XDEBUG_MODE=off vendor/bin/codecept run --xml` | JUnit XML in `tests/_output/report.xml` (or the configured `output` dir): copy it to `memory/tests-performance.run<N>.junit.xml` after each run, since the next run overwrites it |
+| PHPUnit | `rt --light env XDEBUG_MODE=off vendor/bin/phpunit --no-coverage --log-junit "memory/tests-performance.run$N.junit.xml"` | JUnit XML: `<testsuite file=… time=…>` per class/file, `<testcase time=…>` per test |
+| Pest | `rt --light env XDEBUG_MODE=off vendor/bin/pest --no-coverage --log-junit "memory/tests-performance.run$N.junit.xml"` | same JUnit XML |
+| Codeception | `rt --light env XDEBUG_MODE=off vendor/bin/codecept run --xml` | JUnit XML in `tests/_output/report.xml` (or the configured `output` dir): copy it to `memory/tests-performance.run$N.junit.xml` after each run (check its mtime is newer than the run's start), since the next run overwrites it |
 
 **PHP database guard (before the first run).** A Laravel suite with `RefreshDatabase` /
 `DatabaseMigrations` runs `migrate:fresh` against whatever `phpunit.xml` `<php><env>` and `.env.testing`
-/ `.env` point at; Symfony/Yii2 fixtures purge tables the same way. Read the effective
-`DB_CONNECTION` / `DB_DATABASE` / `DATABASE_URL` for the test run: run the suite only when it is
-sqlite (`:memory:` or a file), a database whose name says test (`*_test`, `testing`), or a
-throwaway container. Anything else — or a value you cannot resolve — STOP and ask; never baseline
-against a database that might hold real data.
+/ `.env` point at; Symfony/Yii2 fixtures purge tables the same way. Resolve the
+`DB_CONNECTION` / `DB_DATABASE` / `DATABASE_URL` the test process will actually open: `phpunit.xml`
+`<env … force="true">` wins, then variables already set in the shell, then `.env.testing`, then
+`.env`; Laravel's cached `bootstrap/cache/config.php` overrides all of them, so if it exists treat
+the value as unresolved. Run the suite only when it is sqlite `:memory:`, a sqlite file that only
+the test config names (never the `.env` database, e.g. `database/database.sqlite`), a database whose
+name says test (`*_test`, `testing`) on a local or throwaway server, or a throwaway container.
+Anything else — or a value you cannot resolve — STOP and ask; never baseline against a database
+that might hold real data.
 
 PHP baseline needs `vendor/`. If it is absent, do not run `composer install` on your own (it runs
 plugins and scripts): ask once, or fall back to `--no-run` and say the baseline was not measured.
 Measure with coverage off and Xdebug off (`XDEBUG_MODE=off`) unless the project's normal run uses them —
 record which, since Xdebug alone can double the time.
 
-Redirect stderr to `memory/tests-performance.stderr.log` for diagnostic review. Create `memory/` first if needed.
+`$N` is the run number (1-3). Before run 1, create `memory/` and delete old
+`memory/tests-performance.run*.junit.xml`, so a stale file is never read as this run's result.
+Redirect stderr to `memory/tests-performance.stderr.log` for diagnostic review.
 
 ### Baseline Summary
 
@@ -191,9 +197,10 @@ If stddev exceeds 15% of median, mark as UNSTABLE with warning.
 
 Save to `memory/tests-performance-baseline.<runner>.json` in the project root. If `memory/` does not exist, create it.
 PHP runners produce JUnit XML, one file per run (`memory/tests-performance.run<N>.junit.xml`).
-Convert them into the same baseline JSON: total time per run from the root `<testsuite time=…>`,
-the median across runs, and per-file durations from each `<testsuite file=… time=…>` (median per
-file). Phase 3.1 and Phase 5 read that JSON, never the XML.
+Convert them into the same baseline JSON: total time per run from the outermost element that
+carries `time` (`<testsuites>` or the root `<testsuite>`), the median across runs, and per-file
+durations from each `<testsuite file=… time=…>` — or, when no suite has `file`, the sum of
+`<testcase time>` grouped by the testcase's `file` (median per file). Phase 3.1 and Phase 5 read that JSON, never the XML.
 
 **If argument is `baseline`: stop here. Print baseline summary and exit.**
 

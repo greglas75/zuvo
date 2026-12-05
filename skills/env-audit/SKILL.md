@@ -246,7 +246,8 @@ Does the app fail fast on missing or invalid configuration?
   a boot-time check in a service provider (`throw_if(empty(config('services.x.key')))`, an
   `AppServiceProvider::boot()` assertion); Symfony typed env processors (`%env(int:X)%`, `%env(bool:X)%`,
   `%env(json:X)%`) with no `.env` default for the required var — Symfony throws
-  `EnvNotFoundException` instead of running with an empty value (`%env(require:X)%` is NOT a
+  `EnvNotFoundException` instead of running with an empty value (at boot only when the parameter is
+  read while the container is built or warmed up; a lazily injected one fails on first use, so say which) (`%env(require:X)%` is NOT a
   required-var check: it `require`s the PHP file whose path the var holds); Yii2 config that throws when
   `getenv()` returns `false`. Laravel has no built-in required-env check: a Laravel app with none of
   the above IS an ENV3 finding (it starts and fails at first use), state it as such.

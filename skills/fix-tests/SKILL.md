@@ -307,8 +307,12 @@ Group affected files into batches of 5. Process each batch:
 ## Step 5: Verify
 
 Run the modified test files. PHP: apply the database guard first — a `RefreshDatabase` /
-`DatabaseMigrations` test wipes whatever database `phpunit.xml` / `.env.testing` / `.env` names. Run
-only against sqlite, a `*_test`/`testing` database or a throwaway container; otherwise STOP and ask.
+`DatabaseMigrations` test wipes whatever database `phpunit.xml` / `.env.testing` / `.env` names. Resolve the
+database the test process will open (`phpunit.xml` `<env force="true">`, shell variables,
+`.env.testing`, `.env`; a cached `bootstrap/cache/config.php` overrides them, so treat that as
+unresolved). Run only against sqlite `:memory:`, a sqlite file only the test config names (never
+the `.env` one), a `*_test`/`testing` database on a local or throwaway server, or a throwaway
+container; otherwise STOP and ask.
 
 ```bash
 [test runner] [modified test files]

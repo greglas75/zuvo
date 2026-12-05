@@ -272,7 +272,7 @@ Yii2 `action*()` methods + `urlManager` rules, plain PHP files under the web roo
 (`app/Jobs`, Messenger handlers), console commands and webhook controllers. A PHP project with
 N=0 is an inventory failure, never a static frontend — unless it is a library or a CLI-only
 package (`"type": "library"` / no `public/`, `web/` or front controller, only `bin/` scripts):
-then record the CLI commands as N, or N=0 with that reason.
+then its `bin/` commands are N; N=0 only for a library with no `bin/` script, recorded with that reason.
 
 ### 0.2c PHP security checks (Laravel / Symfony / Yii2 / plain PHP)
 
@@ -300,7 +300,7 @@ which gitleaks 2>/dev/null && echo "GITLEAKS: available" || echo "GITLEAKS: not 
 npm --version 2>/dev/null && echo "NPM: available"
 which pip-audit 2>/dev/null && echo "PIP-AUDIT: available"
 [ -f composer.json ] && which composer >/dev/null 2>&1 && echo "COMPOSER: available (composer audit --no-plugins --no-scripts --locked)"
-[ -x vendor/bin/psalm ] && echo "PSALM: available (taint analysis: vendor/bin/psalm --taint-analysis; loads psalm.xml plugins, trusted code only; exit 1-2 = findings)"
+[ -x vendor/bin/psalm ] && echo "PSALM: available (taint analysis: vendor/bin/psalm --taint-analysis; loads psalm.xml plugins, trusted code only; exit 2 = findings, exit 1 = failed run)"
 ```
 
 Semgrep available: run in Phase 2. Not available: grep-based analysis sufficient. Note in report as `Status: STANDARD (grep-based)`. No score penalty.

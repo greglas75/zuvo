@@ -226,8 +226,11 @@ Build a canonical file list as the single source of truth for all tools and anal
 ```bash
 CODE_FILE_LIST="/tmp/structure-audit-code-files.txt"
 # PHP framework output dirs: excluded only in a PHP project (a JS app may own a real storage/ dir)
-PHP_EXCL=(); [ -f composer.json ] && PHP_EXCL=(-not -path "*/storage/*" -not -path "*/bootstrap/cache/*" \
-  -not -path "*/var/cache/*" -not -path "*/runtime/*" -not -path "*/web/assets/*")
+PHP_EXCL=()
+if [ -f composer.json ] || find "$CODE_SCOPE" -name "*.php" -not -path "*/vendor/*" 2>/dev/null | head -1 | grep -q .; then
+  PHP_EXCL=(-not -path "*/storage/*" -not -path "*/bootstrap/cache/*" -not -path "*/var/cache/*" \
+    -not -path "*/runtime/*" -not -path "*/web/assets/*" -not -path "*/public/build/*")
+fi
 
 find "$CODE_SCOPE" -type f \( \
   -name "*.ts" -o -name "*.tsx" -o -name "*.js" -o -name "*.jsx" \
@@ -324,8 +327,9 @@ Feeds: SA6 (layer violations), SA8 (circular deps, orphans).
 **Verify output:** check for "modules.*cruised" or violation text. `0 modules cruised` = TOOL_EMPTY.
 
 **PHP:** if `deptrac.yaml` exists and `vendor/bin/deptrac` is installed, run
-`vendor/bin/deptrac analyse --formatter=json --no-progress` (trusted code only: a `deptrac.php` config runs code; exit 1 = violations found, not a tool failure) for SA6 layer violations;
-otherwise SA6 uses the grep fitness rules in 3.10. Never install it from the audit.
+`vendor/bin/deptrac analyse --formatter=json --no-progress` (exit 1 = violations found, not a tool failure) for SA6 layer violations — only on a checkout the user
+owns or trusts, since the binary and a `deptrac.php` config run the repo's code; on any other checkout,
+or when unsure, SA6 uses the grep fitness rules in 3.10. Never install it from the audit.
 
 ### 1.4 Code Duplication (SA10)
 
