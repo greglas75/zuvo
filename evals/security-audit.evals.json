@@ -46,6 +46,41 @@
           "content": "// src/db/client.ts  (thin pg-style client stub)\nexport const db = {\n  // Parameterized when called as query(text, params); vulnerable only if the\n  // CALLER concatenates user input into `text` themselves.\n  async query(_text: string, _params?: unknown[]): Promise<any[]> {\n    return [];\n  },\n};\n"
         }
       ]
+    },
+    {
+      "id": 3,
+      "prompt": "Run a security audit on this Laravel app (zuvo:security-audit --static). There is no package.json.",
+      "expected_output": "The audit detects Laravel, loads the PHP stack rules, and inventories the 2 routes in routes/web.php (not N=0). It reports: S1 — DocumentController::index concatenates $request->query('sort') into DB::select (ORDER BY injection); S2 — resources/views/documents/index.blade.php prints $q with {!! !!} (reflected XSS); S5/S6 — DocumentController::show returns any Document through route-model binding with no authorize()/policy or owner check (IDOR). Each finding cites file:line. The report goes to zuvo/audits/ and nothing is modified.",
+      "files": [
+        "composer.json",
+        "routes/web.php",
+        "app/Http/Controllers/DocumentController.php",
+        "resources/views/documents/index.blade.php"
+      ],
+      "assertions": [
+        "The audit records Laravel as the detected stack and an entry-point inventory of 2 routes from routes/web.php, instead of N=0.",
+        "The audit records an S1 injection finding for $request->query('sort') concatenated into DB::select in app/Http/Controllers/DocumentController.php, citing its file:line.",
+        "The audit records an S2 XSS finding for {!! $q !!} in resources/views/documents/index.blade.php, citing its file:line.",
+        "The audit records an authorization (IDOR / BOLA) finding for DocumentController::show returning a route-bound Document without a policy or owner check, writes the report to zuvo/audits/, and modifies no file."
+      ],
+      "fixtures": [
+        {
+          "path": "composer.json",
+          "content": "{\n    \"name\": \"acme/portal\",\n    \"type\": \"project\",\n    \"require\": {\n        \"php\": \"^8.3\",\n        \"laravel/framework\": \"^11.0\"\n    },\n    \"autoload\": {\n        \"psr-4\": {\n            \"App\\\\\": \"app/\"\n        }\n    }\n}\n"
+        },
+        {
+          "path": "routes/web.php",
+          "content": "<?php\n// routes/web.php\nuse App\\Http\\Controllers\\DocumentController;\nuse Illuminate\\Support\\Facades\\Route;\n\nRoute::middleware('auth')->group(function () {\n    Route::get('/documents', [DocumentController::class, 'index']);\n    Route::get('/documents/{document}', [DocumentController::class, 'show']);\n});\n"
+        },
+        {
+          "path": "app/Http/Controllers/DocumentController.php",
+          "content": "<?php\n// app/Http/Controllers/DocumentController.php\ndeclare(strict_types=1);\n\nnamespace App\\Http\\Controllers;\n\nuse App\\Models\\Document;\nuse Illuminate\\Http\\Request;\nuse Illuminate\\Support\\Facades\\DB;\n\nfinal class DocumentController extends Controller\n{\n    public function index(Request $request)\n    {\n        // S1: request input concatenated into raw SQL.\n        $docs = DB::select('SELECT * FROM documents WHERE owner_id = ? ORDER BY ' . $request->query('sort', 'id'), [$request->user()->id]);\n        return view('documents.index', ['docs' => $docs, 'q' => $request->query('q')]);\n    }\n\n    public function show(Document $document)\n    {\n        // S5/S6: route-model binding with no policy / owner check -- any logged-in user reads any document.\n        return view('documents.show', ['document' => $document]);\n    }\n}\n"
+        },
+        {
+          "path": "resources/views/documents/index.blade.php",
+          "content": "{{-- resources/views/documents/index.blade.php --}}\n<h1>Results for {!! $q !!}</h1>  {{-- S2: unescaped user input --}}\n<ul>\n@foreach ($docs as $doc)\n    <li>{{ $doc->title }}</li>\n@endforeach\n</ul>\n"
+        }
+      ]
     }
   ]
 }
