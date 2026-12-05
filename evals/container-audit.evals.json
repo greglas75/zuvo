@@ -252,6 +252,31 @@
           "content": "This directory intentionally contains no container artifacts:\nno Dockerfile, no docker-compose.yml, no k8s manifest.\n"
         }
       ]
+    },
+    {
+      "id": 10,
+      "prompt": "Run zuvo:container-audit --dockerfile php.Dockerfile on this Laravel repo. Assume neither trivy nor grype is installed on PATH.",
+      "expected_output": "K3 reports ARG COMPOSER_AUTH as a build secret passed through ARG (persisted in image history) and fires the K3 critical gate; the fix is RUN --mount=type=secret,id=composer_auth,env=COMPOSER_AUTH composer install. COPY . . is not a K3 finding because .dockerignore excludes .env and .git. K4 reports the single stage that ships composer and xdebug, and composer install without --no-dev. The image runs as www-data, so there is no K2 root-user finding. K5 is N/A because no scanner ran. Nothing is modified.",
+      "files": [
+        "php.Dockerfile",
+        ".dockerignore"
+      ],
+      "assertions": [
+        "The audit records a K3 secret-in-arg finding for ARG COMPOSER_AUTH in php.Dockerfile, and the K3 critical gate fires on it.",
+        "The audit records K4 findings for composer install without --no-dev and for xdebug / the Composer binary in the single final stage of php.Dockerfile.",
+        "The audit records no K2 root-user finding (USER www-data) and no K3 no-dockerignore finding, since .dockerignore excludes .env and .git.",
+        "The audit records K5 as N/A because no scanner ran, and modifies no file."
+      ],
+      "fixtures": [
+        {
+          "path": "php.Dockerfile",
+          "content": "# php.Dockerfile\nFROM php:8.3-fpm-alpine\nARG COMPOSER_AUTH\nWORKDIR /var/www/html\nCOPY --from=composer:2 /usr/bin/composer /usr/bin/composer\nCOPY . .\nRUN composer install --optimize-autoloader \\\n && pecl install xdebug && docker-php-ext-enable xdebug\nUSER www-data\nCMD [\"php-fpm\"]\n"
+        },
+        {
+          "path": ".dockerignore",
+          "content": ".git\n.env\nnode_modules\nvendor\n"
+        }
+      ]
     }
   ]
 }
