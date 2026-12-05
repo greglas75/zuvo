@@ -48,6 +48,46 @@
           "content": "// src/data/client.ts  (thin ORM-style client stub)\nexport const db = {\n  user: {\n    async findUnique(_args: { where: { id: string } }): Promise<unknown> { return null; },\n    async findMany(_args?: unknown): Promise<unknown[]> { return []; },\n  },\n  order: {\n    async findMany(_args?: unknown): Promise<unknown[]> { return []; },\n  },\n  // Tagged-template raw query (parameterized/safe).\n  async $queryRaw(_strings: TemplateStringsArray, ..._values: unknown[]): Promise<unknown[]> { return []; },\n  // Unsafe raw query (caller-built string — injection sink).\n  async $queryRawUnsafe(_sql: string): Promise<unknown[]> { return []; },\n};\n"
         }
       ]
+    },
+    {
+      "id": 3,
+      "prompt": "Run a database audit on this Laravel app (zuvo:db-audit). It is deployed as PHP-FPM; there is no package.json.",
+      "expected_output": "The audit detects Eloquent on MySQL with a PHP-FPM deployment. DB4 is judged by the PHP-FPM rules: the absence of an application-level connection pool is recorded as the normal shared-nothing state, not a finding, and the DB4 critical gate does not fire for it. The audit reports: DB1 — an N+1 in ReportController::index (the $order->customer relation is read in a loop with no ->with('customer')), which fires the DB1 gate; DB12 — DB::select() built by concatenating $request->input('ref') in ReportController::search (SQL injection), which fires the DB12 gate. Each finding cites file:line. The report goes to zuvo/audits/ and no file is modified.",
+      "files": [
+        "composer.json",
+        "Dockerfile",
+        "config/database.php",
+        "app/Http/Controllers/ReportController.php",
+        "app/Models/Order.php"
+      ],
+      "assertions": [
+        "The audit records Eloquent as the ORM and PHP-FPM as the deployment, and records no DB4 'no connection pooling' finding: the DB4 critical gate is not marked failed for the missing pool.",
+        "The audit records a DB1 N+1 finding for $order->customer->name read inside the foreach in app/Http/Controllers/ReportController.php without ->with('customer'), citing its file:line.",
+        "The audit records a DB12 finding for the DB::select() query concatenated with $request->input('ref') in app/Http/Controllers/ReportController.php, citing its file:line, and marks the overall grade FAIL on the DB1/DB12 gates.",
+        "The audit writes a db-audit report to zuvo/audits/ and modifies no file."
+      ],
+      "fixtures": [
+        {
+          "path": "composer.json",
+          "content": "{\n    \"name\": \"acme/orders\",\n    \"type\": \"project\",\n    \"require\": {\n        \"php\": \"^8.3\",\n        \"laravel/framework\": \"^11.0\"\n    },\n    \"autoload\": {\n        \"psr-4\": {\n            \"App\\\\\": \"app/\"\n        }\n    }\n}\n"
+        },
+        {
+          "path": "Dockerfile",
+          "content": "# Dockerfile\nFROM php:8.3-fpm\nRUN docker-php-ext-install pdo_mysql\nCOPY . /var/www/html\n"
+        },
+        {
+          "path": "config/database.php",
+          "content": "<?php\n// config/database.php\nreturn [\n    'default' => env('DB_CONNECTION', 'mysql'),\n    'connections' => [\n        'mysql' => [\n            'driver' => 'mysql',\n            'host' => env('DB_HOST', '127.0.0.1'),\n            'database' => env('DB_DATABASE', 'orders'),\n            'username' => env('DB_USERNAME', 'app'),\n            'password' => env('DB_PASSWORD', ''),\n        ],\n    ],\n];\n"
+        },
+        {
+          "path": "app/Http/Controllers/ReportController.php",
+          "content": "<?php\n// app/Http/Controllers/ReportController.php\ndeclare(strict_types=1);\n\nnamespace App\\Http\\Controllers;\n\nuse App\\Models\\Order;\nuse Illuminate\\Http\\Request;\nuse Illuminate\\Support\\Facades\\DB;\n\nfinal class ReportController extends Controller\n{\n    public function index()\n    {\n        $rows = [];\n        // DB1: N+1 -- one customer query per order (no ->with('customer')).\n        foreach (Order::latest()->limit(200)->get() as $order) {\n            $rows[] = [$order->id, $order->customer->name];\n        }\n        return $rows;\n    }\n\n    public function search(Request $request)\n    {\n        // DB12: SQL built by string concatenation from request input.\n        return DB::select(\"SELECT * FROM orders WHERE reference = '\" . $request->input('ref') . \"'\");\n    }\n}\n"
+        },
+        {
+          "path": "app/Models/Order.php",
+          "content": "<?php\n// app/Models/Order.php\ndeclare(strict_types=1);\n\nnamespace App\\Models;\n\nuse Illuminate\\Database\\Eloquent\\Model;\nuse Illuminate\\Database\\Eloquent\\Relations\\BelongsTo;\n\nfinal class Order extends Model\n{\n    public function customer(): BelongsTo\n    {\n        return $this->belongsTo(Customer::class);\n    }\n}\n"
+        }
+      ]
     }
   ]
 }

@@ -78,6 +78,7 @@ CORE FILES LOADED:
   1. ../../shared/includes/codesift-setup.md      -- [READ | MISSING -> STOP]
   2. ../../shared/includes/env-compat.md           -- [READ | MISSING -> STOP]
   3. ../../shared/includes/run-logger.md           -- [READ | MISSING -> STOP]
+  4. ../../shared/includes/php-stack.md            -- [READ when composer.json exists | SKIP] (§9 ORM/migrations/connections)
 ```
 
 **Deferred (lazy load):**
@@ -258,7 +259,15 @@ If not resolved by `analyze_project`:
 | `knexfile.*` or `knex` in deps | Knex |
 | `settings.py` with `DATABASES` | Django ORM |
 | `sqlalchemy` in requirements | SQLAlchemy |
+| `laravel/framework` in `composer.json`, `app/Models/*` `extends Model` | Eloquent |
+| `doctrine/orm` in `composer.json`, `#[ORM\Entity]` | Doctrine |
+| `yiisoft/yii2` in `composer.json`, `extends ActiveRecord` | Yii2 ActiveRecord |
 | Raw `pg`/`mysql2` without ORM | Raw SQL client |
+| `new PDO(` / `mysqli_connect(` without an ORM | Raw PDO / mysqli |
+
+For the PHP ORMs, read every DB dimension through `php-stack.md` §9 (eager loading, batching,
+unbounded reads, raw SQL, migrations, transactions) — a dimension is never N/A only because its
+examples name Prisma/TypeORM.
 
 ### 0.2 Database Engine Detection
 
@@ -291,6 +300,8 @@ If not resolved by `analyze_project`:
 | `wrangler.toml` | Serverless (Cloudflare Workers) |
 | `serverless.yml` | Serverless (AWS Lambda) |
 | `Dockerfile`, `docker-compose` | Containerized |
+| `php-fpm` / `php:*-fpm` image / `www.conf` / Apache `mod_php` (PHP without a worker server) | **PHP-FPM (shared-nothing)** |
+| `laravel/octane`, `.rr.yaml` / `spiral/roadrunner`, `swoole`, FrankenPHP worker mode | **PHP long-running workers** |
 | None of above | Traditional |
 
 Print detection results:
@@ -298,9 +309,9 @@ Print detection results:
 ```
 DB AUDIT STACK
 ------------------------------------
-ORM:       [Prisma / TypeORM / Drizzle / Django / SQLAlchemy / Raw SQL]
+ORM:       [Prisma / TypeORM / Drizzle / Django / SQLAlchemy / Eloquent / Doctrine / Yii2 AR / Raw SQL]
 Engine:    [PostgreSQL / MySQL / SQLite / MongoDB]
-Deploy:    [Serverless / Container / Traditional]
+Deploy:    [Serverless / Container / Traditional / PHP-FPM / PHP workers]
 Scope:     [full / path / file]
 Dims:      [DB1-DB13 / subset]
 CodeSift:  [full-parser / text-stub / unavailable]
@@ -644,7 +655,18 @@ Critical gate: N+1 in hot path → triggers FAIL. The gate fires on that FINDING
 
 Critical gate: no pooling → triggers FAIL. The gate fires on that FINDING; a DB4 score of 0 also fires it but is not required.
 
-### DB5: Transaction Safety -- Weight 12, Max 12, Critical Gate
+**PHP-FPM (shared-nothing):** each request runs in a fresh worker that opens one connection lazily
+and drops it at the end of the request. There is no application-level pool and none is expected, so
+"no connection pooling" is **not** a DB4 finding and does **not** fire the DB4 gate for a PHP-FPM /
+mod_php deployment. Judge DB4 on these instead:
+
+| Check | Good | Bad | Severity |
+|-------|------|-----|----------|
+| Worker × connection budget | `pm.max_children` (× app servers, + queue workers) stays below the DB `max_connections`, or an external pooler (PgBouncer, ProxySQL, RDS Proxy) sits in front | `max_children` × servers above `max_connections` → "Too many connections" under load | HIGH (CRITICAL when the config shows it is already exceeded) |
+| Persistent connections | `PDO::ATTR_PERSISTENT` off, or on with a reason and no session state (`SET`, temp tables, open transactions) left on the connection | persistent connections with per-request `SET`/transactions leaking between requests | HIGH |
+| Connection per call | one connection per request through the framework's `db` component / `DB::connection()` | `new PDO(...)` / `mysqli_connect()` inside a loop, a helper or every method call | CRITICAL (this is the PHP form of "new client per request" and does fire the gate) |
+| Long-running workers | Octane/RoadRunner/Swoole and queue workers reconnect on "server has gone away" and are recycled (`--max-jobs` / `--max-time`, `queue:restart` on deploy) | workers that keep a dead or ever-growing set of connections | HIGH |
+: Transaction Safety -- Weight 12, Max 12, Critical Gate
 
 | Check | Good | Bad | Severity |
 |-------|------|-----|----------|
@@ -836,6 +858,7 @@ Mark Phase 3 as SKIPPED.
 | Missing index | Table known to be small (< 1000 rows, documented) |
 | No indexes in ORM | External index scripts found (use external inventory for scoring) |
 | No connection pool | Using managed service that pools for you (Neon, Supabase, PlanetScale, Cockroach Cloud — see Phase 0.2) |
+| No connection pool | PHP-FPM / mod_php request model (shared-nothing): judge DB4 by the PHP-FPM table instead |
 | Raw SQL flagged | Uses tagged template `$queryRaw` (safe, parameterized) |
 
 **Anti-noise rule for await-in-loop:** If `search_patterns(pattern="await-in-loop")` returns more than 10 hits, do NOT report each one as a finding. Instead, group them by file, identify which match the false-positive filters above, and report only the residual count with the worst 3 examples. Reporting 30+ "potential N+1" findings without filtering = noise that drowns signal.
@@ -870,7 +893,7 @@ Score each dimension per the rubric. Calculate weighted total.
 | Gate | Fires on |
 |------|----------|
 | DB1 | an N+1 query in a hot path |
-| DB4 | no connection pooling |
+| DB4 | no connection pooling (PHP-FPM: a connection opened per call/loop, or a worker budget already above `max_connections` — never the mere absence of a pool) |
 | DB5 | a multi-table mutation with no transaction |
 | DB12 | SQL built by concatenation / `$queryRawUnsafe`, or plaintext credentials or PII at rest |
 
