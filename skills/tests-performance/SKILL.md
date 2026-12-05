@@ -6,6 +6,7 @@ description: >
   slowest tests, and produces an impact-ranked action plan. Modes: full
   audit (default), baseline (measure only), verify (compare to saved
   baseline), --no-run (config audit only), --path <dir> (monorepo scope).
+  Runners: Vitest, Jest, pytest, PHPUnit, Pest, Codeception.
 category: Testing
 codesift_tools:
   always:
@@ -63,6 +64,7 @@ Phase 5 re-measures after *they* have been applied.
 ```
   1. ../../shared/includes/codesift-setup.md      -- [READ | MISSING -> WARN]
   2. ../../shared/includes/env-compat.md          -- [READ | MISSING -> WARN]
+  3. ../../shared/includes/php-stack.md           -- [READ when the project is PHP (`composer.json`, or `*.php` outside `vendor/`) | SKIP] (§11 tests, §12 tooling)
 ```
 
 `retrospective.md` and `run-logger.md` are END-of-run includes — they are loaded at completion, not here.
@@ -84,7 +86,7 @@ Read `../../shared/includes/codesift-setup.md` for initialization.
 
 | Phase | Task | CodeSift tool | Fallback |
 |-------|------|--------------|----------|
-| 3 | Test file inventory | `get_file_tree(repo, name_pattern="*.test.*")` | `find` + `wc -l` |
+| 3 | Test file inventory | `get_file_tree(repo, name_pattern="*.test.*")`; PHP: `"*Test.php"`, `"*Cest.php"` | `find` + `wc -l` |
 | 3 | Test structure per file | `get_file_outline(repo, file_path)` | Read the file |
 | 3 | Batch-read setup blocks | `get_symbols(repo, symbol_ids=[...])` | Multiple Read calls |
 | 3 | Detect slow patterns | `search_text(repo, query="setTimeout|sleep|waitFor", regex=true, file_pattern="*.test.*")` | Grep |
@@ -100,7 +102,7 @@ One runner per audit. If the project uses multiple runners, run this skill once 
 ### Detection Priority
 
 1. If `--path <dir>` provided, scope detection to that directory only
-2. Check the directory containing the nearest `package.json` to cwd
+2. Check the directory containing the nearest `package.json` or `composer.json` to cwd
 3. Fall back to nearest config file to the search root
 4. If multiple runners at the same depth, list them and ask which to audit
 
@@ -111,13 +113,20 @@ One runner per audit. If the project uses multiple runners, run this skill once 
 | `vitest.config.*` or `vitest.workspace.*` | Vitest |
 | `jest.config.*` or `jest` key in `package.json` | Jest |
 | `pytest.ini`, `setup.cfg`, or `[tool.pytest]` in `pyproject.toml` | pytest |
+| `tests/Pest.php` or `pestphp/pest` in `composer.json` `require-dev` | Pest (reads `phpunit.xml(.dist)`) |
+| `phpunit.xml`, `phpunit.xml.dist` (and no Pest) | PHPUnit |
+| `codeception.yml`, `codeception.dist.yml` | Codeception |
 
 ```bash
 # Detection script (scope-aware)
 SEARCH_ROOT="${path_arg:-.}"
-find "$SEARCH_ROOT" -maxdepth 5 -not -path "*/node_modules/*" -not -path "*/.git/*" \
-  \( -name "vitest.config.*" -o -name "jest.config.*" -o -name "pytest.ini" \) 2>/dev/null
+find "$SEARCH_ROOT" -maxdepth 5 -not -path "*/node_modules/*" -not -path "*/.git/*" -not -path "*/vendor/*" \
+  \( -name "vitest.config.*" -o -name "jest.config.*" -o -name "pytest.ini" \
+     -o -name "phpunit.xml" -o -name "phpunit.xml.dist" -o -name "Pest.php" \
+     -o -name "codeception.yml" -o -name "codeception.dist.yml" \) 2>/dev/null
 ```
+
+Laravel's `php artisan test` wraps PHPUnit/Pest: audit the underlying runner and its `phpunit.xml`.
 
 If multiple configs found, warn: `WARNING: N runner configs found. Use --path <dir> to target a specific package.`
 
@@ -142,8 +151,31 @@ Run the full test suite 3 times. The first run warms caches; use the median of a
 | Vitest | `rt --light npx vitest run --reporter=json` | JSON includes per-file duration |
 | Jest | `rt --light npx jest --json` | JSON includes testResults[].perfStats |
 | pytest | `python -m pytest --durations=0 -q` | --durations=0 lists all test times |
+| PHPUnit | `rt --light env XDEBUG_MODE=off vendor/bin/phpunit --no-coverage --log-junit "memory/tests-performance.run$N.junit.xml"` | JUnit XML: `<testsuite file=… time=…>` per class/file, `<testcase time=…>` per test |
+| Pest | `rt --light env XDEBUG_MODE=off vendor/bin/pest --no-coverage --log-junit "memory/tests-performance.run$N.junit.xml"` | same JUnit XML |
+| Codeception | `rt --light env XDEBUG_MODE=off vendor/bin/codecept run --xml` | JUnit XML in `tests/_output/report.xml` (or the configured `output` dir): copy it to `memory/tests-performance.run$N.junit.xml` after each run (check its mtime is newer than the run's start), since the next run overwrites it |
 
-Redirect stderr to `memory/tests-performance.stderr.log` for diagnostic review. Create `memory/` first if needed.
+**PHP database guard (before the first run).** A Laravel suite with `RefreshDatabase` /
+`DatabaseMigrations` runs `migrate:fresh` against whatever `phpunit.xml` `<php><env>` and `.env.testing`
+/ `.env` point at; Symfony/Yii2 fixtures purge tables the same way. Resolve the
+`DB_CONNECTION` / `DB_DATABASE` / `DATABASE_URL` the test process will actually open: `phpunit.xml`
+`<env … force="true">` wins, then variables already set in the shell, then plain `<env>` / `<server>`
+entries, then the framework's env files (Laravel `.env.testing` when `APP_ENV=testing`, else `.env`;
+Symfony `.env.test.local`, `.env.test`, `.env`); Laravel's cached `bootstrap/cache/config.php` overrides all of them, so if it exists treat
+the value as unresolved. Run the suite only when it is sqlite `:memory:`, a sqlite file that only
+the test config names (never the `.env` database, e.g. `database/database.sqlite`), a database whose
+name says test (`*_test`, `testing`) on a local or throwaway server, or a throwaway container.
+Anything else — or a value you cannot resolve — STOP and ask; never baseline against a database
+that might hold real data.
+
+PHP baseline needs `vendor/`. If it is absent, do not run `composer install` on your own (it runs
+plugins and scripts): ask once, or fall back to `--no-run` and say the baseline was not measured.
+Measure with coverage off and Xdebug off (`XDEBUG_MODE=off`) unless the project's normal run uses them —
+record which, since Xdebug alone can double the time.
+
+`$N` is the run number (1-3). Run the command as `for N in 1 2 3; do …; done`. Before run 1, create `memory/` and delete old
+`memory/tests-performance.run*.junit.xml`, so a stale file is never read as this run's result.
+Redirect stderr to `memory/tests-performance.stderr.log` for diagnostic review.
 
 ### Baseline Summary
 
@@ -165,6 +197,11 @@ If stddev exceeds 15% of median, mark as UNSTABLE with warning.
 ### Save Baseline
 
 Save to `memory/tests-performance-baseline.<runner>.json` in the project root. If `memory/` does not exist, create it.
+PHP runners produce JUnit XML, one file per run (`memory/tests-performance.run<N>.junit.xml`).
+Convert them into the same baseline JSON: total time per run from the outermost element that
+carries `time` (`<testsuites>` or the root `<testsuite>`), the median across runs, and per-file
+durations from each `<testsuite file=… time=…>` — or, when no suite has `file`, the sum of
+`<testcase time>` grouped by the testcase's `file` (median per file). Phase 3.1 and Phase 5 read that JSON, never the XML.
 
 **If argument is `baseline`: stop here. Print baseline summary and exit.**
 
@@ -196,6 +233,32 @@ Read the runner config file. Score each TP item as 1 (optimal), 0 (suboptimal), 
 | TP16 | Memory degradation | No memory leaks across runs (stable heap after 3 runs) |
 | TP17 | Type-check separation | Type checking runs separately from test execution |
 
+### PHP forms (PHPUnit / Pest / Codeception)
+
+Read `phpunit.xml(.dist)` (attributes on `<phpunit>`, `<php><env/ini/></php>`, `<testsuites>`,
+`<source>`/`<coverage>`), `tests/Pest.php`, `codeception.yml` + suite `*.suite.yml`. Score each TP by
+its PHP form; never mark one N/A only because the Jest/Vitest key is absent.
+
+| TP | PHP optimal |
+|----|-------------|
+| TP1 | Xdebug not active for plain runs (`XDEBUG_MODE=off`, or the extension not loaded in CI); a loaded Xdebug in `develop`/`debug` mode is 0 |
+| TP2 | Test env in `<php><env>`: Laravel `DB_CONNECTION=sqlite` + `DB_DATABASE=:memory:` for suites that allow it, `CACHE_STORE=array` (`CACHE_DRIVER=array` before Laravel 11; accept either), `SESSION_DRIVER=array`, `QUEUE_CONNECTION=sync`, `MAIL_MAILER=array`, **`BCRYPT_ROUNDS=4`** (default 12 makes every hashed-password factory slow) |
+| TP3 | N/A |
+| TP4 | Parallel: `brianium/paratest` / `php artisan test --parallel` / `pest --parallel`; Codeception has no built-in parallel — split by `--group`/shards in CI |
+| TP5 | `processIsolation="false"` (default); `processIsolation="true"` or `@runInSeparateProcess`/`#[RunInSeparateProcess]` on many tests = 0 (each forks a PHP process) |
+| TP6 | `enforceTimeLimit="true"` + `defaultTimeLimit` with `phpunit/php-invoker` installed; without php-invoker PHPUnit cannot time out a test: score 0 only if the suite has hung in CI, else N/A |
+| TP7 | `<testsuites>` split (Unit / Feature / Integration), or Codeception suites (`unit`, `functional`, `acceptance`) run separately |
+| TP8 | Pest `--min=`, a coverage gate in CI, or Infection `minMsi` |
+| TP9 | `cacheDirectory=".phpunit.cache"` (PHPUnit 10+; `cacheResult` before) persisted in CI, `executionOrder="defects"` for reruns |
+| TP10 | `stopOnFailure="true"` / `--stop-on-failure` in CI only |
+| TP11 | `<testsuite><directory>` limited to `tests/…`; `vendor/` never collected |
+| TP12 | N/A (or `opcache.enable_cli=1` in the test `<ini>`: marginal) |
+| TP13 | N/A — PSR-4 `autoload-dev` is the only path mapping |
+| TP14 | PCOV for coverage runs; Xdebug coverage is several times slower |
+| TP15 | `beStrictAboutOutputDuringTests="true"`; no `dump()`/`var_dump()`/`echo` left in tests |
+| TP16 | `memory_limit` not raised to hide growth; no static caches/singletons accumulating across tests |
+| TP17 | PHPStan/Psalm run as their own step, not inside the test bootstrap |
+
 ### Scoring Rules
 
 - TP8 [GOV] and TP10 [CI] are governance/economics items, NOT performance items. Score them in the report but exclude from the weighted performance score and action plan impact estimates.
@@ -225,6 +288,17 @@ From baseline JSON data, extract the top 10 slowest files. For each:
 | SEQUENTIAL_ASYNC | Multiple sequential await calls that could parallelize | Promise.all where safe |
 | RECOMPUTATION | Same expensive computation repeated across tests | beforeAll with cached result |
 
+PHP signals for the same classes:
+- SETUP_HEAVY: `RefreshDatabase` running every migration per process (→ `php artisan schema:dump`,
+  `LazilyRefreshDatabase`, `DatabaseTransactions`); `Artisan::call('migrate:fresh')`/`db:seed` in
+  `setUp()`; factories building whole graphs (`->has()->has()`) for a test that needs one row;
+  Codeception `cleanup: false` with a full dump reload (`populate: true`, `cleanup: true` per test).
+- REAL_TIMERS: `sleep()`/`usleep()`, real HTTP calls without `Http::fake()`/a mock client, queues not
+  `sync`/`Queue::fake()`, time without `Carbon::setTestNow()`/`$this->travel()`.
+- RECOMPUTATION: expensive fixtures rebuilt in `setUp()` where `setUpBeforeClass()` would hold them;
+  `Hash::make()` with production bcrypt rounds.
+- process forks: `#[RunInSeparateProcess]` / `@runInSeparateProcess` (also a TP5 finding).
+
 ### 3.2 Pattern Scan
 
 Scan all test files for slow patterns:
@@ -245,6 +319,13 @@ grep -rn "${EXCL[@]}" --include="*.test.*" "beforeEach.*prisma\|beforeAll.*seed\
 
 # Explicit waits
 grep -rn "${EXCL[@]}" --include="*.test.*" "waitForTimeout\|sleep(" "$SCAN_ROOT" | wc -l
+
+# PHP (composer.json present)
+PHP_INC=(--include="*Test.php" --include="*Cest.php")
+grep -rn "${EXCL[@]}" "${PHP_INC[@]}" "sleep(\|usleep(" "$SCAN_ROOT" | wc -l
+grep -rn "${EXCL[@]}" "${PHP_INC[@]}" "RefreshDatabase\|migrate:fresh\|db:seed" "$SCAN_ROOT" | wc -l
+grep -rn "${EXCL[@]}" "${PHP_INC[@]}" "RunInSeparateProcess\|runInSeparateProcess" "$SCAN_ROOT" | wc -l
+grep -n "processIsolation=\"true\"\|BCRYPT_ROUNDS" "$SCAN_ROOT"/phpunit.xml* 2>/dev/null
 ```
 
 ---

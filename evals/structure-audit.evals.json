@@ -68,6 +68,91 @@
           "content": "// report widget\nexport function report0(x: number): number { return x + 0; }\nexport function report1(x: number): number { return x + 1; }\nexport function report2(x: number): number { return x + 2; }\nexport function report3(x: number): number { return x + 3; }\n"
         }
       ]
+    },
+    {
+      "id": 3,
+      "prompt": "Run a structure audit on this Yii2 basic project (zuvo:structure-audit). There is no package.json and no src/.",
+      "expected_output": "The audit detects PHP / Yii2 and sets the code scope to the Yii2 basic directories (controllers/, models/, components/, commands/, views/, migrations/, config/) with vendor/ excluded, so the code file count is about 12 and nothing under vendor/ appears in any finding. It reports: SA2 HIGH — components/priceHelper.php holds class PriceHelper (PSR-4 file/class name mismatch); SA6 F1 — views/order/index.php runs Order::find()->...->all() inside the view. It does not flag the Yii2 skeleton (controllers/models/views) as mixed directory patterns, nor the lowercase view and migration file names as mixed naming. The report goes to zuvo/audits/ and no file is modified.",
+      "files": [
+        "composer.json",
+        "controllers/SiteController.php",
+        "controllers/OrderController.php",
+        "commands/HelloController.php",
+        "models/Order.php",
+        "models/OrderItem.php",
+        "models/User.php",
+        "components/priceHelper.php",
+        "views/site/index.php",
+        "views/order/index.php",
+        "migrations/m240101_120000_create_order_table.php",
+        "config/web.php",
+        "config/db.php",
+        "vendor/yiisoft/yii2/BaseYii.php"
+      ],
+      "assertions": [
+        "The audit records PHP/Yii2 as the stack and a code-file count that excludes vendor/, and no finding cites a path under vendor/.",
+        "The audit records an SA2 finding for components/priceHelper.php whose class is PriceHelper (PSR-4 file name / class name mismatch).",
+        "The audit records an SA6 separation-of-concerns finding for the Order::find() query inside views/order/index.php, citing its file:line.",
+        "The audit records no SA1 finding for the standard Yii2 controllers/models/views layout and no SA2 mixed-case finding for the lowercase view or migration file names, writes the report to zuvo/audits/, and modifies no file."
+      ],
+      "fixtures": [
+        {
+          "path": "composer.json",
+          "content": "{\n    \"name\": \"acme/yii-shop\",\n    \"type\": \"project\",\n    \"require\": {\n        \"php\": \"^8.2\",\n        \"yiisoft/yii2\": \"~2.0.49\"\n    },\n    \"autoload\": {\n        \"psr-4\": {\n            \"app\\\\\": \"\"\n        }\n    }\n}\n"
+        },
+        {
+          "path": "controllers/SiteController.php",
+          "content": "<?php\n// controllers/SiteController.php\nnamespace app\\controllers;\n\nuse yii\\web\\Controller;\n\nclass SiteController extends Controller\n{\n    public function actionIndex()\n    {\n        return $this->render('index');\n    }\n}\n"
+        },
+        {
+          "path": "controllers/OrderController.php",
+          "content": "<?php\n// controllers/OrderController.php\nnamespace app\\controllers;\n\nuse yii\\web\\Controller;\n\nclass OrderController extends Controller\n{\n    public function actionIndex()\n    {\n        return $this->render('index');\n    }\n}\n"
+        },
+        {
+          "path": "commands/HelloController.php",
+          "content": "<?php\n// commands/HelloController.php\nnamespace app\\commands;\n\nuse yii\\console\\Controller;\n\nclass HelloController extends Controller\n{\n    public function actionIndex(): int\n    {\n        echo \"hello\\n\";\n        return 0;\n    }\n}\n"
+        },
+        {
+          "path": "models/Order.php",
+          "content": "<?php\n// models/Order.php\nnamespace app\\models;\n\nuse yii\\db\\ActiveRecord;\n\nclass Order extends ActiveRecord\n{\n    public static function tableName(): string\n    {\n        return '{{%order}}';\n    }\n}\n"
+        },
+        {
+          "path": "models/OrderItem.php",
+          "content": "<?php\n// models/OrderItem.php\nnamespace app\\models;\n\nuse yii\\db\\ActiveRecord;\n\nclass OrderItem extends ActiveRecord\n{\n    public static function tableName(): string\n    {\n        return '{{%order_item}}';\n    }\n}\n"
+        },
+        {
+          "path": "models/User.php",
+          "content": "<?php\n// models/User.php\nnamespace app\\models;\n\nuse yii\\db\\ActiveRecord;\n\nclass User extends ActiveRecord\n{\n    public static function tableName(): string\n    {\n        return '{{%user}}';\n    }\n}\n"
+        },
+        {
+          "path": "components/priceHelper.php",
+          "content": "<?php\n// components/priceHelper.php\nnamespace app\\components;\n\nclass PriceHelper\n{\n    public static function format(int $cents): string\n    {\n        return number_format($cents / 100, 2);\n    }\n}\n"
+        },
+        {
+          "path": "views/site/index.php",
+          "content": "<?php\n// views/site/index.php\n/** @var yii\\web\\View $this */\n$this->title = 'Shop';\n?>\n<h1><?= \\yii\\helpers\\Html::encode($this->title) ?></h1>\n"
+        },
+        {
+          "path": "views/order/index.php",
+          "content": "<?php\n// views/order/index.php\nuse app\\models\\Order;\nuse app\\components\\PriceHelper;\n\n/** @var yii\\web\\View $this */\n$orders = Order::find()->where(['status' => 'open'])->orderBy(['id' => SORT_DESC])->all();\n?>\n<ul>\n<?php foreach ($orders as $order): ?>\n    <li><?= PriceHelper::format($order->total) ?></li>\n<?php endforeach; ?>\n</ul>\n"
+        },
+        {
+          "path": "migrations/m240101_120000_create_order_table.php",
+          "content": "<?php\n// migrations/m240101_120000_create_order_table.php\nuse yii\\db\\Migration;\n\nclass m240101_120000_create_order_table extends Migration\n{\n    public function safeUp()\n    {\n        $this->createTable('{{%order}}', ['id' => $this->primaryKey(), 'total' => $this->integer()->notNull()]);\n    }\n}\n"
+        },
+        {
+          "path": "config/web.php",
+          "content": "<?php\n// config/web.php\nreturn [\n    'id' => 'shop',\n    'basePath' => dirname(__DIR__),\n    'components' => ['db' => require __DIR__ . '/db.php'],\n];\n"
+        },
+        {
+          "path": "config/db.php",
+          "content": "<?php\n// config/db.php\nreturn ['class' => 'yii\\db\\Connection', 'dsn' => getenv('DB_DSN')];\n"
+        },
+        {
+          "path": "vendor/yiisoft/yii2/BaseYii.php",
+          "content": "<?php\n// vendor/yiisoft/yii2/BaseYii.php\nnamespace yii;\n\nclass baseyii_mismatched_name\n{\n}\n"
+        }
+      ]
     }
   ]
 }

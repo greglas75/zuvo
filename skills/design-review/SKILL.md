@@ -69,9 +69,11 @@ CORE FILES LOADED:
   2. env-compat.md       -- [READ | MISSING -> STOP]
   3. ../../shared/includes/run-logger.md -- [READ | MISSING -> STOP]
   4. ../../shared/includes/retrospective.md -- [READ | MISSING -> STOP]
+  5. ../../shared/includes/php-stack.md -- [READ when the project is PHP (`composer.json`, or `*.php` outside `vendor/`) | SKIP otherwise]
 ```
 
-If any file is missing, STOP.
+If any required file is missing, STOP. `php-stack.md` is required only for a PHP project; its §4
+(views) and §2 (exclusions) drive view discovery below.
 
 ## Environment Compatibility
 
@@ -112,6 +114,10 @@ Read `../../shared/includes/codesift-setup.md` for the full initialization seque
 - `find_references(repo, symbol_name="Button")` -- shared component adoption rate
 - `search_text(repo, query="aria-|role=", regex=true, file_pattern="*.tsx")` -- a11y attribute scan
 - `search_text(repo, query="className=.*\\[", regex=true, file_pattern="*.tsx")` -- Tailwind magic values
+- PHP views: the same scans with `file_pattern="*.blade.php"` / `"*.twig"` / `"*.php"` scoped to the
+  view directories found in Step 0.5, matching `class=` instead of `className=`; component
+  inventory from `resources/views/components/` (Blade), `templates/components/` (Twig) or
+  `widgets/` (Yii2)
 
 ---
 
@@ -119,7 +125,7 @@ Read `../../shared/includes/codesift-setup.md` for the full initialization seque
 
 | Argument | Behavior |
 |----------|----------|
-| _(empty)_ | Audit all frontend views in src/ (auto-discover) |
+| _(empty)_ | Audit all frontend views (auto-discover: see VIEW_ROOTS in Step 0.5) |
 | `[path]` | Audit views in specific directory |
 | `[file]` | Audit single component (deep mode) |
 | `visual` | Enable visual audit via chrome-devtools (requires running dev server) |
@@ -127,7 +133,7 @@ Read `../../shared/includes/codesift-setup.md` for the full initialization seque
 | `--fix-critical` | After audit, auto-fix critical gate failures (DX6/DX7/DX10/DX20) |
 | `--dry-run` | With --fix-critical: show planned edits without applying |
 | `--max-files [N]` | Cap audit to N files (default: 30) |
-| `--url [url]` | Dev server URL for visual audit (default: http://localhost:3000) |
+| `--url [url]` | Dev server URL for visual audit (default: http://localhost:3000; Laravel `artisan serve` http://localhost:8000, Yii2 `yii serve` http://localhost:8080) |
 | `loop` | Full cycle: audit, fix critical, re-audit quick, print delta |
 | `--from-ui-team` | Skip visual re-scan (already captured), focus on DX1-DX20 code scoring |
 
@@ -141,15 +147,28 @@ Default: all views, code-only, with cross-view analysis.
 
 | Check | How | If missing |
 |-------|-----|------------|
-| Frontend files exist | `find src -name "*.tsx" -o -name "*.jsx" -o -name "*.vue" | head -1` | STOP -- "No frontend files found." |
-| Package.json exists | `cat package.json` | WARN -- cannot detect design system |
+| Frontend files exist | Build VIEW_ROOTS (below) and find at least one view file in them | STOP -- "No frontend files found in: <VIEW_ROOTS searched>." |
+| Package.json exists | `cat package.json` | WARN -- cannot detect an npm design system (PHP view stacks are detected from composer.json and the view tree) |
+
+**VIEW_ROOTS** — every location below that exists, never `src/` alone:
+
+| Stack signal | View roots | View files |
+|---|---|---|
+| `package.json` (React/Vue/Svelte/Angular) | `src/`, `app/`, `pages/`, `components/` | `*.tsx`, `*.jsx`, `*.vue`, `*.svelte`, Angular `*.component.html` |
+| Laravel (`composer.json` → `laravel/framework`) | `resources/views/` (Livewire views in `resources/views/livewire/`), `resources/js/` (Inertia/Vue/React), `app/Livewire/` (component classes) | `*.blade.php`, plus the JS files above in `resources/js/` |
+| Symfony | `templates/`, `assets/` (Stimulus/React) | `*.twig`, JS files above in `assets/` |
+| Yii2 | `views/`, `*/views/` (advanced: `frontend/views`, `backend/views`), `widgets/` | `*.php` under those dirs |
+| plain PHP | `templates/`, `views/`, `public/` | `*.php`, `*.phtml`, `*.html` |
+
+Exclude the paths in `php-stack.md` §2 (`vendor/`, `storage/`, `runtime/`, `web/assets/` …).
+Print: `VIEW_ROOTS: <list> | VIEW FILES: <N> (<engine counts>)`.
 
 ### Required (visual mode only)
 
 | Check | How | If missing |
 |-------|-----|------------|
 | chrome-devtools MCP | Check whether chrome-devtools tooling is available | Skip visual, run code-only audit |
-| Dev server running | `curl -sI [url] | head -1` | STOP -- suggest: `npm run dev` |
+| Dev server running | `curl -sI [url] \| head -1` | STOP -- suggest the stack's dev server: `npm run dev`, `php artisan serve` (Laravel, :8000), `symfony serve` (Symfony), `php yii serve` (Yii2, :8080) |
 
 ### Optional
 
@@ -176,11 +195,28 @@ Auto-detect from project signals:
 | `@chakra-ui/react` in deps | Chakra UI |
 | `@headlessui/react` in deps | Headless UI |
 | None + `components/` dir | Custom components |
+| Blade components in `resources/views/components/` or `app/View/Components/` (`<x-…>` usage) | Blade components |
+| `livewire/flux` / `filament/filament` in composer.json | Flux / Filament |
+| Twig components (`symfony/ux-twig-component`, `templates/components/`) | Twig components |
+| `yiisoft/yii2-bootstrap5` / `yii2-bootstrap4` + `widgets/` | Yii2 Bootstrap widgets (`Html::`, `ActiveForm`, custom widgets) |
 | None + no shared components | **No design system** -- flag as DX20 |
 
-Also detect CSS framework (Tailwind, CSS Modules, CSS-in-JS, CSS Variables).
+Also detect CSS framework (Tailwind, Bootstrap, CSS Modules, CSS-in-JS, CSS Variables).
 
 **Next.js boundary detection:** If Next.js App Router detected, scan for co-located `loading.tsx`/`error.tsx` files alongside `page.tsx`. Pages with boundaries score DX6/DX7=1 automatically. Track as `BOUNDARY_MAP`.
+
+**Server-rendered PHP views (Blade, Twig, Yii2, plain PHP):** read the DX checks through their
+server-side form. They are not N/A just because there is no JSX:
+
+| DX | Server-rendered evidence |
+|---|---|
+| DX6 loading | Only for async UI in the view: Livewire `wire:loading`, Alpine/fetch spinners, Turbo/HTMX indicators, disabled submit on submit. A plain form post with a full page reload has no async state: N/A with that justification |
+| DX7 error | Validation errors shown inline (`@error('field')`, `$errors->first()`, Twig `form_errors()`, Yii `ActiveForm` error blocks), flash messages, custom error pages (`resources/views/errors/*.blade.php`, Twig `bundles/TwigBundle/Exception/error*.html.twig`, Yii `site/error` view) |
+| DX8 empty | `@forelse … @empty`, `{% for … else %}`, an explicit empty branch before a `foreach` |
+| DX10 confirm | `onclick="return confirm(…)"`, `wire:confirm`, Yii `'data' => ['confirm' => …]` / `data-confirm`, a confirmation modal before a `DELETE` form (`@method('DELETE')`) |
+| DX11 forms | Inline error per field next to the input (as DX7), `old('field')` / repopulated values |
+| DX12/DX15 | `x-on:keydown` / `@keydown` (Alpine), `wire:keydown`, `tabindex`, `role=`/`aria-` in templates |
+| DX20 | Repeated markup copied across views instead of a Blade/Twig component, partial or Yii widget |
 
 Report: `DESIGN SYSTEM: [name] | CSS: [name] | SHARED: [path] ([N] components)`
 

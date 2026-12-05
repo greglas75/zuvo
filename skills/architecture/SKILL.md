@@ -147,7 +147,7 @@ Read actual files before any assessment. Never write a review from memory.
 
 1. `package.json` / `pyproject.toml` / `composer.json` -- dependencies, scripts, stack
 2. Directory tree (top 2 levels) -- module boundaries
-3. Entry points: `main.ts`, `app.module.ts`, `index.ts`, `server.ts`
+3. Entry points: `main.ts`, `app.module.ts`, `index.ts`, `server.ts`; PHP: `public/index.php` / `web/index.php`, `bootstrap/app.php` + `app/Providers/*ServiceProvider.php` (Laravel), `config/services.yaml` + `config/bundles.php` (Symfony), `config/web.php` / `config/main.php` (Yii2), `artisan` / `bin/console` / `yii` commands. Exclude `vendor/` everywhere (`../../shared/includes/php-stack.md` §2)
 4. Key domain files: services, controllers, models (sample, not all)
 5. `README.md`, `AGENTS.md`, `CLAUDE.md`, any `docs/` folder
 6. **Test infrastructure** -- runner config, test locations, coverage config
@@ -156,8 +156,8 @@ Read actual files before any assessment. Never write a review from memory.
 
 Check ALL locations:
 - Co-located: `*.test.ts`, `*.spec.ts`
-- Centralized: `__tests__/`, `tests/`, `test/`
-- Runner config: `jest.config.*`, `vitest.config.*`, `pytest.ini`, `phpunit.xml`
+- Centralized: `__tests__/`, `tests/`, `test/`; PHP: `*Test.php` under `tests/Unit` / `tests/Feature` (PHPUnit, Pest), `*Cest.php` (Codeception)
+- Runner config: `jest.config.*`, `vitest.config.*`, `pytest.ini`, `phpunit.xml` / `phpunit.xml.dist`, `tests/Pest.php`, `codeception.yml`
 - CI config: `.github/workflows/`
 
 **Never score A6 without completing test discovery.**
@@ -172,6 +172,12 @@ Identify which architecture style(s) the codebase uses:
 
 If no clear style matches, record as "Unstructured" with LOW confidence. This is itself an A1 finding.
 
+PHP framework skeletons are a style, not "Unstructured": the Laravel default (`app/Http/Controllers`,
+`app/Models`, `app/Jobs`, …), Symfony's (`src/Controller`, `src/Entity`, `src/Repository`, `src/Service`)
+and Yii2's (`controllers/`, `models/`, `components/`) are layered MVC. Record modular variants
+(`app/Domain/*`, `src/<Context>/{Application,Domain,Infrastructure}`, `nwidart/laravel-modules` `Modules/*`)
+as feature-based / hexagonal when the folders hold whole slices.
+
 ### Scope Bounding (when `[path]` is specified)
 
 When reviewing a specific path: map architecture within the path only. Cross-boundary imports noted as external deps but not audited. Unobservable dimensions marked as N/A.
@@ -185,6 +191,15 @@ Identify:
 - **External dependencies:** APIs, queues, caches -- coupling assessment
 - **Cross-cutting concerns:** auth, logging, error handling -- centralized or scattered?
 - **Design patterns:** Repository, Factory, Strategy, Adapter -- correct usage, missing patterns?
+
+PHP layering reads by framework. Eloquent and Yii2 ActiveRecord are Active Record: a model that
+queries the database is the pattern, not an A2 violation by itself; Doctrine is a data mapper, so
+queries belong in repositories. A CRUD controller that calls `Model::create($request->validated())`
+is idiomatic Laravel. Report A2 when business rules (pricing, state transitions, eligibility) sit in
+controllers, Blade/Twig views, Eloquent accessors or event listeners spread across several places,
+and when controllers build multi-step queries the rest of the app duplicates. Cross-cutting PHP
+concerns live in middleware, service providers / compiler passes, global exception handlers and
+policies/voters: check they are used rather than repeated per controller.
 
 ### Step 2.5 -- Structural Metrics (MANDATORY)
 
@@ -203,6 +218,13 @@ Gather quantitative metrics before qualitative scoring. They provide evidence an
    - `npx --yes jscpd [source-dir] --min-lines 10 --reporters json` for duplication
    - ESLint complexity rules (if project config available)
    For Python: `uvx radon cc [source-dir] -a -nc` (or `pipx run radon`, or `radon` if present)
+   For PHP: `npx --yes jscpd [source-dir] --format php --min-lines 10 --reporters json` for
+   duplication (jscpd reads PHP); `vendor/bin/deptrac analyse --no-progress` when `deptrac.yaml`
+   exists (layer rules and violations; exit 1 = violations found; trusted code only, since configs can run code); `vendor/bin/phpstan` / `vendor/bin/psalm` output for
+   complexity hints if configured. madge does not read PHP: build the cycle and fan-in/fan-out graph
+   from `use App\…` / `use <RootNamespace>\…` statements grouped by top-level namespace (CodeSift
+   `search_text` or grep over `app/` / `src/`, never `vendor/`). Do not `composer require` a tool into
+   the project for this.
 
    These are fetched on demand. **Their absence from `package.json`, `node_modules` or `PATH` is
    not a reason to skip them and is not evidence that they are unavailable** — `npx` pulls them

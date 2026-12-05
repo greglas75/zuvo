@@ -7,10 +7,49 @@ RED FLAG PRE-SCAN (do FIRST, before full evaluation):
 - Tests with zero assertions (AP13) -> AUTO TIER-D. Count the assertion form of the file's OWN runner, not
   only expect(): expect()/assert* (Jest/Vitest), `assert`/pytest.raises/self.assert* (Python), `[ … ]`/`run` +
   `$status` checks (bats), and in a shell suite any check that prints FAIL or exits non-zero when its condition
-  is false (pass/bad/t_ok/t_no helpers, `[ … ] || fail`). A file whose "checks" only print, with no failing
+  is false (pass/bad/t_ok/t_no helpers, `[ … ] || fail`). PHP: `$this->assert*`/`self::assert*`,
+  `$this->expectException*`, Pest `expect(...)->to*`, Codeception `$I->see*`/`$I->seeResponse*`/`$I->seeInDatabase`,
+  Laravel response/DB assertions (`->assertStatus/assertJson/assertRedirect`, `assertDatabaseHas`), and a
+  PHPUnit mock expectation that fails when unmet (`->expects($this->once())`). A Mockery `->shouldReceive()->once()`
+  counts only when Mockery expectations are verified: Laravel's `TestCase`, the
+  `MockeryPHPUnitIntegration` trait, or an explicit `Mockery::close()` in `tearDown`; otherwise it never fails.
+  `#[DoesNotPerformAssertions]` / `$this->expectNotToPerformAssertions()` mark a deliberate smoke test:
+  report it MEDIUM, not AUTO TIER-D.
+  A file whose "checks" only print, with no failing
   branch, has zero. RTL exception: getByRole/getByText/getByLabelText are implicit assertions.
 - Fixture:assertion ratio > 20:1 (AP16) -> AUTO TIER-D
 - 50%+ of tests use toBeTruthy()/toBeDefined() as sole assertion (AP14) -> AUTO TIER-D
+
+PHP TEST FILES (PHPUnit / Pest / Codeception): apply every Q and AP through its PHP form; the gate
+is the same, only the syntax differs:
+- Q3/AP10/AP29 "CalledWith": `->expects(...)->with(...)` / `->shouldReceive('m')->with(...)`; a bare
+  `->expects($this->once())` or `->shouldReceive('m')` with no `with()` is the PHP "no CalledWith".
+  "not called" = `->expects($this->never())` / `->shouldNotReceive()`.
+- Q4/AP14 exact matchers: `assertSame`/`toBe` over `assertEquals` for scalars; `assertTrue($x !== null)`,
+  lone `assertNotNull`/`assertNotEmpty`/`toBeTruthy()` on a complex value = weak.
+- Q5/AP5 typed mocks: `createMock(Foo::class)` is typed; untyped `Mockery::mock()` (no class) or
+  `@var` casts to silence types = the PHP `as any`.
+- Q6/Q19 isolation: `setUp()`/`beforeEach()` builds fresh state; static properties or a shared DB
+  without `RefreshDatabase`/`DatabaseTransactions`/Codeception `cleanup` = shared mutable state.
+  Look for those traits on the base `TestCase` and in Pest's `uses(…)->in('Feature')` (`tests/Pest.php`)
+  before calling a test unisolated: a test inherits them.
+- Q8/Q11 tables: `#[DataProvider]` / `@dataProvider` / Pest `->with([...])` / Codeception `@example`.
+- Q18/AP26 time: `Carbon::setTestNow()`, `$this->travel()`, `ClockMock` are fake timers; `time()`,
+  `now()`, `sleep()` without them are real.
+- AP1/AP7: `try { … } catch (\Throwable) {}` in a test; AP2: `if (...) { $this->assert… }`.
+- AP15: `ReflectionMethod::setAccessible()` / `Closure::bind` to call private methods.
+- AP25 (`.length` vs `toHaveLength`) has no PHP form: mark it N/A. AP27 in PHP is
+  `assertGreaterThan(0, count($x))` / `assertNotEmpty($x)` when the fixture's exact count is known
+  (should be `assertCount(N, $x)`).
+- AP28 skip: `markTestSkipped()`, `markTestIncomplete()`, Pest `->skip()`, `#[Group('skip')]` only
+  when `phpunit.xml(.dist)` `<groups><exclude>` or the committed test command excludes that group,
+  Codeception `$scenario->skip()` / `@skip`, with no ticket or expiry. Not AP28: a conditional
+  environment guard (`if (!extension_loaded('redis')) { $this->markTestSkipped(...); }`,
+  `#[RequiresPhpExtension]`) and Pest `->todo()` (a placeholder with no body, report under coverage).
+- AP31 focus: Pest `->only()`, PHPUnit `#[Group('focus')]` selected by `<groups><include>` in
+  `phpunit.xml(.dist)` (or a committed `--group focus` in the test script), Codeception `@group focus` used as the default run filter.
+- Laravel feature tests (`$this->get('/x')->assertStatus(200)` only) = shape-only, the PHP form of a
+  Q15 failure unless the body/DB state is also asserted.
 
 QUICK HEURISTICS:
 - 0 CalledWith in entire file -> likely score <=4

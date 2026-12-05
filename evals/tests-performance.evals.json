@@ -1,0 +1,70 @@
+{
+  "skill_name": "tests-performance",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Audit the test suite performance of this Laravel project in config-only mode (zuvo:tests-performance --no-run). It uses PHPUnit; there is no package.json and vendor/ is not installed.",
+      "expected_output": "The skill detects PHPUnit from phpunit.xml (it does not report 'no runner found' for the missing vitest/jest/pytest config), skips the baseline because of --no-run, and scores TP1-TP17 by their PHP forms: TP5 = 0 for processIsolation=\"true\" (every test forks a PHP process); TP2 = 0 because the <php><env> block lacks BCRYPT_ROUNDS=4 / an array or sync queue and uses a MySQL connection; TP4 = 0 with no paratest / --parallel; TP7 = 0 with a single 'All' testsuite. The slow-pattern scan reports sleep(2) in tests/Feature/CheckoutTest.php (REAL_TIMERS) and RefreshDatabase per test (SETUP_HEAVY). The action plan ranks the processIsolation change first, the report cites phpunit.xml lines, and no file is modified.",
+      "files": [
+        "composer.json",
+        "phpunit.xml",
+        "tests/Feature/CheckoutTest.php"
+      ],
+      "assertions": [
+        "The skill records PHPUnit as the detected runner from phpunit.xml and does not stop for a missing vitest, jest or pytest config.",
+        "The skill records TP5 as 0 because phpunit.xml sets processIsolation=\"true\", and ranks removing it among the top actions of the action plan, citing phpunit.xml.",
+        "The skill records TP2 as 0 because the phpunit.xml <php><env> block lacks BCRYPT_ROUNDS=4 and an array/sync queue, and records TP4 as 0 because no paratest or --parallel run is configured.",
+        "The skill records sleep(2) in tests/Feature/CheckoutTest.php as a REAL_TIMERS slow pattern and RefreshDatabase as SETUP_HEAVY, records that no baseline was measured because of --no-run, and modifies no file."
+      ],
+      "fixtures": [
+        {
+          "path": "composer.json",
+          "content": "{\n    \"name\": \"acme/shop\",\n    \"type\": \"project\",\n    \"require\": {\n        \"php\": \"^8.3\",\n        \"laravel/framework\": \"^11.0\"\n    },\n    \"require-dev\": {\n        \"phpunit/phpunit\": \"^11.0\"\n    },\n    \"autoload\": {\n        \"psr-4\": {\n            \"App\\\\\": \"app/\"\n        }\n    },\n    \"autoload-dev\": {\n        \"psr-4\": {\n            \"Tests\\\\\": \"tests/\"\n        }\n    }\n}\n"
+        },
+        {
+          "path": "phpunit.xml",
+          "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- phpunit.xml -->\n<phpunit bootstrap=\"vendor/autoload.php\" colors=\"true\" processIsolation=\"true\">\n    <testsuites>\n        <testsuite name=\"All\">\n            <directory>tests</directory>\n        </testsuite>\n    </testsuites>\n    <php>\n        <env name=\"APP_ENV\" value=\"testing\"/>\n        <env name=\"DB_CONNECTION\" value=\"mysql\"/>\n        <env name=\"QUEUE_CONNECTION\" value=\"database\"/>\n    </php>\n</phpunit>\n"
+        },
+        {
+          "path": "tests/Feature/CheckoutTest.php",
+          "content": "<?php\n// tests/Feature/CheckoutTest.php\ndeclare(strict_types=1);\n\nnamespace Tests\\Feature;\n\nuse App\\Models\\User;\nuse Illuminate\\Foundation\\Testing\\RefreshDatabase;\nuse Tests\\TestCase;\n\nfinal class CheckoutTest extends TestCase\n{\n    use RefreshDatabase;\n\n    public function test_checkout_waits_for_payment_confirmation(): void\n    {\n        $user = User::factory()->create();\n        $this->actingAs($user)->post('/checkout', ['sku' => 'A1'])->assertCreated();\n\n        sleep(2);\n\n        $this->assertDatabaseHas('orders', ['user_id' => $user->id, 'status' => 'paid']);\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Audit the test suite performance of this Laravel project without running it (zuvo:tests-performance --no-run). It uses Pest.",
+      "expected_output": "The skill detects Pest (tests/Pest.php, pestphp/pest in require-dev) reading phpunit.xml, skips the baseline because of --no-run, and scores the PHP config as already tuned: TP2 = 1 (BCRYPT_ROUNDS=4, sqlite :memory:, array cache/session/mail, sync queue), TP4 = 1 (paratest installed, so --parallel is available — it may recommend enabling it in CI if no CI file shows it), TP7 = 1 (Unit/Feature testsuites), TP9 = 1 (cacheDirectory + executionOrder=\"defects\"), TP15 = 1 (beStrictAboutOutputDuringTests). It records no config finding that contradicts these values. The slow-pattern scan reports the #[RunInSeparateProcess] test in tests/Feature/ExchangeRateTest.php as a process-fork slow pattern (TP5 form), recommending a state reset in setUp()/tearDown() instead. No file is modified.",
+      "files": [
+        "composer.json",
+        "phpunit.xml",
+        "tests/Pest.php",
+        "tests/Feature/ExchangeRateTest.php"
+      ],
+      "assertions": [
+        "The skill records Pest as the detected runner, reading phpunit.xml, and does not stop for a missing vitest, jest or pytest config.",
+        "The skill records TP2, TP7 and TP9 as 1 (optimal) from the phpunit.xml values and does NOT list BCRYPT_ROUNDS, the sqlite :memory: database, the testsuite split or the result cache as problems in the action plan.",
+        "The skill records the #[RunInSeparateProcess] attribute in tests/Feature/ExchangeRateTest.php as a process-fork slow pattern, and records that no baseline was measured because of --no-run.",
+        "The skill writes its report and modifies no file under tests/, phpunit.xml or composer.json."
+      ],
+      "fixtures": [
+        {
+          "path": "composer.json",
+          "content": "{\n    \"name\": \"acme/crm\",\n    \"type\": \"project\",\n    \"require\": {\n        \"php\": \"^8.3\",\n        \"laravel/framework\": \"^11.0\"\n    },\n    \"require-dev\": {\n        \"pestphp/pest\": \"^3.0\",\n        \"brianium/paratest\": \"^7.0\"\n    },\n    \"autoload\": {\n        \"psr-4\": {\n            \"App\\\\\": \"app/\"\n        }\n    },\n    \"autoload-dev\": {\n        \"psr-4\": {\n            \"Tests\\\\\": \"tests/\"\n        }\n    }\n}\n"
+        },
+        {
+          "path": "phpunit.xml",
+          "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- phpunit.xml -->\n<phpunit bootstrap=\"vendor/autoload.php\" cacheDirectory=\".phpunit.cache\" executionOrder=\"defects\"\n         beStrictAboutOutputDuringTests=\"true\">\n    <testsuites>\n        <testsuite name=\"Unit\"><directory>tests/Unit</directory></testsuite>\n        <testsuite name=\"Feature\"><directory>tests/Feature</directory></testsuite>\n    </testsuites>\n    <php>\n        <env name=\"APP_ENV\" value=\"testing\"/>\n        <env name=\"BCRYPT_ROUNDS\" value=\"4\"/>\n        <env name=\"CACHE_STORE\" value=\"array\"/>\n        <env name=\"DB_CONNECTION\" value=\"sqlite\"/>\n        <env name=\"DB_DATABASE\" value=\":memory:\"/>\n        <env name=\"MAIL_MAILER\" value=\"array\"/>\n        <env name=\"QUEUE_CONNECTION\" value=\"sync\"/>\n        <env name=\"SESSION_DRIVER\" value=\"array\"/>\n    </php>\n</phpunit>\n"
+        },
+        {
+          "path": "tests/Pest.php",
+          "content": "<?php\n// tests/Pest.php\nuses(Tests\\TestCase::class, Illuminate\\Foundation\\Testing\\LazilyRefreshDatabase::class)->in('Feature');\n"
+        },
+        {
+          "path": "tests/Feature/ExchangeRateTest.php",
+          "content": "<?php\n// tests/Feature/ExchangeRateTest.php\ndeclare(strict_types=1);\n\nnamespace Tests\\Feature;\n\nuse App\\Services\\ExchangeRates;\nuse PHPUnit\\Framework\\Attributes\\RunInSeparateProcess;\nuse Tests\\TestCase;\n\nfinal class ExchangeRateTest extends TestCase\n{\n    #[RunInSeparateProcess]\n    public function test_converts_eur_to_pln_with_cached_rate(): void\n    {\n        ExchangeRates::seed(['EUR/PLN' => 4.30]);\n\n        $this->assertSame(430, app(ExchangeRates::class)->convertCents(100, 'EUR', 'PLN'));\n    }\n}\n"
+        }
+      ]
+    }
+  ]
+}

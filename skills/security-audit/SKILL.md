@@ -1,6 +1,6 @@
 ---
 name: security-audit
-description: "Application security audit covering OWASP Top 10, injection, XSS, SSRF, auth/authz, multi-tenant isolation, secrets, headers, dependencies, business logic, infrastructure, and AI/LLM + MCP tool-invocation security (S15, incl. tool poisoning and confused-deputy). Uses Sentry 3-tier confidence model. Supports Next.js, NestJS, Express, FastAPI, Django, Flask. Dual scoring: static posture + runtime exploitability. Flags: zuvo:security-audit [path] | full | --live-url <url> | --static | --quick | --persist-backlog"
+description: "Application security audit covering OWASP Top 10, injection, XSS, SSRF, auth/authz, multi-tenant isolation, secrets, headers, dependencies, business logic, infrastructure, and AI/LLM + MCP tool-invocation security (S15, incl. tool poisoning and confused-deputy). Uses Sentry 3-tier confidence model. Supports Next.js, NestJS, Express, FastAPI, Django, Flask, Laravel, Symfony, Yii2. Dual scoring: static posture + runtime exploitability. Flags: zuvo:security-audit [path] | full | --live-url <url> | --static | --quick | --persist-backlog"
 category: Code/Test audits
 codesift_tools:
   always:
@@ -106,6 +106,7 @@ CORE FILES LOADED:
   3. ../../shared/includes/env-compat.md    -- READ/MISSING
   4. ../../shared/includes/codesift-setup.md -- READ/MISSING
   5. ../../shared/includes/no-pause-protocol.md -- READ/MISSING (HARD: no mid-loop pauses)
+  5b. ../../shared/includes/php-stack.md      -- READ when the project is PHP (`composer.json`, or `*.php` outside `vendor/`) / SKIP (§4 views, §5 routes, §6 input/authz, §7 sinks)
 ```
 
 **Stage 1b -- Shared vuln registries (DEGRADABLE — load if present; do NOT STOP if missing,
@@ -230,7 +231,7 @@ If `zuvo:review` or `zuvo:code-audit` already scored these CQs, focus on what th
 
 ### 0.1 Stack Detection
 
-Run a detection script covering backend frameworks (NestJS, Express, Next.js, FastAPI, Django, Flask), auth patterns (JWT, sessions), infrastructure (Docker, CI/CD, K8s, Terraform), existing security tooling (Helmet, rate limiters, validation), and multi-tenant signals.
+Run a detection script covering backend frameworks (NestJS, Express, Next.js, FastAPI, Django, Flask, and PHP: Laravel, Symfony, Yii2, plain PHP from `composer.json` / `*.php` under a web root), auth patterns (JWT, sessions), infrastructure (Docker, CI/CD, K8s, Terraform), existing security tooling (Helmet, rate limiters, validation; PHP: CSRF middleware, `throttle`, security bundles), and multi-tenant signals. PHP scans exclude `vendor/` and the other `php-stack.md` §2 paths.
 
 ### 0.2 Load Stack-Specific Rules
 
@@ -250,6 +251,9 @@ Based on detection, load the applicable conditional rules from `../../rules/`:
 | .NET | `../../rules/dotnet.md` |
 | Ruby | `../../rules/ruby.md` |
 
+Laravel and Symfony have no rules file of their own: for them `php.md` plus the PHP security
+table below (and `php-stack.md` §4-§7) are the stack rules.
+
 Load ALL that match. Most projects have 2-3 applicable stacks. (Until 2026-08-01 this table
 listed only three stacks — a PHP/Go/Rust/.NET/Ruby project got ZERO stack rules in a security
 audit; do not shrink it back.)
@@ -263,6 +267,31 @@ against. This snapshot is fixed at discovery: later phases may leave an entry po
 must then carry a reason code) but may NEVER drop it from N to inflate coverage. If the project has
 no backend entry points (static frontend), N=0 and the surface gate is `N/A`.
 
+PHP: enumerate routes per `php-stack.md` §5 (Laravel `routes/*.php`, Symfony `#[Route]` + YAML,
+Yii2 `action*()` methods + `urlManager` rules, plain PHP files under the web root), plus queue jobs
+(`app/Jobs`, Messenger handlers), console commands and webhook controllers. A PHP project with
+N=0 is an inventory failure, never a static frontend — unless it is a library or a CLI-only
+package (`"type": "library"` / no `public/`, `web/` or front controller, only `bin/` scripts):
+then its `bin/` commands are N; N=0 only for a library with no `bin/` script, recorded with that reason.
+
+### 0.2c PHP security checks (Laravel / Symfony / Yii2 / plain PHP)
+
+Apply alongside `php.md`, by dimension. Every hit is a candidate to trace, not a finding by itself.
+
+| Dim | Check (PHP form) |
+|-----|------------------|
+| S1 | SQL sinks from `php-stack.md` §7 fed by request input (`DB::raw`/`whereRaw`/`orderByRaw` with `$request->…`, Doctrine DQL/SQL concatenation, Yii `->where("col = $x")`, `createCommand($sql)`); `exec`/`shell_exec`/`proc_open`/`Process::fromShellCommandline` with input; `unserialize()` on input; `include`/`require` with a variable path |
+| S2 | Blade `{!! … !!}`, Twig `\|raw` / `autoescape false`, Yii `<?= $x ?>` without `Html::encode()`, `echo $_GET[...]` in plain PHP — on user-controlled data |
+| S3 | `Http::get($url)` / Guzzle / `file_get_contents($url)` / `curl_*` with a user URL (see `php.md` SSRF section) |
+| S4 | `auth`/`auth:sanctum` middleware coverage of route groups, routes taken out with `->withoutMiddleware('auth')`, Symfony `access_control` + firewall `security: false`, Yii `behaviors()` `AccessControl`; session config (`SESSION_SECURE_COOKIE`, `same_site`, `http_only`); CSRF exceptions — `$except` in `VerifyCsrfToken` / `validateCsrfTokens(except: …)`, Yii `enableCsrfValidation = false`, Symfony forms with `csrf_protection: false` — each must be a signed webhook |
+| S5/S6 | routes that load a model by id (route-model binding, `findOrFail($id)`, `$repo->find($id)`, Yii `findModel($id)`) without a policy/voter/`can()` or an owner/tenant-scoped query; global scopes for tenancy |
+| S7 | `APP_KEY`, DB passwords or API keys in committed `.env` / `config/*.php` / `params*.php`; `env()` defaults holding real secrets |
+| S8 | `APP_DEBUG=true` / `YII_DEBUG` / Symfony `APP_ENV=dev` in production config or the web-root front controller; debug bars (`barryvdh/laravel-debugbar`, `yii2-debug`, `web-profiler-bundle`) enabled outside dev; security headers middleware |
+| S9 | mass assignment (`create/fill/update($request->all())`, `$guarded = []`, Yii `safe` attributes that include `role`/`is_admin`); missing `FormRequest`/`validate()` on mutations |
+| S10 | uploads and paths: client-supplied extension/MIME trusted (`getClientOriginalExtension()`, `$_FILES['x']['type']`), files stored under the web root (`public/`, `web/`) with an executable extension, no size limit; `Storage::`/`fopen`/`unlink` paths built from input (see `php.md` upload section) |
+| S11 | `composer audit --no-plugins --no-scripts --locked` advisories and abandoned packages (details: `zuvo:dependency-audit`) |
+| S12 | `Log::`/`logger()`/Monolog/`Yii::info` calls that write passwords, tokens or full request bodies; `dd()`/`dump()`/`var_dump` left in production code |
+
 ### 0.3 Tool Detection
 
 ```bash
@@ -270,6 +299,8 @@ which semgrep 2>/dev/null && echo "SEMGREP: available" || echo "SEMGREP: not ins
 which gitleaks 2>/dev/null && echo "GITLEAKS: available" || echo "GITLEAKS: not installed"
 npm --version 2>/dev/null && echo "NPM: available"
 which pip-audit 2>/dev/null && echo "PIP-AUDIT: available"
+[ -f composer.json ] && which composer >/dev/null 2>&1 && echo "COMPOSER: available (composer audit --no-plugins --no-scripts --locked)"
+[ -x vendor/bin/psalm ] && echo "PSALM: available (taint analysis: vendor/bin/psalm --taint-analysis; loads psalm.xml plugins, trusted code only; exit 2 = findings, exit 1 = failed run)"
 ```
 
 Semgrep available: run in Phase 2. Not available: grep-based analysis sufficient. Note in report as `Status: STANDARD (grep-based)`. No score penalty.
@@ -367,7 +398,7 @@ Check framework header config: Helmet, CSP, X-Frame-Options, HSTS. Score from co
 
 ### 2.3 File Upload and Path Traversal (S10)
 
-Check for multer/formidable/busboy usage, filename validation, path traversal defenses. No upload handling detected: S10=N/A.
+Check for multer/formidable/busboy usage (PHP: `$request->file()`, `UploadedFile`, `$_FILES`, `move_uploaded_file`, `UploadedFile::getInstance()`), filename validation, path traversal defenses. No upload handling detected: S10=N/A.
 
 ### 2.4 Logging and Monitoring (S12)
 

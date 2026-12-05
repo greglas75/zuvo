@@ -88,6 +88,7 @@ Read these files before any work begins. Print the checklist with status.
 CORE FILES LOADED:
   1. ../../shared/includes/codesift-setup.md  -- [READ | MISSING -> STOP]
   2. ../../shared/includes/env-compat.md      -- [READ | MISSING -> STOP]
+  2b. ../../shared/includes/php-stack.md      -- [READ when the project is PHP (`composer.json`, or `*.php` outside `vendor/`) | SKIP] (§2 exclusions, §4 template forms)
 ```
 
 **Stage 2 -- Before Phase 5 (report writing):**
@@ -141,6 +142,12 @@ Read `../../shared/includes/codesift-setup.md` for the full initialization seque
 - `search_text(repo, "prefers-reduced-motion", file_pattern="*.css")` -- motion media query
 - `search_text(repo, "alt=", file_pattern="*.tsx")` -- alt text coverage
 - `search_symbols(repo, "useReducedMotion|usePrefersReducedMotion", include_source=true)` -- motion hook usage
+
+`*.tsx` above is the React case. Run every markup scan against the detected stack's templates:
+`*.vue`, `*.svelte`, `*.astro`, `*.html`; PHP: `*.blade.php` (Laravel), `*.twig` / `*.html.twig`
+(Symfony), `views/**/*.php` (Yii2, plain PHP). Exclude the `php-stack.md` §2 paths: `vendor/`, `storage/`, `bootstrap/cache/`, `var/`, `runtime/`,
+`web/assets/`, `public/build/`, `public/vendor/`, `node_modules/` (published and compiled assets are not templates). A PHP project scanned with `*.tsx` only finds nothing and must never score A1/A5/A6 as
+PASS or N/A from that empty result.
 
 ### Degraded Mode (CodeSift unavailable)
 
@@ -268,8 +275,9 @@ A10 is a **qualitative legal risk assessment**, not a scored dimension. It does 
 
 ## Phase 0: Detection
 
-1. **Detect framework:** React, Next.js, Vue, Nuxt, Svelte, SvelteKit, Astro, Angular, plain HTML
-   - Check `package.json` dependencies, config files (`next.config.*`, `astro.config.*`, `svelte.config.*`, `angular.json`)
+1. **Detect framework:** React, Next.js, Vue, Nuxt, Svelte, SvelteKit, Astro, Angular, plain HTML, and server-rendered PHP: Laravel (Blade, Livewire), Symfony (Twig), Yii2 (PHP views), plain PHP templates
+   - Check `package.json` dependencies, config files (`next.config.*`, `astro.config.*`, `svelte.config.*`, `angular.json`), and `composer.json` (`laravel/framework`, `livewire/livewire`, `symfony/twig-bundle`, `yiisoft/yii2`)
+   - A Laravel/Symfony app with Inertia (`inertiajs/inertia-laravel`) or a Vue/React bundle in `resources/js` / `assets/` has BOTH surfaces: audit the server templates and the components
 2. **Detect component library:** MUI, Chakra, Radix, Headless UI, shadcn, Mantine, Ant Design, none
    - Check `package.json` dependencies
 3. **Detect existing a11y tooling:**
@@ -333,7 +341,21 @@ If `eslint-plugin-jsx-a11y` is detected:
 3. **Run baseline scan:** `npx eslint --no-eslintrc --plugin jsx-a11y --rule '{...}' [scope]` — captures ALL violations including intentionally suppressed ones
 4. **Diff the two runs** — suppressions found in config but not in baseline are intentional exceptions. Report them as `[SUPPRESSED]` findings (user decided to allow this) vs `[ACTIVE]` findings (violations the project config also flags)
 
-If not available: skip, rely on manual scan.
+If not available: skip, rely on manual scan. jsx-a11y does not read Blade/Twig/PHP views: for those,
+the batch scans plus pa11y/axe on a running page (Phase 2) are the tools.
+
+### 1.2b Server-rendered PHP templates
+
+Helpers generate markup, so judge what they produce, not the raw tag count:
+
+| Check | Counts as present | Still a finding |
+|-------|-------------------|-----------------|
+| A5 labels | Symfony `form_row` / `form_label` (a bare `form_widget` renders no label: pair it with `form_label`); Yii2 `ActiveForm` `->field($model, 'x')` (renders `<label for>`); Laravel `<x-input-label for=…>` / Breeze/Jetstream components; `Html::activeLabel` | `->label(false)` / `'label' => false` with no `aria-label`; a bare `<input>` in Blade with no `<label for>`, wrapping `<label>`, `aria-label` or `aria-labelledby` |
+| A6 alt text | `alt="{{ $post->title }}"`, Twig `alt="{{ … }}"`, Yii `Html::img($src, ['alt' => …])` | `Html::img($src)` with no `alt`; `alt=""` on an informative image; `alt="{{ $image->filename }}"` |
+| A9 lang (3.1.1) | `<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">`, Twig `lang="{{ app.request.locale }}"`, Yii `lang="<?= Yii::$app->language ?>"` | layout `<html>` with no `lang` |
+| A1 landmarks | landmarks in the layout (`resources/views/layouts/*.blade.php`, `templates/base.html.twig`, `views/layouts/main.php`) cover every page that extends it | a page that does not extend the layout and has no `<main>` |
+| A2/A3 interactivity | Livewire `wire:click` / Alpine `@click` on `<button>`; Alpine `x-trap`, `aria-expanded` bound with `:aria-expanded` | `wire:click` / `@click` / `x-on:click` on a `<div>`/`<span>` without `role` + `tabindex` + key handler |
+| A9 link text (2.4.4) | descriptive link text, read through the helper: resolve `__('…')`, `trans()`, `{{ 'key'\|trans }}`, `Yii::t()` keys in the locale files | "click here" / "read more" in the template or in any locale file the links use (a translation helper proves i18n, not descriptive text) |
 
 ### 1.3 Per-Component Scoring
 

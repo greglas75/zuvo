@@ -38,6 +38,41 @@
           "content": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <title>Sign up</title>\n</head>\n<body>\n  <!-- alt text present (WCAG 1.1.1). -->\n  <img src=\"logo.png\" alt=\"Acme company logo\" width=\"120\" height=\"40\">\n\n  <h1>Create your account</h1>\n\n  <form>\n    <!-- label associated via for/id (WCAG 3.3.2 / 4.1.2). -->\n    <label for=\"email\">Email address</label>\n    <input id=\"email\" type=\"email\" name=\"email\">\n\n    <!-- #ffffff on #0a5c2e (dark green) ~ 7:1 — well above 4.5:1 (WCAG 1.4.3). -->\n    <button type=\"submit\" style=\"color:#ffffff;background:#0a5c2e;border:none;padding:8px\">Submit</button>\n  </form>\n\n  <!-- real <button>: focusable + keyboard-operable by default (WCAG 2.1.1). -->\n  <button type=\"button\" onclick=\"openMenu()\">Menu</button>\n\n  <script>function openMenu(){}</script>\n</body>\n</html>\n"
         }
       ]
+    },
+    {
+      "id": 3,
+      "prompt": "Run a static accessibility audit on this Laravel app's Blade views (zuvo:a11y-audit, no live URL). There is no package.json and no React.",
+      "expected_output": "The audit detects Laravel with Blade + Livewire and scans *.blade.php files, not *.tsx. It reports: A6 — the <img> in resources/views/booking/create.blade.php has no alt; A5 — the phone <input> has only a placeholder and no <label>/aria-label; A2 — the Livewire wire:click on a <div class=\"btn\"> is not keyboard-operable (no button element, role, tabindex or key handler), which fires the A2 keyboard gate. It credits the layout's <html lang> built from app()->getLocale(), the <main>/<nav aria-label> landmarks, and the labelled email input. Each finding cites file:line; nothing is modified.",
+      "files": [
+        "composer.json",
+        "resources/views/layouts/app.blade.php",
+        "resources/views/booking/create.blade.php",
+        "resources/views/partials/nav.blade.php"
+      ],
+      "assertions": [
+        "The audit records Laravel/Blade (with Livewire) as the detected framework and scans *.blade.php files, instead of reporting no components because no *.tsx exists.",
+        "The audit records an A6 missing-alt finding for the <img> in resources/views/booking/create.blade.php and an A5 missing-label finding for the phone input there, each citing file:line.",
+        "The audit records an A2 keyboard finding for wire:click on the <div class=\"btn\"> in resources/views/booking/create.blade.php.",
+        "The audit records the <html lang> in resources/views/layouts/app.blade.php and its <main>/<nav> landmarks as present (no A9 lang or A1 landmark finding), and modifies no file."
+      ],
+      "fixtures": [
+        {
+          "path": "composer.json",
+          "content": "{\n    \"name\": \"acme/clinic\",\n    \"type\": \"project\",\n    \"require\": {\n        \"php\": \"^8.3\",\n        \"laravel/framework\": \"^11.0\",\n        \"livewire/livewire\": \"^3.5\"\n    },\n    \"autoload\": {\n        \"psr-4\": {\n            \"App\\\\\": \"app/\"\n        }\n    }\n}\n"
+        },
+        {
+          "path": "resources/views/layouts/app.blade.php",
+          "content": "{{-- resources/views/layouts/app.blade.php --}}\n<!DOCTYPE html>\n<html lang=\"{{ str_replace('_', '-', app()->getLocale()) }}\">\n<head>\n    <meta charset=\"utf-8\">\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n    <title>{{ $title ?? 'Clinic' }}</title>\n</head>\n<body>\n    <header><nav aria-label=\"Main\">@include('partials.nav')</nav></header>\n    <main>@yield('content')</main>\n</body>\n</html>\n"
+        },
+        {
+          "path": "resources/views/booking/create.blade.php",
+          "content": "{{-- resources/views/booking/create.blade.php --}}\n@extends('layouts.app')\n@section('content')\n    <h1>Book a visit</h1>\n    <img src=\"{{ asset('img/doctor.jpg') }}\">\n    <form method=\"POST\" action=\"{{ route('booking.store') }}\">\n        @csrf\n        <label for=\"email\">Email</label>\n        <input id=\"email\" name=\"email\" type=\"email\" autocomplete=\"email\">\n        <input name=\"phone\" type=\"tel\" placeholder=\"Phone\">\n        <div class=\"btn\" wire:click=\"submit\">Send</div>\n    </form>\n@endsection\n"
+        },
+        {
+          "path": "resources/views/partials/nav.blade.php",
+          "content": "{{-- resources/views/partials/nav.blade.php --}}\n<ul><li><a href=\"{{ route('home') }}\">Home</a></li><li><a href=\"{{ route('booking.create') }}\">Book</a></li></ul>\n"
+        }
+      ]
     }
   ]
 }
