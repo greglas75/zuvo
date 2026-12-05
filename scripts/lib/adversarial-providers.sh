@@ -528,10 +528,12 @@ detect_providers() {
   # to spend it. Since 2026-12-05 (owner's call) the review modes fill it with ONE gpt-6.2-sol reviewer per run,
   # drawn at random between openai-api (plain HTTP on the owner's API keys) and gpt-terra (codex CLI on the ChatGPT
   # subscription), so the two share the load. Never both: the same model twice is one opinion counted as two.
-  # Blind audit already has gpt-terra (step 3) and keeps openai-api as a candidate, as before.
+  # Blind audit keeps gpt-terra (step 3) and takes openai-api only when step 3 added no gpt-terra (no codex client):
+  # both run gpt-6.2-sol now, so the pair would be the same double count there too.
   if [[ "${ZUVO_ADV_OPENAI_API:-0}" == "1" ]]; then
     if [[ "${REVIEW_MODE:-}" == blind-audit ]]; then
-      if _sol_has_key; then providers="${providers:+$providers }openai-api"
+      if [[ " $providers " == *" gpt-terra "* ]]; then :
+      elif _sol_has_key; then providers="${providers:+$providers }openai-api"
       else echo "  NOTE: ZUVO_ADV_OPENAI_API=1 but no key (env ZUVO_OPENAI_API_KEY or ~/.zuvo/openai.key) — lane skipped" >&2; fi
     else
       local sol; sol="$(_sol_slot_draw)"
@@ -794,7 +796,7 @@ _sol_has_key() { [[ -n "${ZUVO_OPENAI_API_KEY:-}" || -s "${ZUVO_OPENAI_KEY_FILE:
 # _sol_slot_draw — the lane that fills this run's sol slot in the review modes: openai-api or gpt-terra, one random
 # draw among those this run can use (a key / the codex client, and not excluded by the host or --exclude, so the
 # draw never lands on a lane that is dropped later), and without a known stop (_ar_lane_stop: a spent daily cap, a
-# quota stop) while the other has none. Nothing, with a NOTE, when neither can run. gpt-terra runs what
+# quota stop). Nothing, with a NOTE, when neither can run. gpt-terra runs what
 # codex_cli_guard leaves of its model: gpt-6.2-sol on codex CLI >=0.174, an older OpenAI model below it.
 # ZUVO_TEST_SOL_PICK (harness only) fixes the draw: an index into the usable list, in the order openai-api gpt-terra.
 _sol_slot_draw() {
@@ -802,13 +804,16 @@ _sol_slot_draw() {
   local i
   if _sol_has_key && [[ -z "$(lanes_filter keep openai-api "${EXCLUDE_PROVIDER:-}")" ]]; then cands+=(openai-api); fi
   if client_available codex && [[ -z "$(lanes_filter keep gpt-terra "${EXCLUDE_PROVIDER:-}")" ]]; then cands+=(gpt-terra); fi
-  if [[ ${#cands[@]} -gt 1 ]] && declare -F _ar_lane_stop >/dev/null; then
-    local -a live=(); local c
-    for c in "${cands[@]}"; do _ar_lane_stop "$c" >/dev/null 2>&1 || live+=("$c"); done
-    [[ ${#live[@]} -eq 0 ]] || cands=("${live[@]}")
+  if [[ ${#cands[@]} -gt 0 ]] && declare -F _ar_lane_stop >/dev/null; then
+    local -a live=(); local c why
+    for c in "${cands[@]}"; do
+      if why="$(_ar_lane_stop "$c" 2>/dev/null)"; then echo "  NOTE: sol slot: $c left out of the draw — $why" >&2
+      else live+=("$c"); fi
+    done
+    cands=(${live[@]+"${live[@]}"})
   fi
   if [[ ${#cands[@]} -eq 0 ]]; then
-    echo "  NOTE: ZUVO_ADV_OPENAI_API=1 but neither openai-api (no key: env ZUVO_OPENAI_API_KEY or ~/.zuvo/openai.key) nor gpt-terra (no codex client) can run here, or both are excluded — sol slot empty" >&2
+    echo "  NOTE: ZUVO_ADV_OPENAI_API=1 but neither openai-api (no key: env ZUVO_OPENAI_API_KEY or ~/.zuvo/openai.key) nor gpt-terra (no codex client) can run here, or both are excluded or stopped — sol slot empty" >&2
     return 0
   fi
   i=$(( RANDOM % ${#cands[@]} ))
