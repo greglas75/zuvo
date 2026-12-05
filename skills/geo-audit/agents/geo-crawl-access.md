@@ -158,7 +158,7 @@ Evaluate canonical tag presence and URL consistency configuration.
 
 **Search strategy (CodeSift available):**
 ```
-search_text(repo, "rel=\"canonical\"", file_pattern="*.{astro,tsx,jsx,html,php}")
+search_text(repo, "rel=\"canonical\"|registerLinkTag|setCanonical", regex=true, file_pattern="*.{astro,tsx,jsx,html,php,twig}")
 search_text(repo, "alternates", file_pattern="*.{ts,tsx}")
 search_text(repo, "trailingSlash\|canonifyURLs", file_pattern="*.{toml,yaml,mjs,js,ts,json}")
 search_text(repo, "www", file_pattern="*.{toml,json,_redirects}")
@@ -206,10 +206,11 @@ Evaluate sitemap presence, robots.txt Sitemap directive, lastmod quality, and co
 | **Hugo** | `static/sitemap.xml` or build output | `[sitemap]` in `hugo.toml` |
 | **WordPress** | Plugin-generated | Core sitemap (WP 5.5+), Yoast/RankMath |
 | **React / HTML** | `public/sitemap.xml` | Static file |
+| **Laravel / Symfony / Yii2** | `routes/web.php` / `#[Route]` / `urlManager` rule, scheduled command | `spatie/laravel-sitemap`, `presta/sitemap-bundle`, a Yii2 sitemap module or an `actionSitemap()`: a route- or command-generated sitemap counts as present |
 
 **Search strategy (CodeSift available):**
 ```
-search_text(repo, "sitemap", file_pattern="*.{toml,yaml,yml,json,js,ts,mjs}")
+search_text(repo, "sitemap", file_pattern="*.{toml,yaml,yml,json,js,ts,mjs,php}")
 search_text(repo, "Sitemap:", file_pattern="robots.txt")
 search_text(repo, "lastmod", file_pattern="*.{xml,ts,js}")
 get_file_tree(repo, path_prefix="public", compact=true)

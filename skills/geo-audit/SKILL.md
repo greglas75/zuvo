@@ -175,14 +175,22 @@ WP=$(find . -maxdepth 3 -name "wp-config.php" 2>/dev/null | wc -l)
 DOCUSAURUS=$(find . -maxdepth 3 -name "docusaurus.config.*" 2>/dev/null | wc -l)
 VITEPRESS=$(find . -maxdepth 3 -path "*/.vitepress/config.*" 2>/dev/null | wc -l)
 REMIX=$(find . -maxdepth 3 -name "remix.config.*" 2>/dev/null | wc -l)
+# PHP frameworks (server-rendered Blade / Twig / Yii views)
+LARAVEL=$(grep -c '"laravel/framework"' composer.json 2>/dev/null || true)
+SYMFONY=$(grep -c '"symfony/framework-bundle"' composer.json 2>/dev/null || true)
+YII2=$(grep -c '"yiisoft/yii2"' composer.json 2>/dev/null || true)
 ```
+
+PHP stacks render every page on the server: their templates are `resources/views/**/*.blade.php`
+(Laravel), `templates/**/*.twig` (Symfony), `views/**/*.php` (Yii2). Search those wherever this
+audit or its agents say "layout", "template" or "content file", and drop `vendor/` hits.
 
 Also detect:
 
 **SEO/GEO files:**
 - `robots.txt` -- check `public/robots.txt`, `static/robots.txt`, or framework route (`src/pages/robots.txt.ts`, `app/robots.ts`)
-- `sitemap` -- check `public/sitemap*.xml`, framework config (`@astrojs/sitemap` in config, `app/sitemap.ts`), or generated output
-- `llms.txt` -- check `public/llms.txt`, `static/llms.txt`
+- `sitemap` -- check `public/sitemap*.xml`, `web/sitemap*.xml`, framework config (`@astrojs/sitemap` in config, `app/sitemap.ts`), or generated output; for PHP also a `sitemap.xml` route, `spatie/laravel-sitemap` / `presta/sitemap-bundle` / a Yii2 sitemap module, or a scheduled command writing it (= found)
+- `llms.txt` -- check `public/llms.txt`, `static/llms.txt`, `web/llms.txt`
 - `llms-full.txt` -- check `public/llms-full.txt`, `static/llms-full.txt`
 
 **Deploy platform:**
@@ -195,7 +203,7 @@ Also detect:
 
 Store results:
 ```
-DETECTED_STACK = [astro | nextjs | hugo | nuxt | sveltekit | gatsby | wordpress | docusaurus | vitepress | remix | html]
+DETECTED_STACK = [astro | nextjs | hugo | nuxt | sveltekit | gatsby | wordpress | docusaurus | vitepress | remix | laravel | symfony | yii2 | html]
 DETECTED_PLATFORM = [vercel | netlify | cloudflare | apache | nginx | unknown]
 ```
 
@@ -366,7 +374,7 @@ For fix_type identifiers and safety classifications, agents MUST use `../../shar
 
 **G4 -- SSR & Rendering:**
 - FAIL patterns: `useEffect` + JSON-LD injection (Next.js), `client:load` island containing schema (Astro), `document.head.appendChild` with schema script
-- PASS patterns: inline `<script type="application/ld+json">` in layout/page component rendered server-side
+- PASS patterns: inline `<script type="application/ld+json">` in layout/page component rendered server-side (Blade, Twig and Yii views always are)
 
 **G9-G12 -- Content Dimensions (advisory only):**
 - Never produce blocking gate failures
@@ -378,15 +386,15 @@ For fix_type identifiers and safety classifications, agents MUST use `../../shar
 Use these specific queries for GEO-relevant searches:
 
 ```
-search_text(repo, "application/ld+json", file_pattern="*.{astro,tsx,html,php}")
-search_text(repo, "@id", file_pattern="*.{astro,tsx,html,json}")
-search_text(repo, "sameAs", file_pattern="*.{astro,tsx,html,json}")
-search_text(repo, "canonical", file_pattern="*.{astro,tsx,html,php}")
-search_text(repo, "robots", file_pattern="*.{txt,ts,js,toml,yaml}")
-search_text(repo, "sitemap", file_pattern="*.{ts,js,mjs,toml,yaml}")
+search_text(repo, "application/ld+json", file_pattern="*.{astro,tsx,html,php,twig}")
+search_text(repo, "@id", file_pattern="*.{astro,tsx,html,json,php,twig}")
+search_text(repo, "sameAs", file_pattern="*.{astro,tsx,html,json,php,twig}")
+search_text(repo, "canonical", file_pattern="*.{astro,tsx,html,php,twig}")
+search_text(repo, "robots", file_pattern="*.{txt,ts,js,toml,yaml,php}")
+search_text(repo, "sitemap", file_pattern="*.{ts,js,mjs,toml,yaml,php,json}")
 search_text(repo, "llms.txt")
-search_text(repo, "dateModified", file_pattern="*.{astro,tsx,html,json}")
-search_text(repo, "datePublished", file_pattern="*.{astro,tsx,html,json}")
+search_text(repo, "dateModified", file_pattern="*.{astro,tsx,html,json,php,twig}")
+search_text(repo, "datePublished", file_pattern="*.{astro,tsx,html,json,php,twig}")
 search_text(repo, "client:load", file_pattern="*.astro")
 search_text(repo, "use client", file_pattern="*.{tsx,jsx}")
 ```

@@ -157,6 +157,10 @@ Verify that JSON-LD is rendered server-side (present in initial HTML response), 
 - Astro: JSON-LD in `.astro` component body (Astro renders server-side by default)
 - Hugo: JSON-LD in template files (always server-rendered)
 - WordPress: JSON-LD output via `wp_head` action hook
+- Laravel / Symfony / Yii2: JSON-LD in a Blade, Twig or Yii view/layout (server-rendered), e.g.
+  `<script type="application/ld+json">{!! json_encode($schema) !!}</script>` (Blade),
+  `{{ schema|json_encode|raw }}` (Twig) or an inline `<script type="application/ld+json">` in a Yii view;
+  FAIL only when front-end JS (`resources/js`, `assets/`) injects it after load
 
 - PASS: JSON-LD is server-side rendered and present in initial HTML
 - FAIL: JSON-LD is injected client-only after hydration (invisible to crawlers)

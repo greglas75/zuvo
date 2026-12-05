@@ -199,8 +199,11 @@ Search for semantic HTML landmark elements in layout templates and content pages
 
 **With CodeSift:**
 ```
-search_text(repo, "<article>|<section>|<main>|<nav>|<aside>", file_pattern="*.{astro,html,tsx,jsx}")
+search_text(repo, "<article>|<section>|<main>|<nav>|<aside>", file_pattern="*.{astro,html,tsx,jsx,php,twig}")
 ```
+PHP stacks: the templates are `*.blade.php` (Laravel), `*.twig` (Symfony) and `views/**/*.php`
+(Yii2); search them, not only `*.html`, and drop `vendor/` hits. Laravel Blade components
+(`<x-layout>`) render to the HTML inside them: read the component's own template.
 
 **Without CodeSift:**
 ```
@@ -218,7 +221,7 @@ Compare against `<div>` usage as a proxy for div-soup. Flag if primary content a
 Check for structured table usage in content files.
 
 ```
-Grep for <table> or markdown table syntax (| --- |) in content files (*.md, *.mdx, *.html)
+Grep for <table> or markdown table syntax (| --- |) in content files (*.md, *.mdx, *.html, and PHP views: *.blade.php, *.twig, Yii views/**/*.php)
 ```
 
 - PASS: At least one table found across content files where tabular data is expected
