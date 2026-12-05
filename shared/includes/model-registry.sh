@@ -105,7 +105,9 @@ ZUVO_MODEL_CODEX_PRIMARY="${ZUVO_MODEL_CODEX_PRIMARY:-gpt-6-sol}"  # strong tier
 # 2026-11-30 bench put sol62/medium at +18 new, 99% precision (sol62/low +14) against terra/low +4. The same
 # model as the openai-api lane, but on the subscription, so it costs nothing per call. Needs codex CLI >=0.174.
 ZUVO_MODEL_CODEX_53="${ZUVO_MODEL_CODEX_53:-gpt-6.2-sol}"
-# Not in the default review roster (owner, 2026-12-01): the review modes already run gpt-6.2-sol through openai-api.
+# Not in the default review roster (owner, 2026-12-01): the review modes run gpt-6.2-sol through openai-api when
+# ZUVO_ADV_OPENAI_API=1 (that lane is opt-in). On a CLI below 0.174 codex_cli_guard lowers the model and the
+# effort stays medium, which every rung accepts.
 # Reachable with --provider gpt-terra or codex-5.3; blind audit uses it as its OpenAI reviewer (effort high there).
 # Reasoning effort is a SEPARATE dial from the model id and is per-lane. Valid for gpt-6-sol:
 # none|low|medium|high|xhigh|max (NOT `minimal` — sol rejects it; luna and gpt-5.5 accept it).

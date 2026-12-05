@@ -332,7 +332,7 @@ _alt_m="$(reg_val ZUVO_MODEL_CODEX_ALT)"; _alt_e="$(reg_val ZUVO_CODEX_EFFORT_AL
 _pri_m="$(reg_val ZUVO_MODEL_CODEX_53)"; _pri_e="xhigh"
 L="1b codex-5.4"
 if [ -n "$_alt_m" ] && [ -n "$_alt_e" ] && [ -n "$_pri_m" ] && [ -n "$_pri_e" ] && [ "$_alt_m" != "$_pri_m" ] && [ "$_alt_e" != "$_pri_e" ]; then
-  ok "$L: premise — the registry gives the alt lane its own model and effort ($_alt_m/$_alt_e vs $_pri_m/$_pri_e)"
+  ok "$L: premise — the alt lane has its own model ($_alt_m vs $_pri_m) and an effort ($_alt_e) other than the primary-lane sentinel ($_pri_e)"
 else
   bad "$L: premise — registry values unusable: alt=[$_alt_m/$_alt_e] primary=[$_pri_m/$_pri_e] ($_reg)"
 fi

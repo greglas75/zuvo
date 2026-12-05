@@ -108,7 +108,7 @@ prompt). `--model` values for the agy CLI and `cursor-agent` are the **display /
 | Provider | Model | Status | Typical latency |
 |----------|-------|--------|-----------------|
 | `gemini` | Gemini 4 Hydrogen / Neon (Medium), one per run | ✅ working (Hydrogen Medium 2026-11-15: +20 defects nobody else finds, 89% precision; Neon Medium 2026-11-30: +25, 94% — see `docs/runbook/model-benchmark.md`) | ~35s Hydrogen, ~100s Neon |
-| `gpt-terra` | gpt-6.2-sol @`medium` | ✅ working (not in the default roster since 2026-12-01) (gpt-6.2-sol since 2026-12-05: 2026-11-30 bench +18 new, 99% precision, ~37 s; gpt-6.1-terra before it, benchmarked 2026-10-27 on the same 20 diffs: 97% precision, +4 new, ~14s; replaced gpt-6-sol @`none`, 81%/+5, ~141s in production; needs codex CLI ≥0.165) | ~14s (bench) |
+| `gpt-terra` | gpt-6.2-sol @`medium` | ✅ working (not in the default roster since 2026-12-01) (gpt-6.2-sol since 2026-12-05: 2026-11-30 bench +18 new, 99% precision, ~37 s; gpt-6.1-terra before it, benchmarked 2026-10-27 on the same 20 diffs: 97% precision, +4 new, ~14s; replaced gpt-6-sol @`none`, 81%/+5, ~141s in production; gpt-6.2-sol needs codex CLI ≥0.174, older CLIs fall back down the guard's ladder) | ~37s (bench) |
 | `claude` | Sonnet 5 (Opus author) | ✅ working (benchmarked 2026-09-23: +21 defects nobody else finds, 83% precision) | ~40s |
 | `cursor-agent` | Composer 2.5 Fast | ✅ working (after `cursor-agent login`) | ~19s |
 | gemini CLI (free, retired; read as `gemini-cli-retired` in history) | — | ❌ dead: `IneligibleTierError: UNSUPPORTED_CLIENT` | — |

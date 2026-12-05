@@ -298,6 +298,8 @@ assert_eq "medium" "$(effort_of "$ADV" codex-5.4)" "premise: codex-5.4's client 
 assert_eq "medium" "$(logged_effort gpt-luna)" "gpt-luna row: medium"
 assert_eq "low" "$(effort_of "$ADV" codex-5.3 ZUVO_CODEX_EFFORT_PRIMARY=low)" "premise: an override reaches the client"
 assert_eq "low" "$(logged_effort gpt-terra)" "…and the row: the override, not the registry default"
+# Both lanes default to medium, so a lane reading the OTHER lane's variable would pass the checks above.
+assert_eq "medium" "$(effort_of "$ADV" codex-5.3 ZUVO_CODEX_EFFORT_ALT=high)" "gpt-luna's override does not reach gpt-terra"
 
 start_test "cx.13 the logged effort is lowercased, and one that is still not a plain word is ?"
 # The runner passes these on (it refuses only quotes, backslashes and control characters, so a tab never reaches a
