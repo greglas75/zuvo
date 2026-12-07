@@ -133,7 +133,8 @@ Verified-against: $SHA
 EOF
 out=$( cd "$TMP" && python3 "$BIN" "$PROBE" 2>&1 ); rc=$?
 [ "$rc" -eq 0 ] && grep -q "unverified:        0" <<< "$out" \
-  && pass "a bullet mentioning a finding id stays body text when findings use headings" \
+  && grep -qF "NOTE: read as body text" <<< "$out" \
+  && pass "a bullet mentioning a finding id stays body text (and is reported) when findings use headings" \
   || bad "bullet in heading-style report parsed as a finding: rc=$rc $(echo "$out" | tail -3)"
 
 # ── 12. ...but a bullet-only report still has its bullets verified as findings ──
@@ -149,6 +150,47 @@ out=$( cd "$TMP" && python3 "$BIN" "$PROBE" 2>&1 ); rc=$?
 [ "$rc" -eq 2 ] && grep -qF "[R-2] no file:line citation" <<< "$out" && ! grep -qF "[R-1]" <<< "$out" \
   && pass "control: in a bullet-only report an uncited bullet finding is still rejected" \
   || bad "bullet-only report no longer verified: rc=$rc $(echo "$out" | tail -3)"
+
+# ── 13. a report mixing both shapes verifies a MARKED bullet finding on its own ──
+# The heading above it has a citation; the bullet must not borrow it.
+cat > "$PROBE" <<EOF
+# Review — probe
+
+### F1 · HIGH · cited heading finding
+- \`.github/workflows/ci.yml:2\`
+- R-2 [MUST-FIX] uncited bullet finding
+Verified-against: $SHA
+EOF
+out=$( cd "$TMP" && python3 "$BIN" "$PROBE" 2>&1 ); rc=$?
+[ "$rc" -eq 2 ] && grep -qF "[R-2] no file:line citation" <<< "$out" \
+  && pass "a marked bullet finding after a cited heading is verified on its own" \
+  || bad "hybrid report let a marked uncited bullet borrow the heading's citation: rc=$rc $(echo "$out" | tail -3)"
+
+# ── 14. a heading quoted in a fenced block does not switch a bullet-only report into heading mode ──
+cat > "$PROBE" <<EOF
+# Review — probe
+
+Format of the old report:
+\`\`\`
+**F9 · HIGH · quoted example**
+\`\`\`
+- R-1 uncited bullet finding without a marker
+  Verified-against: $SHA
+EOF
+out=$( cd "$TMP" && python3 "$BIN" "$PROBE" 2>&1 ); rc=$?
+[ "$rc" -eq 2 ] && grep -qF "[R-1] no file:line citation" <<< "$out" \
+  && pass "a fenced heading example leaves bullet findings verified" \
+  || bad "fenced example switched modes or opened a section: rc=$rc $(echo "$out" | tail -3)"
+
+# ── 15. a URL tail and a malformed range are not citations ──
+out=$(report "https://example.com/scripts/zuvo-home/poll-cost.sh:1"); rc=$?
+[ "$rc" -eq 2 ] && grep -qF "no file:line citation" <<< "$out" \
+  && pass "the path tail of a URL is not read as a citation" \
+  || bad "URL tail cited: rc=$rc $(echo "$out" | tail -3)"
+out=$(report "scripts/zuvo-home/poll-cost:1–999x"); rc=$?
+[ "$rc" -eq 2 ] && grep -qF "no file:line citation" <<< "$out" \
+  && pass "a malformed range is refused, not shortened to its first line" \
+  || bad "malformed range accepted: rc=$rc $(echo "$out" | tail -3)"
 
 # Advancing the fixture HEAD must invalidate a previously valid stamp. This proves
 # the positive cases did not pass through the verifier's no-git fallback.
