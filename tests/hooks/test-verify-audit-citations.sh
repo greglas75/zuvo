@@ -29,11 +29,14 @@ unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY G
 unset GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
 unset ZUVO_SKIP_AUDIT_VERIFY
 FIXTURE="$TMP/repo"
-mkdir -p "$FIXTURE/memory/reviews" "$FIXTURE/scripts/zuvo-home" "$FIXTURE/tests/hooks"
+mkdir -p "$FIXTURE/memory/reviews" "$FIXTURE/scripts/zuvo-home" "$FIXTURE/tests/hooks" "$FIXTURE/.github/workflows"
 git -C "$FIXTURE" init -q || exit 1
 cp "$ROOT/scripts/zuvo-home/poll-cost" "$FIXTURE/scripts/zuvo-home/poll-cost"
 cp "$ROOT/tests/hooks/test-verify-audit-citations.sh" "$FIXTURE/tests/hooks/test-verify-audit-citations.sh"
-git -C "$FIXTURE" add scripts/zuvo-home/poll-cost tests/hooks/test-verify-audit-citations.sh || exit 1
+# A dot-directory path and an extensionless root file: every ci-audit cites both shapes.
+printf 'name: CI\non: push\njobs: {}\n' > "$FIXTURE/.github/workflows/ci.yml"
+printf 'FROM alpine:3\nRUN true\n' > "$FIXTURE/Dockerfile"
+git -C "$FIXTURE" add scripts/zuvo-home/poll-cost tests/hooks/test-verify-audit-citations.sh .github/workflows/ci.yml Dockerfile || exit 1
 git -C "$FIXTURE" -c user.name=Test -c user.email=test@example.invalid -c core.hooksPath=/dev/null commit -qm fixture || exit 1
 PROBE="$FIXTURE/memory/reviews/probe.md"
 SHA=$(git -C "$FIXTURE" rev-parse --short=7 HEAD) || exit 1
@@ -88,6 +91,274 @@ out=$(report "tests/hooks/test-verify-audit-citations.sh:5"); rc=$?
 [ "$rc" -eq 0 ] && grep -q "unverified:        0" <<< "$out" \
   && pass "a conventional .sh citation still verifies" \
   || bad "the pre-existing shape regressed: $(echo "$out" | tail -3)"
+
+# ── 7. a path under a dot-directory is cited with its dot ────────────────────
+# The pattern opened with `\b`, and there is no word boundary between a backtick (or a space) and
+# `.`, so the match began one character late: `.github/workflows/ci.yml:2` was resolved as
+# `github/workflows/ci.yml` and rejected as missing. Every GitHub Actions ci-audit failed this way.
+out=$(report ".github/workflows/ci.yml:2"); rc=$?
+[ "$rc" -eq 0 ] && grep -q "unverified:        0" <<< "$out" \
+  && pass "a .github/ path keeps its leading dot" \
+  || bad "dot-directory citation rejected: $(echo "$out" | tail -3)"
+
+# ── 8. a conventional extensionless root file is citable ─────────────────────
+out=$(report "Dockerfile:2"); rc=$?
+[ "$rc" -eq 0 ] && grep -q "unverified:        0" <<< "$out" \
+  && pass "a root Dockerfile can be cited" \
+  || bad "Dockerfile citation rejected: $(echo "$out" | tail -3)"
+
+# ── 9. ...and stays bounded by its real line count ───────────────────────────
+out=$(report "Dockerfile:400"); rc=$?
+# The report footer always says "out of range", so match the per-citation error, not the footer.
+[ "$rc" -eq 2 ] && grep -qF "Dockerfile:400 out of range" <<< "$out" \
+  && pass "an out-of-range Dockerfile line is rejected" \
+  || bad "out-of-range Dockerfile line accepted: $(echo "$out" | tail -3)"
+
+# ── 10. a dot-path that does not exist is still rejected under its real name ──
+out=$(report ".github/workflows/missing.yml:1"); rc=$?
+[ "$rc" -eq 2 ] && grep -qF "does not exist: .github/workflows/missing.yml" <<< "$out" \
+  && pass "a missing dot-path is rejected under its real name" \
+  || bad "missing dot-path accepted or misnamed: $(echo "$out" | tail -3)"
+
+# ── 11. a bullet that MENTIONS a finding id is prose in a heading-style report (C-376) ──
+# ci-audit findings open with `**F3 · …**`. A bullet like `- F3 z poprzedniego audytu …` inside
+# another finding used to open a NEW section with no citation, and the valid report was rejected.
+cat > "$PROBE" <<EOF
+# CI audit — probe
+
+**F1 · HIGH · probe finding**
+- \`.github/workflows/ci.yml:2\`
+- F3 z poprzedniego audytu jest już naprawione, bez cytatu
+Verified-against: $SHA
+EOF
+out=$( cd "$TMP" && python3 "$BIN" "$PROBE" 2>&1 ); rc=$?
+[ "$rc" -eq 0 ] && grep -q "unverified:        0" <<< "$out" \
+  && grep -qF "NOTE: read as body text" <<< "$out" \
+  && pass "a bullet mentioning a finding id stays body text (and is reported) when findings use headings" \
+  || bad "bullet in heading-style report parsed as a finding: rc=$rc $(echo "$out" | tail -3)"
+
+# ── 12. ...but a bullet-only report still has its bullets verified as findings ──
+cat > "$PROBE" <<EOF
+# Review — probe
+
+- R-1 [MUST-FIX] \`scripts/zuvo-home/poll-cost:1\` real
+  Verified-against: $SHA
+- R-2 [MUST-FIX] no citation at all
+  Verified-against: $SHA
+EOF
+out=$( cd "$TMP" && python3 "$BIN" "$PROBE" 2>&1 ); rc=$?
+[ "$rc" -eq 2 ] && grep -qF "[R-2] no file:line citation" <<< "$out" && ! grep -qF "[R-1]" <<< "$out" \
+  && pass "control: in a bullet-only report an uncited bullet finding is still rejected" \
+  || bad "bullet-only report no longer verified: rc=$rc $(echo "$out" | tail -3)"
+
+# ── 13. a report mixing both shapes verifies a MARKED bullet finding on its own ──
+# The heading above it has a citation; the bullet must not borrow it.
+cat > "$PROBE" <<EOF
+# Review — probe
+
+### F1 · HIGH · cited heading finding
+- \`.github/workflows/ci.yml:2\`
+- F2 [MUST-FIX] uncited bullet finding
+Verified-against: $SHA
+EOF
+out=$( cd "$TMP" && python3 "$BIN" "$PROBE" 2>&1 ); rc=$?
+[ "$rc" -eq 2 ] && grep -qF "[F2] no file:line citation" <<< "$out" \
+  && pass "a marked bullet finding after a cited heading is verified on its own" \
+  || bad "hybrid report let a marked uncited bullet borrow the heading's citation: rc=$rc $(echo "$out" | tail -3)"
+
+# ── 14. a heading quoted in a fenced block does not switch a bullet-only report into heading mode ──
+cat > "$PROBE" <<EOF
+# Review — probe
+
+Format of the old report:
+\`\`\`
+**F9 · HIGH · quoted example**
+\`\`\`
+- R-1 uncited bullet finding without a marker
+  Verified-against: $SHA
+EOF
+out=$( cd "$TMP" && python3 "$BIN" "$PROBE" 2>&1 ); rc=$?
+[ "$rc" -eq 2 ] && grep -qF "[R-1] no file:line citation" <<< "$out" \
+  && pass "a fenced heading example leaves bullet findings verified" \
+  || bad "fenced example switched modes or opened a section: rc=$rc $(echo "$out" | tail -3)"
+
+# ── 15. a URL tail and a malformed range are not citations ──
+out=$(report "https://example.com/scripts/zuvo-home/poll-cost.sh:1"); rc=$?
+[ "$rc" -eq 2 ] && grep -qF "no file:line citation" <<< "$out" \
+  && pass "the path tail of a URL is not read as a citation" \
+  || bad "URL tail cited: rc=$rc $(echo "$out" | tail -3)"
+out=$(report "scripts/zuvo-home/poll-cost:1–999x"); rc=$?
+[ "$rc" -eq 2 ] && grep -qF "no file:line citation" <<< "$out" \
+  && pass "a malformed range is refused, not shortened to its first line" \
+  || bad "malformed range accepted: rc=$rc $(echo "$out" | tail -3)"
+
+# ── 16. an UNCLOSED fence does not hide the findings after it ──
+cat > "$PROBE" <<EOF
+# Review — probe
+
+\`\`\`
+never closed
+- R-1 [MUST-FIX] uncited finding after a broken fence
+  Verified-against: $SHA
+EOF
+out=$( cd "$TMP" && python3 "$BIN" "$PROBE" 2>&1 ); rc=$?
+[ "$rc" -eq 2 ] && grep -qF "[R-1] no file:line citation" <<< "$out" \
+  && pass "an unclosed fence is ignored, not allowed to hide later findings" \
+  || bad "unclosed fence hid a finding: rc=$rc $(echo "$out" | tail -3)"
+
+# ── 17. an inline triple-backtick span is not a fence opener ──
+cat > "$PROBE" <<EOF
+# Review — probe
+
+\`\`\`inline\`\`\` span at the start of a line
+### H1 · HIGH · uncited heading finding
+Verified-against: $SHA
+
+\`\`\`
+a real fenced block after it
+\`\`\`
+EOF
+out=$( cd "$TMP" && python3 "$BIN" "$PROBE" 2>&1 ); rc=$?
+[ "$rc" -eq 2 ] && grep -qF "[H1] no file:line citation" <<< "$out" \
+  && pass "an inline triple-backtick span does not open a fence" \
+  || bad "inline span opened a fence: rc=$rc $(echo "$out" | tail -3)"
+
+# ── 18. a repo path in a URL query or userinfo is not a citation ──
+out=$(report "https://example.com/?f=scripts/zuvo-home/poll-cost:1"); rc=$?
+[ "$rc" -eq 2 ] && grep -qF "no file:line citation" <<< "$out" \
+  && pass "a repo path inside a URL query is not a citation" \
+  || bad "URL query path cited: rc=$rc $(echo "$out" | tail -3)"
+out=$(report "https://user@scripts/zuvo-home/poll-cost:1"); rc=$?
+[ "$rc" -eq 2 ] && grep -qF "no file:line citation" <<< "$out" \
+  && pass "a repo path after URL userinfo is not a citation" \
+  || bad "URL userinfo path cited: rc=$rc $(echo "$out" | tail -3)"
+
+# ── 19. a citation right after a colon still counts ──
+out=$(report "Evidence:scripts/zuvo-home/poll-cost:1"); rc=$?
+[ "$rc" -eq 0 ] && grep -q "unverified:        0" <<< "$out" \
+  && pass "a citation directly after a colon is still recognised" \
+  || bad "colon-adjacent citation lost: rc=$rc $(echo "$out" | tail -3)"
+
+# ── 20. a severity WORD later in a same-family prose bullet does not make it a finding ──
+cat > "$PROBE" <<EOF
+# CI audit — probe
+
+**F1 · HIGH · probe finding**
+- \`.github/workflows/ci.yml:2\`
+- F3 see the HIGH-level design note, no citation needed
+Verified-against: $SHA
+EOF
+out=$( cd "$TMP" && python3 "$BIN" "$PROBE" 2>&1 ); rc=$?
+[ "$rc" -eq 0 ] && grep -q "unverified:        0" <<< "$out" \
+  && pass "a marker word later in a same-family bullet keeps it prose" \
+  || bad "prose bullet with a marker word became a finding: rc=$rc $(echo "$out" | tail -3)"
+
+# ── 21. '+' bullets are list items too ──
+cat > "$PROBE" <<EOF
+# Review — probe
+
++ R-1 [MUST-FIX] uncited plus-bullet finding
+  Verified-against: $SHA
+EOF
+out=$( cd "$TMP" && python3 "$BIN" "$PROBE" 2>&1 ); rc=$?
+[ "$rc" -eq 2 ] && grep -qF "[R-1] no file:line citation" <<< "$out" \
+  && pass "a '+' bullet finding is parsed and named by its id" \
+  || bad "plus bullet not parsed: rc=$rc $(echo "$out" | tail -3)"
+
+# ── 22. an unmarked bullet of ANOTHER id family under heading findings is still a finding ──
+cat > "$PROBE" <<EOF
+# Review — probe
+
+### F1 · HIGH · cited heading finding
+- \`.github/workflows/ci.yml:2\`
+- R-2 uncited bullet finding with no marker
+Verified-against: $SHA
+EOF
+out=$( cd "$TMP" && python3 "$BIN" "$PROBE" 2>&1 ); rc=$?
+[ "$rc" -eq 2 ] && grep -qF "[R-2] no file:line citation" <<< "$out" \
+  && pass "an unmarked bullet of another id family is verified on its own" \
+  || bad "unmarked other-family bullet borrowed the heading's citation: rc=$rc $(echo "$out" | tail -3)"
+
+# ── 23. same-family bullets that must still be verified (review of C-376, 2026-12-07) ──
+# Each probe: a cited `### F1`/`### C1` heading, then an UNCITED bullet that is a real finding.
+hybrid() {   # hybrid <heading-id> <bullet> <position: before|after>
+  if [ "$3" = before ]; then
+    printf '# Review — probe\n\n%s\nVerified-against: %s\n\n### %s · HIGH · cited\n- `.github/workflows/ci.yml:2`\nVerified-against: %s\n' \
+      "$2" "$SHA" "$1" "$SHA" > "$PROBE"
+  else
+    printf '# Review — probe\n\n### %s · HIGH · cited\n- `.github/workflows/ci.yml:2`\n%s\nVerified-against: %s\n' \
+      "$1" "$2" "$SHA" > "$PROBE"
+  fi
+  ( cd "$TMP" && python3 "$BIN" "$PROBE" 2>&1 )
+}
+for probe in "F1|- F2 uncited finding before any heading|before|F2" \
+             "C1|- C2 SQL injection in login|after|C2" \
+             "F1|- F4:HIGH glued marker|after|F4:HIGH" \
+             "F1|- F4 [conf 90] [HIGH] confidence tag first|after|F4" \
+             "F1|- F4 Severity: INFO labelled marker|after|F4"; do
+  IFS='|' read -r hid bullet pos fid <<< "$probe"
+  out=$(hybrid "$hid" "$bullet" "$pos"); rc=$?
+  [ "$rc" -eq 2 ] && grep -qF "[$fid] no file:line citation" <<< "$out" \
+    && pass "verified on its own: '$bullet' ($pos the heading)" \
+    || bad "'$bullet' ($pos) was not verified on its own: rc=$rc $(echo "$out" | tail -3)"
+done
+out=$(hybrid F1 "- F3 high-level design was fixed earlier" after); rc=$?
+[ "$rc" -eq 0 ] && grep -q "unverified:        0" <<< "$out" \
+  && pass "a compound word after the id (high-level) is prose, not a severity marker" \
+  || bad "'high-level' read as a marker: rc=$rc $(echo "$out" | tail -3)"
+
+# A bullet under a SCORING header (CQ3, dropped as a non-finding) is not swallowed with it.
+printf '# Review — probe\n\n### CQ3 validation scores\n- F2 [x] uncited finding under a score header\nVerified-against: %s\n\n### F1 · HIGH · cited\n- `.github/workflows/ci.yml:2`\nVerified-against: %s\n' "$SHA" "$SHA" > "$PROBE"
+out=$( cd "$TMP" && python3 "$BIN" "$PROBE" 2>&1 ); rc=$?
+[ "$rc" -eq 2 ] && grep -qF "[F2] no file:line citation" <<< "$out" \
+  && pass "a bullet under a non-finding header is verified, not dropped with that header" \
+  || bad "bullet under CQ3 dropped unverified: rc=$rc $(echo "$out" | tail -3)"
+
+# ── 24. citations next to links and dashes are still citations ──
+for cite in "[run](https://ci.example/1),scripts/zuvo-home/poll-cost:1" \
+            "|https://ci.example/1|scripts/zuvo-home/poll-cost:1|" \
+            "scripts/zuvo-home/poll-cost:1-based"; do
+  out=$(report "$cite"); rc=$?
+  [ "$rc" -eq 0 ] && grep -q "unverified:        0" <<< "$out" \
+    && pass "cited next to a link or dash: $cite" \
+    || bad "valid citation lost: $cite rc=$rc $(echo "$out" | tail -3)"
+done
+
+out=$(report "https://ci.example/job(1)?f=scripts/zuvo-home/poll-cost:1"); rc=$?
+[ "$rc" -eq 2 ] && grep -qF "no file:line citation" <<< "$out" \
+  && pass "a URL with balanced parentheses is removed whole" \
+  || bad "URL path after (…) read as a citation: rc=$rc $(echo "$out" | tail -3)"
+
+# ── 25. a fenced example lends no citation, and an indented ``` is not a fence ──
+cat > "$PROBE" <<EOF
+# Review — probe
+
+### F1 · HIGH · the only citation is inside a fenced example
+\`\`\`
+scripts/zuvo-home/poll-cost:1
+\`\`\`
+Verified-against: $SHA
+EOF
+out=$( cd "$TMP" && python3 "$BIN" "$PROBE" 2>&1 ); rc=$?
+[ "$rc" -eq 2 ] && grep -qF "[F1] no file:line citation" <<< "$out" \
+  && pass "a citation inside a fenced block does not back the finding" \
+  || bad "fenced citation counted: rc=$rc $(echo "$out" | tail -3)"
+cat > "$PROBE" <<EOF
+# Review — probe
+
+### F1 · HIGH · cited
+- \`.github/workflows/ci.yml:2\`
+Verified-against: $SHA
+
+    \`\`\`
+### F2 · HIGH · uncited, between an indented and a real fence line
+Verified-against: $SHA
+\`\`\`
+EOF
+out=$( cd "$TMP" && python3 "$BIN" "$PROBE" 2>&1 ); rc=$?
+[ "$rc" -eq 2 ] && grep -qF "[F2] no file:line citation" <<< "$out" \
+  && pass "a four-space-indented \`\`\` is code, not a fence that hides the next finding" \
+  || bad "indented fence hid F2: rc=$rc $(echo "$out" | tail -3)"
 
 # Advancing the fixture HEAD must invalidate a previously valid stamp. This proves
 # the positive cases did not pass through the verifier's no-git fallback.
