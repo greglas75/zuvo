@@ -307,6 +307,13 @@ out=$(hybrid F1 "- F3 high-level design was fixed earlier" after); rc=$?
   && pass "a compound word after the id (high-level) is prose, not a severity marker" \
   || bad "'high-level' read as a marker: rc=$rc $(echo "$out" | tail -3)"
 
+# A bullet under a SCORING header (CQ3, dropped as a non-finding) is not swallowed with it.
+printf '# Review — probe\n\n### CQ3 validation scores\n- F2 [x] uncited finding under a score header\nVerified-against: %s\n\n### F1 · HIGH · cited\n- `.github/workflows/ci.yml:2`\nVerified-against: %s\n' "$SHA" "$SHA" > "$PROBE"
+out=$( cd "$TMP" && python3 "$BIN" "$PROBE" 2>&1 ); rc=$?
+[ "$rc" -eq 2 ] && grep -qF "[F2] no file:line citation" <<< "$out" \
+  && pass "a bullet under a non-finding header is verified, not dropped with that header" \
+  || bad "bullet under CQ3 dropped unverified: rc=$rc $(echo "$out" | tail -3)"
+
 # ── 24. citations next to links and dashes are still citations ──
 for cite in "[run](https://ci.example/1),scripts/zuvo-home/poll-cost:1" \
             "|https://ci.example/1|scripts/zuvo-home/poll-cost:1|" \
@@ -316,6 +323,11 @@ for cite in "[run](https://ci.example/1),scripts/zuvo-home/poll-cost:1" \
     && pass "cited next to a link or dash: $cite" \
     || bad "valid citation lost: $cite rc=$rc $(echo "$out" | tail -3)"
 done
+
+out=$(report "https://ci.example/job(1)?f=scripts/zuvo-home/poll-cost:1"); rc=$?
+[ "$rc" -eq 2 ] && grep -qF "no file:line citation" <<< "$out" \
+  && pass "a URL with balanced parentheses is removed whole" \
+  || bad "URL path after (…) read as a citation: rc=$rc $(echo "$out" | tail -3)"
 
 # ── 25. a fenced example lends no citation, and an indented ``` is not a fence ──
 cat > "$PROBE" <<EOF

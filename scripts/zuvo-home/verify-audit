@@ -158,10 +158,14 @@ FILE_LINE_RE = re.compile(
 
 # A URL is removed whole before citations are scanned: a repo path in its path, query, fragment or
 # userinfo (`https://h/?f=src/a.ts:1`, `https://u@src/a.ts:1`) is a link, not a citation. The URL
-# stops at a Markdown delimiter (`<>|)]`, backtick, quote), so a citation glued to a link
+# stops at an UNMATCHED Markdown delimiter (`<>|)]`, backtick, quote; balanced `(…)`/`[…]` such as
+# `job(1)` or `[::1]` stay inside), so a citation glued to a link
 # (`[run](https://ci/1),src/a.ts:12`, `|https://ci/1|src/a.ts:12|`) survives. Only `scheme://`
 # URLs are removed; a scheme-less `example.com/a.ts:1` still has to resolve to a real file.
-URL_RE = re.compile(r"\b[a-z][a-z0-9+.-]*://[^\s<>|)\]`\"]+", re.IGNORECASE)
+URL_RE = re.compile(
+    r"\b[a-z][a-z0-9+.-]*://(?:[^\s<>|()\[\]`\"]|\([^\s<>|()\[\]`\"]*\)|\[[^\s<>|()\[\]`\"]*\])+",
+    re.IGNORECASE,
+)
 
 # verification stamp inside a finding section
 VERIFIED_RE = re.compile(
@@ -187,6 +191,11 @@ VERIFIED_RE = re.compile(
 # Known limit: a genuine same-family finding written as a bare bullet (`- F4 SQL injection`) inside
 # another finding's section reads as that section's prose — it is printed as a NOTE so it is seen.
 # A fenced line never counts as evidence: neither its citation nor its stamp backs a finding.
+# A bullet is demoted only into a section that is itself a finding (a scoring header like `CQ3` is
+# dropped later, and would take the bullet with it unverified).
+# Known limits of this heuristic (2026-12-07 review): fence indentation is measured from column 0,
+# not from an enclosing list item or blockquote, and markers buried in combined tags
+# (`[conf 90, HIGH]`, `**Severity:** HIGH` after emphasis) are not recognised.
 # Everything else opens its own section, so a heading cannot lend its citation to a bullet finding.
 # Demoted bullets are printed as a NOTE. Fenced code blocks (CommonMark: same character, at least
 # the opener's length closes; a backtick opener's info string has no backtick) neither open
@@ -273,6 +282,7 @@ def _classify(text: str) -> tuple[list[tuple[str, str]], list[str]]:
             same_family = family in heading_families and family not in SEVERITY_FAMILIES
             if (
                 cur_header is not None
+                and looks_like_finding(cur_header)
                 and same_family
                 and MARKER_AFTER_ID_RE.match(item.strip("*_ ")) is None
             ):
