@@ -133,8 +133,10 @@ FINDING_HEADER_RE = re.compile(
 #
 # This does not loosen the check: `verify_citation` still requires the path to EXIST, to be a file,
 # to sit inside the project root, and the line to be in range. A bare word cannot match (a `/` is
-# required) and a URL cannot (`://` is excluded), so the added shape either resolves to a real file
-# or is rejected exactly as before.
+# required, except for the closed list of root files below) and a URL cannot: `://` is excluded at
+# the start, and `:` in the lookbehind stops a match from restarting at the `//host/path` tail. A
+# range must be well formed — `:12–999x` is refused rather than read as `:12`. So the added shapes
+# either resolve to a real file or are rejected exactly as before.
 #
 # The opening anchor is a lookbehind, not `\b`: there is no word boundary between a backtick or a
 # space and `.`, so `\b` started the match one character late and `.github/workflows/ci.yml:12`
@@ -145,12 +147,12 @@ FINDING_HEADER_RE = re.compile(
 # no `/` and no extension, so neither shape above could cite them. It is a closed list, not "any
 # word", so prose like `step:3` stays out.
 FILE_LINE_RE = re.compile(
-    r"(?<![\w./-])(?!\w+://)("
+    r"(?<![\w./:-])(?!\w+://)("
     r"[\w./-]+\.(?:ts|tsx|js|jsx|mjs|cjs|py|php|kt|sql|prisma|json|md|yml|yaml|toml|sh|rb|go|rs|java|cs|swift|dart|scala)"
     r"|[\w.-]+(?:/[\w.-]+)+"
     r"|(?:Dockerfile|Containerfile|Makefile|Justfile|Jenkinsfile|Procfile|Gemfile|Rakefile|Vagrantfile)(?:\.[\w-]+)?"
     r")"
-    r":(\d+)(?:[-–](\d+))?\b"
+    r":(\d+)(?:[-–](\d+))?\b(?![-–])"
 )
 
 # verification stamp inside a finding section
@@ -160,13 +162,21 @@ VERIFIED_RE = re.compile(
 )
 
 
-# A list item is a finding header only in a report that has NO heading-style finding header.
-# Bullet-only reports (`- R-1 path:12 — …`, the dominant review-artifact shape) still parse. But in a
-# report whose findings open with `### F3` / `**F3 ·`, a bullet like `- F3 z poprzedniego audytu…` is
-# prose that MENTIONS a finding, and reading it as a new section rejected a valid ci-audit report for
-# "no file:line citation" (tgm-collect C-376, 2026-12-06). There the bullet stays body text of the
-# section it sits in.
+# A list item is a finding header in a bullet-only report. Bullet-only reports (`- R-1 path:12 — …`,
+# the dominant review-artifact shape) parse item by item. In a report whose findings open with
+# `### F3` / `**F3 ·`, a bullet like `- F3 z poprzedniego audytu…` is prose that MENTIONS a finding,
+# and reading it as a new section rejected a valid ci-audit report for "no file:line citation"
+# (tgm-collect C-376, 2026-12-06). There a bullet opens its own section only when it also carries a
+# severity/tier marker (`- R-2 [MUST-FIX] …`, `- H3 HIGH …`): a report mixing both shapes still has
+# every marked bullet finding verified on its own, so the heading above it cannot lend it a citation.
+# An unmarked finding-shaped bullet stays body text, and the run prints it as a NOTE so the reading
+# is visible, not silent. Lines inside fenced code blocks never open a section and never switch modes:
+# a quoted example of another report's format is not a finding of this one.
 LIST_OPENER_RE = re.compile(r"^(?:[-*]\s+|\d+\.\s+)")
+SEVERITY_MARKER_RE = re.compile(
+    r"\b(?:MUST[- ]FIX|BLOCKER|CRITICAL|HIGH|MEDIUM|LOW|WARNING|RECOMMENDED|NIT)\b"
+)
+FENCE_RE = re.compile(r"^(?:```|~~~)")
 
 
 def _is_heading_finding(stripped: str) -> bool:
@@ -177,28 +187,54 @@ def _is_heading_finding(stripped: str) -> bool:
     )
 
 
-def split_findings(text: str) -> list[tuple[str, str]]:
-    """Return list of (header_line, body) for every finding section."""
-    lines = text.splitlines(keepends=True)
-    bullets_are_headers = not any(_is_heading_finding(line.strip()) for line in lines)
+def _unfenced(lines: list[str]) -> list[tuple[str, bool]]:
+    """Pair every line with whether it sits outside a fenced code block (fence lines count as inside)."""
+    out: list[tuple[str, bool]] = []
+    in_fence = False
+    for line in lines:
+        if FENCE_RE.match(line.strip()):
+            in_fence = not in_fence
+            out.append((line, False))
+            continue
+        out.append((line, not in_fence))
+    return out
+
+
+def _classify(text: str) -> tuple[list[tuple[str, str]], list[str]]:
+    lines = _unfenced(text.splitlines(keepends=True))
+    heading_mode = any(free and _is_heading_finding(line.strip()) for line, free in lines)
     findings: list[tuple[str, list[str]]] = []
+    demoted: list[str] = []
     cur_header: str | None = None
     cur_body: list[str] = []
-    for line in lines:
+    for line, free in lines:
         stripped = line.strip()
-        is_header = FINDING_HEADER_RE.match(stripped) is not None and (
-            bullets_are_headers or LIST_OPENER_RE.match(stripped) is None
-        )
+        is_header = free and FINDING_HEADER_RE.match(stripped) is not None
+        if is_header and heading_mode and LIST_OPENER_RE.match(stripped) is not None:
+            if SEVERITY_MARKER_RE.search(stripped) is None:
+                is_header = False
+                if looks_like_finding(stripped):
+                    demoted.append(stripped)
         if is_header:
             if cur_header is not None:
                 findings.append((cur_header, cur_body))
-            cur_header = line.strip()
+            cur_header = stripped
             cur_body = []
         elif cur_header is not None:
             cur_body.append(line)
     if cur_header is not None:
         findings.append((cur_header, cur_body))
-    return [(h, "".join(body)) for h, body in findings]
+    return [(h, "".join(body)) for h, body in findings], demoted
+
+
+def split_findings(text: str) -> list[tuple[str, str]]:
+    """Return list of (header_line, body) for every finding section."""
+    return _classify(text)[0]
+
+
+def demoted_bullets(text: str) -> list[str]:
+    """Finding-shaped bullets read as body text because the report's findings use headings."""
+    return _classify(text)[1]
 
 
 def looks_like_finding(header: str) -> bool:
@@ -283,6 +319,11 @@ def main() -> None:
 
     text = audit_path.read_text()
     findings = [(h, b) for h, b in split_findings(text) if looks_like_finding(h)]
+    for bullet in demoted_bullets(text):
+        print(
+            f"NOTE: read as body text, not a finding (no severity marker, findings use headings): {bullet[:100]}",
+            file=sys.stderr,
+        )
 
     if not findings:
         # A report with no finding sections is genuinely informational — nothing to verify.
@@ -335,7 +376,7 @@ def main() -> None:
         # Strip the list marker too: for `- R-2 …` the first token was `-`, and the rejection
         # named the finding `[]`, so the reader could not tell which bullet failed.
         id_text = LIST_OPENER_RE.sub("", header.lstrip("#").strip()).strip("*_ ")
-        finding_id = (id_text.split() or [""])[0].rstrip(":—–-").strip("*_")
+        finding_id = (id_text.split() or [""])[0].strip("*_").rstrip(":—–-").strip("*_") or header[:60]
         section = header + "\n" + body
 
         # 1. Must contain at least one file:line citation
