@@ -135,7 +135,8 @@ FINDING_HEADER_RE = re.compile(
 # to sit inside the project root, and the line to be in range. A bare word cannot match (a `/` is
 # required, except for the closed list of root files below) and a URL cannot: every URL span is
 # removed before the scan (URL_RE), so no part of a link becomes a citation. A
-# range must be well formed — `:12–999x` is refused rather than read as `:12`. So the added shapes
+# range must be well formed — `:12–999x` is refused rather than read as `:12`, while a dash that
+# does not continue a range (`src/a.ts:12-based`, `:12->next`) leaves `:12` a citation. So the added shapes
 # either resolve to a real file or are rejected exactly as before.
 #
 # The opening anchor is a lookbehind, not `\b`: there is no word boundary between a backtick or a
@@ -152,12 +153,15 @@ FILE_LINE_RE = re.compile(
     r"|[\w.-]+(?:/[\w.-]+)+"
     r"|(?:Dockerfile|Containerfile|Makefile|Justfile|Jenkinsfile|Procfile|Gemfile|Rakefile|Vagrantfile)(?:\.[\w-]+)?"
     r")"
-    r":(\d+)(?:[-–](\d+))?\b(?![-–])"
+    r":(\d+)(?:[-–](\d+))?\b(?![-–]\d)"
 )
 
 # A URL is removed whole before citations are scanned: a repo path in its path, query, fragment or
-# userinfo (`https://h/?f=src/a.ts:1`, `https://u@src/a.ts:1`) is a link, not a citation.
-URL_RE = re.compile(r"\b[a-z][a-z0-9+.-]*://\S+", re.IGNORECASE)
+# userinfo (`https://h/?f=src/a.ts:1`, `https://u@src/a.ts:1`) is a link, not a citation. The URL
+# stops at a Markdown delimiter (`<>|)]`, backtick, quote), so a citation glued to a link
+# (`[run](https://ci/1),src/a.ts:12`, `|https://ci/1|src/a.ts:12|`) survives. Only `scheme://`
+# URLs are removed; a scheme-less `example.com/a.ts:1` still has to resolve to a real file.
+URL_RE = re.compile(r"\b[a-z][a-z0-9+.-]*://[^\s<>|)\]`\"]+", re.IGNORECASE)
 
 # verification stamp inside a finding section
 VERIFIED_RE = re.compile(
@@ -171,11 +175,18 @@ VERIFIED_RE = re.compile(
 # `### F3` / `**F3 ·`, a bullet like `- F3 z poprzedniego audytu…` is prose that MENTIONS a finding,
 # and reading it as a new section rejected a valid ci-audit report for "no file:line citation"
 # (tgm-collect C-376, 2026-12-06). So in a report with heading findings, a finding-shaped bullet is
-# prose only when BOTH hold:
+# prose only when ALL hold:
+#   - it sits inside an open finding section (a bullet before the first heading has no section to
+#     belong to, so it is verified on its own),
 #   - its id belongs to the same family as the heading findings (`F3` under `F1`/`F2` headings —
-#     a reference, while `- R-2 …` under `### F1` is a finding of another scheme), and
-#   - no severity/tier marker follows the id directly (`- F4 [MUST-FIX] …`, `- F4 · HIGH ·` still
-#     open a section; a marker word later in prose, `- F3 see the HIGH-level design`, does not).
+#     a reference, while `- R-2 …` under `### F1` is a finding of another scheme), and that family
+#     is not itself a severity (`- C2 …`, `- HIGH-2 …` always name a finding), and
+#   - no severity/tier marker follows the id directly (`- F4 [MUST-FIX] …`, `- F4 · HIGH ·`,
+#     `- F4:HIGH`, `- F4 [conf 90] [HIGH]`, `- F4 Severity: INFO` still open a section; a marker
+#     word later in prose, or a compound like `- F3 high-level design`, does not).
+# Known limit: a genuine same-family finding written as a bare bullet (`- F4 SQL injection`) inside
+# another finding's section reads as that section's prose — it is printed as a NOTE so it is seen.
+# A fenced line never counts as evidence: neither its citation nor its stamp backs a finding.
 # Everything else opens its own section, so a heading cannot lend its citation to a bullet finding.
 # Demoted bullets are printed as a NOTE. Fenced code blocks (CommonMark: same character, at least
 # the opener's length closes; a backtick opener's info string has no backtick) neither open
@@ -183,11 +194,15 @@ VERIFIED_RE = re.compile(
 # report — the safe reading for a verifier.
 LIST_OPENER_RE = re.compile(r"^(?:[-*+]\s+|\d+[.)]\s+)")
 MARKER_AFTER_ID_RE = re.compile(
-    r"^\S+\s*(?:[·:|—–-]\s*)?[\[(*_`]*\s*"
-    r"(?:MUST[- ]FIX|BLOCKER|CRITICAL|HIGH|MEDIUM|LOW|WARNING|RECOMMENDED|NIT)\b",
+    r"^\S+\s*(?:[·:|—–-]\s*)?"
+    r"(?:[\[(]conf(?:idence)?[^\])]*[\])]\s*)?(?:severity\s*:\s*)?[\[(*_`]*\s*"
+    r"(?:MUST[- ]FIX|BLOCKER|CRITICAL|HIGH|MEDIUM|LOW|WARNING|RECOMMENDED|NIT|INFO)(?![\w-])",
     re.IGNORECASE,
 )
-FENCE_OPEN_RE = re.compile(r"^(`{3,}|~{3,})(.*)$")
+# CommonMark: a fence is indented at most three spaces; four or more is an indented code line.
+FENCE_OPEN_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+# Ids whose family IS a severity (`C2`, `HIGH-2`) always name a finding, never a reference.
+SEVERITY_FAMILIES = {"H", "M", "L", "C", "HIGH", "MEDIUM", "LOW", "CRITICAL"}
 
 
 def _finding_id(header: str) -> str:
@@ -211,18 +226,26 @@ def _is_heading_finding(stripped: str) -> bool:
 def _unfenced(lines: list[str]) -> list[tuple[str, bool]]:
     """Pair every line with whether it sits outside a CLOSED fenced code block (fence lines count as inside)."""
     inside = [False] * len(lines)
+    # Shortest opener per fence character that found no closer: a later opener of that character
+    # and at least that length cannot find one either (its closer would have closed the earlier
+    # one), so it is skipped without rescanning — linear, not quadratic, on unclosed fences.
+    unclosed: dict[str, int] = {}
     i = 0
     while i < len(lines):
-        m = FENCE_OPEN_RE.match(lines[i].strip())
+        m = FENCE_OPEN_RE.match(lines[i].rstrip("\r\n"))
         if m and not (m.group(1)[0] == "`" and "`" in m.group(2)):
             char, length = m.group(1)[0], len(m.group(1))
-            close = next(
-                (
-                    j for j in range(i + 1, len(lines))
-                    if re.fullmatch(re.escape(char) + "{" + str(length) + r",}\s*", lines[j].strip())
-                ),
-                None,
-            )
+            close = None
+            if length < unclosed.get(char, length + 1):
+                close = next(
+                    (
+                        j for j in range(i + 1, len(lines))
+                        if re.fullmatch(" {0,3}" + re.escape(char) + "{" + str(length) + r",}\s*", lines[j].rstrip("\r\n"))
+                    ),
+                    None,
+                )
+                if close is None:
+                    unclosed[char] = length
             if close is not None:
                 for k in range(i, close + 1):
                     inside[k] = True
@@ -246,8 +269,13 @@ def _classify(text: str) -> tuple[list[tuple[str, str]], list[str]]:
         is_header = free and FINDING_HEADER_RE.match(stripped) is not None
         if is_header and heading_families and LIST_OPENER_RE.match(stripped) is not None:
             item = LIST_OPENER_RE.sub("", stripped)
-            same_family = _family(_finding_id(stripped)) in heading_families
-            if same_family and MARKER_AFTER_ID_RE.match(item.strip("*_ ")) is None:
+            family = _family(_finding_id(stripped))
+            same_family = family in heading_families and family not in SEVERITY_FAMILIES
+            if (
+                cur_header is not None
+                and same_family
+                and MARKER_AFTER_ID_RE.match(item.strip("*_ ")) is None
+            ):
                 is_header = False
                 if looks_like_finding(stripped):
                     demoted.append(stripped)
@@ -257,7 +285,8 @@ def _classify(text: str) -> tuple[list[tuple[str, str]], list[str]]:
             cur_header = stripped
             cur_body = []
         elif cur_header is not None:
-            cur_body.append(line)
+            # A fenced line is an example, not evidence: it lends neither a citation nor a stamp.
+            cur_body.append(line if free else "\n")
     if cur_header is not None:
         findings.append((cur_header, cur_body))
     return [(h, "".join(body)) for h, body in findings], demoted
@@ -354,8 +383,9 @@ def main() -> None:
         print(f"WARN: cannot determine current git SHA for {project_root} — skipping SHA stamp check")
 
     text = audit_path.read_text()
-    findings = [(h, b) for h, b in split_findings(text) if looks_like_finding(h)]
-    for bullet in demoted_bullets(text):
+    sections, demoted = _classify(text)
+    findings = [(h, b) for h, b in sections if looks_like_finding(h)]
+    for bullet in demoted:
         print(
             f"NOTE: read as body text, not a finding (no severity marker, findings use headings): {bullet[:100]}",
             file=sys.stderr,
