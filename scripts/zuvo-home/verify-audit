@@ -113,7 +113,7 @@ def find_project_root(audit_path: Path) -> Path:
 # 64 of 73 reports parsed to zero findings and exited 0 having verified nothing. Widening the
 # opener set and making the dash optional is what turns those vacuous passes into real checks.
 FINDING_HEADER_RE = re.compile(
-    r"^(?:#{2,4}\s+|[*_]{2}\s*|[-*]\s+|\d+\.\s+)"
+    r"^(?:#{2,4}\s+|[*_]{2}\s*|[-*+]\s+|\d+[.)]\s+)"
     r"(?:[HMLC]\d+\b|(?:HIGH|MEDIUM|LOW|CRITICAL)-\d+\b|[A-Z]{1,4}-?\d+(?:\.\d+)?(?:[-:][A-Z0-9-]+)*\b)",
     re.IGNORECASE,
 )
@@ -133,8 +133,8 @@ FINDING_HEADER_RE = re.compile(
 #
 # This does not loosen the check: `verify_citation` still requires the path to EXIST, to be a file,
 # to sit inside the project root, and the line to be in range. A bare word cannot match (a `/` is
-# required, except for the closed list of root files below) and a URL cannot: `://` is excluded at
-# the start, and `:` in the lookbehind stops a match from restarting at the `//host/path` tail. A
+# required, except for the closed list of root files below) and a URL cannot: every URL span is
+# removed before the scan (URL_RE), so no part of a link becomes a citation. A
 # range must be well formed — `:12–999x` is refused rather than read as `:12`. So the added shapes
 # either resolve to a real file or are rejected exactly as before.
 #
@@ -147,13 +147,17 @@ FINDING_HEADER_RE = re.compile(
 # no `/` and no extension, so neither shape above could cite them. It is a closed list, not "any
 # word", so prose like `step:3` stays out.
 FILE_LINE_RE = re.compile(
-    r"(?<![\w./:-])(?!\w+://)("
+    r"(?<![\w./-])(?!\w+://)("
     r"[\w./-]+\.(?:ts|tsx|js|jsx|mjs|cjs|py|php|kt|sql|prisma|json|md|yml|yaml|toml|sh|rb|go|rs|java|cs|swift|dart|scala)"
     r"|[\w.-]+(?:/[\w.-]+)+"
     r"|(?:Dockerfile|Containerfile|Makefile|Justfile|Jenkinsfile|Procfile|Gemfile|Rakefile|Vagrantfile)(?:\.[\w-]+)?"
     r")"
     r":(\d+)(?:[-–](\d+))?\b(?![-–])"
 )
+
+# A URL is removed whole before citations are scanned: a repo path in its path, query, fragment or
+# userinfo (`https://h/?f=src/a.ts:1`, `https://u@src/a.ts:1`) is a link, not a citation.
+URL_RE = re.compile(r"\b[a-z][a-z0-9+.-]*://\S+", re.IGNORECASE)
 
 # verification stamp inside a finding section
 VERIFIED_RE = re.compile(
@@ -166,17 +170,34 @@ VERIFIED_RE = re.compile(
 # the dominant review-artifact shape) parse item by item. In a report whose findings open with
 # `### F3` / `**F3 ·`, a bullet like `- F3 z poprzedniego audytu…` is prose that MENTIONS a finding,
 # and reading it as a new section rejected a valid ci-audit report for "no file:line citation"
-# (tgm-collect C-376, 2026-12-06). There a bullet opens its own section only when it also carries a
-# severity/tier marker (`- R-2 [MUST-FIX] …`, `- H3 HIGH …`): a report mixing both shapes still has
-# every marked bullet finding verified on its own, so the heading above it cannot lend it a citation.
-# An unmarked finding-shaped bullet stays body text, and the run prints it as a NOTE so the reading
-# is visible, not silent. Lines inside fenced code blocks never open a section and never switch modes:
-# a quoted example of another report's format is not a finding of this one.
-LIST_OPENER_RE = re.compile(r"^(?:[-*]\s+|\d+\.\s+)")
-SEVERITY_MARKER_RE = re.compile(
-    r"\b(?:MUST[- ]FIX|BLOCKER|CRITICAL|HIGH|MEDIUM|LOW|WARNING|RECOMMENDED|NIT)\b"
+# (tgm-collect C-376, 2026-12-06). So in a report with heading findings, a finding-shaped bullet is
+# prose only when BOTH hold:
+#   - its id belongs to the same family as the heading findings (`F3` under `F1`/`F2` headings —
+#     a reference, while `- R-2 …` under `### F1` is a finding of another scheme), and
+#   - no severity/tier marker follows the id directly (`- F4 [MUST-FIX] …`, `- F4 · HIGH ·` still
+#     open a section; a marker word later in prose, `- F3 see the HIGH-level design`, does not).
+# Everything else opens its own section, so a heading cannot lend its citation to a bullet finding.
+# Demoted bullets are printed as a NOTE. Fenced code blocks (CommonMark: same character, at least
+# the opener's length closes; a backtick opener's info string has no backtick) neither open
+# sections nor switch modes. An UNCLOSED fence is ignored rather than allowed to hide the rest of the
+# report — the safe reading for a verifier.
+LIST_OPENER_RE = re.compile(r"^(?:[-*+]\s+|\d+[.)]\s+)")
+MARKER_AFTER_ID_RE = re.compile(
+    r"^\S+\s*(?:[·:|—–-]\s*)?[\[(*_`]*\s*"
+    r"(?:MUST[- ]FIX|BLOCKER|CRITICAL|HIGH|MEDIUM|LOW|WARNING|RECOMMENDED|NIT)\b",
+    re.IGNORECASE,
 )
-FENCE_RE = re.compile(r"^(?:```|~~~)")
+FENCE_OPEN_RE = re.compile(r"^(`{3,}|~{3,})(.*)$")
+
+
+def _finding_id(header: str) -> str:
+    text = LIST_OPENER_RE.sub("", header.lstrip("#").strip()).strip("*_ ")
+    return (text.split() or [""])[0].strip("*_").rstrip(":—–-.").strip("*_")
+
+
+def _family(finding_id: str) -> str:
+    m = re.match(r"[A-Za-z]+", finding_id)
+    return m.group(0).upper() if m else ""
 
 
 def _is_heading_finding(stripped: str) -> bool:
@@ -188,21 +209,34 @@ def _is_heading_finding(stripped: str) -> bool:
 
 
 def _unfenced(lines: list[str]) -> list[tuple[str, bool]]:
-    """Pair every line with whether it sits outside a fenced code block (fence lines count as inside)."""
-    out: list[tuple[str, bool]] = []
-    in_fence = False
-    for line in lines:
-        if FENCE_RE.match(line.strip()):
-            in_fence = not in_fence
-            out.append((line, False))
-            continue
-        out.append((line, not in_fence))
-    return out
+    """Pair every line with whether it sits outside a CLOSED fenced code block (fence lines count as inside)."""
+    inside = [False] * len(lines)
+    i = 0
+    while i < len(lines):
+        m = FENCE_OPEN_RE.match(lines[i].strip())
+        if m and not (m.group(1)[0] == "`" and "`" in m.group(2)):
+            char, length = m.group(1)[0], len(m.group(1))
+            close = next(
+                (
+                    j for j in range(i + 1, len(lines))
+                    if re.fullmatch(re.escape(char) + "{" + str(length) + r",}\s*", lines[j].strip())
+                ),
+                None,
+            )
+            if close is not None:
+                for k in range(i, close + 1):
+                    inside[k] = True
+                i = close + 1
+                continue
+        i += 1
+    return [(line, not inside[n]) for n, line in enumerate(lines)]
 
 
 def _classify(text: str) -> tuple[list[tuple[str, str]], list[str]]:
     lines = _unfenced(text.splitlines(keepends=True))
-    heading_mode = any(free and _is_heading_finding(line.strip()) for line, free in lines)
+    heading_families = {
+        _family(_finding_id(line.strip())) for line, free in lines if free and _is_heading_finding(line.strip())
+    }
     findings: list[tuple[str, list[str]]] = []
     demoted: list[str] = []
     cur_header: str | None = None
@@ -210,8 +244,10 @@ def _classify(text: str) -> tuple[list[tuple[str, str]], list[str]]:
     for line, free in lines:
         stripped = line.strip()
         is_header = free and FINDING_HEADER_RE.match(stripped) is not None
-        if is_header and heading_mode and LIST_OPENER_RE.match(stripped) is not None:
-            if SEVERITY_MARKER_RE.search(stripped) is None:
+        if is_header and heading_families and LIST_OPENER_RE.match(stripped) is not None:
+            item = LIST_OPENER_RE.sub("", stripped)
+            same_family = _family(_finding_id(stripped)) in heading_families
+            if same_family and MARKER_AFTER_ID_RE.match(item.strip("*_ ")) is None:
                 is_header = False
                 if looks_like_finding(stripped):
                     demoted.append(stripped)
@@ -253,7 +289,7 @@ def looks_like_finding(header: str) -> bool:
     # only: a variant-suffixed `CQ8-001` is a real finding id and still counts.
     # A list marker is an opener, not part of the id — strip it before matching, or every
     # `- R-1 ...` finding reads as starting with a dash and falls through to False.
-    h = re.sub(r"^(?:[-*]\s+|\d+\.\s+)", "", h).strip()
+    h = LIST_OPENER_RE.sub("", h).strip()
 
     first = h.split()[0].rstrip(":—–-.").strip("*_") if h.split() else ""
     if re.fullmatch(r"(?:CQ|Q)\d+", first, re.IGNORECASE):
@@ -375,12 +411,11 @@ def main() -> None:
     for header, body in findings:
         # Strip the list marker too: for `- R-2 …` the first token was `-`, and the rejection
         # named the finding `[]`, so the reader could not tell which bullet failed.
-        id_text = LIST_OPENER_RE.sub("", header.lstrip("#").strip()).strip("*_ ")
-        finding_id = (id_text.split() or [""])[0].strip("*_").rstrip(":—–-").strip("*_") or header[:60]
+        finding_id = _finding_id(header) or header[:60]
         section = header + "\n" + body
 
         # 1. Must contain at least one file:line citation
-        citations = list(FILE_LINE_RE.finditer(section))
+        citations = list(FILE_LINE_RE.finditer(URL_RE.sub(" ", section)))
         if not citations:
             errors.append(
                 f"  [{finding_id}] no file:line citation found in section. "

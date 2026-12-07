@@ -192,6 +192,93 @@ out=$(report "scripts/zuvo-home/poll-cost:1–999x"); rc=$?
   && pass "a malformed range is refused, not shortened to its first line" \
   || bad "malformed range accepted: rc=$rc $(echo "$out" | tail -3)"
 
+# ── 16. an UNCLOSED fence does not hide the findings after it ──
+cat > "$PROBE" <<EOF
+# Review — probe
+
+\`\`\`
+never closed
+- R-1 [MUST-FIX] uncited finding after a broken fence
+  Verified-against: $SHA
+EOF
+out=$( cd "$TMP" && python3 "$BIN" "$PROBE" 2>&1 ); rc=$?
+[ "$rc" -eq 2 ] && grep -qF "[R-1] no file:line citation" <<< "$out" \
+  && pass "an unclosed fence is ignored, not allowed to hide later findings" \
+  || bad "unclosed fence hid a finding: rc=$rc $(echo "$out" | tail -3)"
+
+# ── 17. an inline triple-backtick span is not a fence opener ──
+cat > "$PROBE" <<EOF
+# Review — probe
+
+\`\`\`inline\`\`\` span at the start of a line
+### H1 · HIGH · uncited heading finding
+Verified-against: $SHA
+
+\`\`\`
+a real fenced block after it
+\`\`\`
+EOF
+out=$( cd "$TMP" && python3 "$BIN" "$PROBE" 2>&1 ); rc=$?
+[ "$rc" -eq 2 ] && grep -qF "[H1] no file:line citation" <<< "$out" \
+  && pass "an inline triple-backtick span does not open a fence" \
+  || bad "inline span opened a fence: rc=$rc $(echo "$out" | tail -3)"
+
+# ── 18. a repo path in a URL query or userinfo is not a citation ──
+out=$(report "https://example.com/?f=scripts/zuvo-home/poll-cost:1"); rc=$?
+[ "$rc" -eq 2 ] && grep -qF "no file:line citation" <<< "$out" \
+  && pass "a repo path inside a URL query is not a citation" \
+  || bad "URL query path cited: rc=$rc $(echo "$out" | tail -3)"
+out=$(report "https://user@scripts/zuvo-home/poll-cost:1"); rc=$?
+[ "$rc" -eq 2 ] && grep -qF "no file:line citation" <<< "$out" \
+  && pass "a repo path after URL userinfo is not a citation" \
+  || bad "URL userinfo path cited: rc=$rc $(echo "$out" | tail -3)"
+
+# ── 19. a citation right after a colon still counts ──
+out=$(report "Evidence:scripts/zuvo-home/poll-cost:1"); rc=$?
+[ "$rc" -eq 0 ] && grep -q "unverified:        0" <<< "$out" \
+  && pass "a citation directly after a colon is still recognised" \
+  || bad "colon-adjacent citation lost: rc=$rc $(echo "$out" | tail -3)"
+
+# ── 20. a severity WORD later in a same-family prose bullet does not make it a finding ──
+cat > "$PROBE" <<EOF
+# CI audit — probe
+
+**F1 · HIGH · probe finding**
+- \`.github/workflows/ci.yml:2\`
+- F3 see the HIGH-level design note, no citation needed
+Verified-against: $SHA
+EOF
+out=$( cd "$TMP" && python3 "$BIN" "$PROBE" 2>&1 ); rc=$?
+[ "$rc" -eq 0 ] && grep -q "unverified:        0" <<< "$out" \
+  && pass "a marker word later in a same-family bullet keeps it prose" \
+  || bad "prose bullet with a marker word became a finding: rc=$rc $(echo "$out" | tail -3)"
+
+# ── 21. '+' bullets are list items too ──
+cat > "$PROBE" <<EOF
+# Review — probe
+
++ R-1 [MUST-FIX] uncited plus-bullet finding
+  Verified-against: $SHA
+EOF
+out=$( cd "$TMP" && python3 "$BIN" "$PROBE" 2>&1 ); rc=$?
+[ "$rc" -eq 2 ] && grep -qF "[R-1] no file:line citation" <<< "$out" \
+  && pass "a '+' bullet finding is parsed and named by its id" \
+  || bad "plus bullet not parsed: rc=$rc $(echo "$out" | tail -3)"
+
+# ── 22. an unmarked bullet of ANOTHER id family under heading findings is still a finding ──
+cat > "$PROBE" <<EOF
+# Review — probe
+
+### F1 · HIGH · cited heading finding
+- \`.github/workflows/ci.yml:2\`
+- R-2 uncited bullet finding with no marker
+Verified-against: $SHA
+EOF
+out=$( cd "$TMP" && python3 "$BIN" "$PROBE" 2>&1 ); rc=$?
+[ "$rc" -eq 2 ] && grep -qF "[R-2] no file:line citation" <<< "$out" \
+  && pass "an unmarked bullet of another id family is verified on its own" \
+  || bad "unmarked other-family bullet borrowed the heading's citation: rc=$rc $(echo "$out" | tail -3)"
+
 # Advancing the fixture HEAD must invalidate a previously valid stamp. This proves
 # the positive cases did not pass through the verifier's no-git fallback.
 git -C "$FIXTURE" -c user.name=Test -c user.email=test@example.invalid -c core.hooksPath=/dev/null commit --allow-empty -qm advance || exit 1
