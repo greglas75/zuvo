@@ -160,14 +160,36 @@ VERIFIED_RE = re.compile(
 )
 
 
+# A list item is a finding header only in a report that has NO heading-style finding header.
+# Bullet-only reports (`- R-1 path:12 — …`, the dominant review-artifact shape) still parse. But in a
+# report whose findings open with `### F3` / `**F3 ·`, a bullet like `- F3 z poprzedniego audytu…` is
+# prose that MENTIONS a finding, and reading it as a new section rejected a valid ci-audit report for
+# "no file:line citation" (tgm-collect C-376, 2026-12-06). There the bullet stays body text of the
+# section it sits in.
+LIST_OPENER_RE = re.compile(r"^(?:[-*]\s+|\d+\.\s+)")
+
+
+def _is_heading_finding(stripped: str) -> bool:
+    return (
+        FINDING_HEADER_RE.match(stripped) is not None
+        and LIST_OPENER_RE.match(stripped) is None
+        and looks_like_finding(stripped)
+    )
+
+
 def split_findings(text: str) -> list[tuple[str, str]]:
     """Return list of (header_line, body) for every finding section."""
     lines = text.splitlines(keepends=True)
+    bullets_are_headers = not any(_is_heading_finding(line.strip()) for line in lines)
     findings: list[tuple[str, list[str]]] = []
     cur_header: str | None = None
     cur_body: list[str] = []
     for line in lines:
-        if FINDING_HEADER_RE.match(line.strip()):
+        stripped = line.strip()
+        is_header = FINDING_HEADER_RE.match(stripped) is not None and (
+            bullets_are_headers or LIST_OPENER_RE.match(stripped) is None
+        )
+        if is_header:
             if cur_header is not None:
                 findings.append((cur_header, cur_body))
             cur_header = line.strip()
@@ -310,7 +332,10 @@ def main() -> None:
     verified_count = 0
 
     for header, body in findings:
-        finding_id = header.lstrip("#").strip().split()[0].rstrip(":—–-").strip()
+        # Strip the list marker too: for `- R-2 …` the first token was `-`, and the rejection
+        # named the finding `[]`, so the reader could not tell which bullet failed.
+        id_text = LIST_OPENER_RE.sub("", header.lstrip("#").strip()).strip("*_ ")
+        finding_id = (id_text.split() or [""])[0].rstrip(":—–-").strip("*_")
         section = header + "\n" + body
 
         # 1. Must contain at least one file:line citation

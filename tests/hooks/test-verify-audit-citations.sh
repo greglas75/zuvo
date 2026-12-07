@@ -120,6 +120,36 @@ out=$(report ".github/workflows/missing.yml:1"); rc=$?
   && pass "a missing dot-path is rejected under its real name" \
   || bad "missing dot-path accepted or misnamed: $(echo "$out" | tail -3)"
 
+# ── 11. a bullet that MENTIONS a finding id is prose in a heading-style report (C-376) ──
+# ci-audit findings open with `**F3 · …**`. A bullet like `- F3 z poprzedniego audytu …` inside
+# another finding used to open a NEW section with no citation, and the valid report was rejected.
+cat > "$PROBE" <<EOF
+# CI audit — probe
+
+**F1 · HIGH · probe finding**
+- \`.github/workflows/ci.yml:2\`
+- F3 z poprzedniego audytu jest już naprawione, bez cytatu
+Verified-against: $SHA
+EOF
+out=$( cd "$TMP" && python3 "$BIN" "$PROBE" 2>&1 ); rc=$?
+[ "$rc" -eq 0 ] && grep -q "unverified:        0" <<< "$out" \
+  && pass "a bullet mentioning a finding id stays body text when findings use headings" \
+  || bad "bullet in heading-style report parsed as a finding: rc=$rc $(echo "$out" | tail -3)"
+
+# ── 12. ...but a bullet-only report still has its bullets verified as findings ──
+cat > "$PROBE" <<EOF
+# Review — probe
+
+- R-1 [MUST-FIX] \`scripts/zuvo-home/poll-cost:1\` real
+  Verified-against: $SHA
+- R-2 [MUST-FIX] no citation at all
+  Verified-against: $SHA
+EOF
+out=$( cd "$TMP" && python3 "$BIN" "$PROBE" 2>&1 ); rc=$?
+[ "$rc" -eq 2 ] && grep -qF "[R-2] no file:line citation" <<< "$out" && ! grep -qF "[R-1]" <<< "$out" \
+  && pass "control: in a bullet-only report an uncited bullet finding is still rejected" \
+  || bad "bullet-only report no longer verified: rc=$rc $(echo "$out" | tail -3)"
+
 # Advancing the fixture HEAD must invalidate a previously valid stamp. This proves
 # the positive cases did not pass through the verifier's no-git fallback.
 git -C "$FIXTURE" -c user.name=Test -c user.email=test@example.invalid -c core.hooksPath=/dev/null commit --allow-empty -qm advance || exit 1
