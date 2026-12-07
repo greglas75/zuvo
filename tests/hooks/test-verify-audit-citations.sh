@@ -158,11 +158,11 @@ cat > "$PROBE" <<EOF
 
 ### F1 · HIGH · cited heading finding
 - \`.github/workflows/ci.yml:2\`
-- R-2 [MUST-FIX] uncited bullet finding
+- F2 [MUST-FIX] uncited bullet finding
 Verified-against: $SHA
 EOF
 out=$( cd "$TMP" && python3 "$BIN" "$PROBE" 2>&1 ); rc=$?
-[ "$rc" -eq 2 ] && grep -qF "[R-2] no file:line citation" <<< "$out" \
+[ "$rc" -eq 2 ] && grep -qF "[F2] no file:line citation" <<< "$out" \
   && pass "a marked bullet finding after a cited heading is verified on its own" \
   || bad "hybrid report let a marked uncited bullet borrow the heading's citation: rc=$rc $(echo "$out" | tail -3)"
 
@@ -278,6 +278,75 @@ out=$( cd "$TMP" && python3 "$BIN" "$PROBE" 2>&1 ); rc=$?
 [ "$rc" -eq 2 ] && grep -qF "[R-2] no file:line citation" <<< "$out" \
   && pass "an unmarked bullet of another id family is verified on its own" \
   || bad "unmarked other-family bullet borrowed the heading's citation: rc=$rc $(echo "$out" | tail -3)"
+
+# ── 23. same-family bullets that must still be verified (review of C-376, 2026-12-07) ──
+# Each probe: a cited `### F1`/`### C1` heading, then an UNCITED bullet that is a real finding.
+hybrid() {   # hybrid <heading-id> <bullet> <position: before|after>
+  if [ "$3" = before ]; then
+    printf '# Review — probe\n\n%s\nVerified-against: %s\n\n### %s · HIGH · cited\n- `.github/workflows/ci.yml:2`\nVerified-against: %s\n' \
+      "$2" "$SHA" "$1" "$SHA" > "$PROBE"
+  else
+    printf '# Review — probe\n\n### %s · HIGH · cited\n- `.github/workflows/ci.yml:2`\n%s\nVerified-against: %s\n' \
+      "$1" "$2" "$SHA" > "$PROBE"
+  fi
+  ( cd "$TMP" && python3 "$BIN" "$PROBE" 2>&1 )
+}
+for probe in "F1|- F2 uncited finding before any heading|before|F2" \
+             "C1|- C2 SQL injection in login|after|C2" \
+             "F1|- F4:HIGH glued marker|after|F4:HIGH" \
+             "F1|- F4 [conf 90] [HIGH] confidence tag first|after|F4" \
+             "F1|- F4 Severity: INFO labelled marker|after|F4"; do
+  IFS='|' read -r hid bullet pos fid <<< "$probe"
+  out=$(hybrid "$hid" "$bullet" "$pos"); rc=$?
+  [ "$rc" -eq 2 ] && grep -qF "[$fid] no file:line citation" <<< "$out" \
+    && pass "verified on its own: '$bullet' ($pos the heading)" \
+    || bad "'$bullet' ($pos) was not verified on its own: rc=$rc $(echo "$out" | tail -3)"
+done
+out=$(hybrid F1 "- F3 high-level design was fixed earlier" after); rc=$?
+[ "$rc" -eq 0 ] && grep -q "unverified:        0" <<< "$out" \
+  && pass "a compound word after the id (high-level) is prose, not a severity marker" \
+  || bad "'high-level' read as a marker: rc=$rc $(echo "$out" | tail -3)"
+
+# ── 24. citations next to links and dashes are still citations ──
+for cite in "[run](https://ci.example/1),scripts/zuvo-home/poll-cost:1" \
+            "|https://ci.example/1|scripts/zuvo-home/poll-cost:1|" \
+            "scripts/zuvo-home/poll-cost:1-based"; do
+  out=$(report "$cite"); rc=$?
+  [ "$rc" -eq 0 ] && grep -q "unverified:        0" <<< "$out" \
+    && pass "cited next to a link or dash: $cite" \
+    || bad "valid citation lost: $cite rc=$rc $(echo "$out" | tail -3)"
+done
+
+# ── 25. a fenced example lends no citation, and an indented ``` is not a fence ──
+cat > "$PROBE" <<EOF
+# Review — probe
+
+### F1 · HIGH · the only citation is inside a fenced example
+\`\`\`
+scripts/zuvo-home/poll-cost:1
+\`\`\`
+Verified-against: $SHA
+EOF
+out=$( cd "$TMP" && python3 "$BIN" "$PROBE" 2>&1 ); rc=$?
+[ "$rc" -eq 2 ] && grep -qF "[F1] no file:line citation" <<< "$out" \
+  && pass "a citation inside a fenced block does not back the finding" \
+  || bad "fenced citation counted: rc=$rc $(echo "$out" | tail -3)"
+cat > "$PROBE" <<EOF
+# Review — probe
+
+### F1 · HIGH · cited
+- \`.github/workflows/ci.yml:2\`
+Verified-against: $SHA
+
+    \`\`\`
+### F2 · HIGH · uncited, between an indented and a real fence line
+Verified-against: $SHA
+\`\`\`
+EOF
+out=$( cd "$TMP" && python3 "$BIN" "$PROBE" 2>&1 ); rc=$?
+[ "$rc" -eq 2 ] && grep -qF "[F2] no file:line citation" <<< "$out" \
+  && pass "a four-space-indented \`\`\` is code, not a fence that hides the next finding" \
+  || bad "indented fence hid F2: rc=$rc $(echo "$out" | tail -3)"
 
 # Advancing the fixture HEAD must invalidate a previously valid stamp. This proves
 # the positive cases did not pass through the verifier's no-git fallback.
