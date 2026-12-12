@@ -790,7 +790,20 @@ if _ck_should_chunk; then
     local j=$_ck_next p="${_ck_pids[$_ck_next]:-}" crc=0
     _ck_next=$((_ck_next + 1))
     [[ -n "$p" ]] || return 0   # not started (deadline): already counted
-    wait "$p" || crc=$?
+    # Test hook: drop the shell's saved statuses before part i's wait, as a recycled pid does (below); a bare
+    # `wait` waits for every part and then forgets them all.
+    [[ "${ZUVO_ADVERSARIAL_TEST_HARNESS:-}" == 1 && "${ZUVO_ADV_TEST_PREREAP:-}" == "$j" ]] && { wait 2>/dev/null || true; }
+    wait "$p" 2>/dev/null || crc=$?
+    # The part's own exit code, written by its wrapper, wins over wait's. Parts are collected only after the
+    # last one started, and bash forgets a finished child's status when the shell's next fork reuses its pid:
+    # on a host making ~2500 pids/s (pid_max 4194304, a wrap every ~28 min) part 23/96 of a 96-part review
+    # came back "wait: pid … is not a child of this shell" = 127, a tool failure read as a failed part
+    # (#18063, twice, 2026-12-12). No rc file (the wrapper itself was killed) = a failed part, never ok.
+    if [[ -s "$_ck_dir/rc-${j}" ]]; then
+      crc="$(tr -dc '0-9' < "$_ck_dir/rc-${j}")"; crc="${crc:-127}"
+    elif [[ "$crc" -eq 0 ]]; then
+      crc=127   # fail-closed: a part without its recorded exit code is never counted ok
+    fi
     _ck_pids[$j]=""
     sed "s|^|  [chunk ${j}/${_ck_n}] |" "$_ck_dir/err-${j}" >&2 || true
     if [[ "$crc" -eq 130 || "$crc" -eq 143 ]]; then
@@ -852,8 +865,17 @@ if _ck_should_chunk; then
     # The omissions in THIS part (ar_omit_oversized_content), for its proof — always set, so a caller's own
     # ZUVO_ADV_INPUT_OMITTED never reaches a part.
     _ck_env+=("ZUVO_ADV_INPUT_OMITTED=$(_ck_part_omissions "$_ck")")
-    env ${_ck_env[@]+"${_ck_env[@]}"} ZUVO_ADV_STRIKE_GROUP="$_ck_strike" ZUVO_ADV_CHUNK="${_ck_i}/${_ck_n}" "$0" "${_ck_args[@]}" \
-      < "$_ck" > "$_ck_dir/out-${_ck_i}" 2> "$_ck_dir/err-${_ck_i}" &
+    # The wrapper records the part's exit code in rc-<i> (read by _ck_collect) and passes TERM on to it
+    # (_ck_stop signals the wrapper). The part's stdin is redirected inside: a background command of a
+    # non-interactive shell would otherwise read /dev/null.
+    ( _ck_c=""
+      trap '[[ -n "$_ck_c" ]] && kill -TERM "$_ck_c" 2>/dev/null; [[ -n "$_ck_c" ]] && wait "$_ck_c" 2>/dev/null; exit 143' TERM
+      env ${_ck_env[@]+"${_ck_env[@]}"} ZUVO_ADV_STRIKE_GROUP="$_ck_strike" ZUVO_ADV_CHUNK="${_ck_i}/${_ck_n}" "$0" "${_ck_args[@]}" \
+        < "$_ck" > "$_ck_dir/out-${_ck_i}" 2> "$_ck_dir/err-${_ck_i}" &
+      _ck_c=$!
+      _ck_r=0; wait "$_ck_c" || _ck_r=$?
+      echo "$_ck_r" > "$_ck_dir/rc-${_ck_i}"
+      exit "$_ck_r" ) &
     _ck_pids[$_ck_i]=$!
   done
   while [[ "$_ck_next" -le "$_ck_i" ]]; do _ck_collect; done

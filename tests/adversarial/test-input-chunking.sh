@@ -1103,3 +1103,19 @@ assert_eq "1|1|1" "$(cat "$CK_HK/parts-53"/*.in | grep -c '^ w\{200\} … \[line
   "the context line keeps its first 200 bytes; the added line and the other file reached a part"
 assert_contains "$(cat "$CK_HK/art-53" 2>/dev/null)" "input_omitted=data/ctx.json: context line 2 of 40000 bytes cut to its first 200" \
   "the proof records the shortened context line"
+
+# ─── 54-55: a part's exit code survives a lost wait status ────────────────────
+# Parts are collected after the last one started; bash forgets a finished part's status once the shell's
+# next fork reuses its pid (#18063: "wait: pid … is not a child of this shell" = 127 on part 23/96, twice).
+# ZUVO_ADV_TEST_PREREAP=<i> reaps part i before its real wait — the same lost status.
+
+start_test "CK.54 a reviewed part whose wait status was lost still counts ok (not 127)"
+ck54_out=$(ZUVO_ADV_TEST_PREREAP=2 ZUVO_REVIEW_TEST_PROVIDERS="mock-echo-files" bash "$ADV" --single --files "$FILE_LIST" 2>"$CK_TMP/err54"); rc=$?
+assert_eq "0" "$rc" "aggregate exit code with part 2's status lost"
+assert_eq "CHUNKED: 3 chunks — 3 ok, 0 failed. Aggregate exit: 0." "$(grep '^CHUNKED: ' "$CK_TMP/err54")" \
+  "part 2 is counted from its recorded exit code"
+
+start_test "CK.55 a part that really failed stays failed, also with its wait status lost"
+ZUVO_ADV_TEST_PREREAP=2 ZUVO_REVIEW_TEST_PROVIDERS="mock-fail" bash "$ADV" --single --files "$FILE_LIST" >/dev/null 2>"$CK_TMP/err55"; rc=$?
+[[ "$rc" -ne 0 ]] && pass "aggregate exit is non-zero ($rc)" || fail "failed parts aggregated to exit 0" "$(grep '^CHUNKED: ' "$CK_TMP/err55")"
+assert_contains "$(grep '^CHUNKED: ' "$CK_TMP/err55")" "3 chunks — 0 ok, 3 failed" "no failed part is counted ok"
