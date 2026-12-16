@@ -697,7 +697,7 @@ If gate check skips (only valid when literally 1-2 tool calls were made): print 
 ### Append run line via wrapper (REQUIRED)
 
 Run-line vocabulary (the same for every brainstorm run):
-- `<VERDICT>`, first match wins: `BLOCKED` (no spec written, or written but the run stopped before it reached `Reviewed`); `WARN` (`Reviewed`/`Approved` with an open finding: a CRITICAL accepted as a trade-off or a WARNING left in `Open Questions` that the request itself needs; items moved to `Out of Scope` because the request did not ask for them do not count; or `adversarial_review` is `partial:*`, `single-provider-only`, `skipped-*` or `incomplete-truncated`); `PASS` (otherwise).
+- `<VERDICT>`, first match wins: `BLOCKED` (no spec written, or written but the run stopped before it reached `Reviewed`); `WARN` (`Reviewed`/`Approved` with an open finding: a CRITICAL accepted as a trade-off or a WARNING left in `Open Questions` that the request itself needs; items moved to `Out of Scope` because the request did not ask for them do not count; or `adversarial_review` is `pending`, `not_run`, `partial:*`, `single-provider-only`, `skipped-*` or `incomplete-truncated`); `PASS` (otherwise).
 - `<TIER>`: `-` (brainstorm has no tier; never `SPEC`).
 - Field 8 is the constant `3-phase`.
 
