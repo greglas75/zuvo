@@ -71,7 +71,7 @@ has $B "Match the repo's commit style" \
   'L11: commit prefix vs repo style'
 
 # --- brainstorm
-has $BR 'A concern that needs a new module plus changes in 3 or more existing modules is MULTIPLE subsystems' \
+has $BR 'One concern is one that a single `zuvo:build` run can implement: 1-5 production files, however the request is worded' \
   'D5: a vague request became a 10-file programme'
 has $BR 'A WARNING that asks for behaviour the request did not ask for' \
   'D5: adversarial WARNINGs grew specs from 3 to 6 modules'

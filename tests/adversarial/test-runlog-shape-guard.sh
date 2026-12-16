@@ -50,7 +50,7 @@ assert_exit_code 2 "$rc" "newline-bearing input rejected"
 
 # A duration in the TIER column (build run, live test 2026-11-30: `35min`) poisons tier statistics.
 start_test "duration in TIER column REJECTED, tier labels and '-' accepted"
-for bad in 35min '35 min' 35MIN 1.5m 12m 90s 45secs 2h 1m30s 2m30s '1h 30min' 1h30m 1:30 1:30:05 PT35M '~35min'; do
+for bad in 35min '35 min' 35MIN 1.5m 12m 90s 45secs 2h 1m30s 2m30s '1h 30min' 1h30m 1:30 1:30:05 PT35M '~35min' '< 5min' '~ 2h' 00:00:35.250 P1D; do
   Z=$(_z)
   printf '%b\n' "$(printf '%s\tbacklog\tProjX\t-\t-\tPASS\t-\tstd\tnote\tmain\tabc1234\t-\t%s' "$T" "$bad")" \
     | ZUVO_HOME="$Z" "$ARUN" >/dev/null 2>&1
