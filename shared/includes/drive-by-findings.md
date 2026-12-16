@@ -123,6 +123,8 @@ count all of them too. `SEC` and `BUG` are uncapped: they are defects, the rest 
   ~/.zuvo/log-drive-by --skill <skill> --sec <a> --bug <b> --size <c> --dup <d> --cplx <e> --perf <f> --dead <g> --read <h>
   ```
 
+  The project name comes from the shell's current directory: run the receipt (and `~/.zuvo/log-ideas`) from the repo you worked in, or pass `--project <the repo's basename>` (in a linked worktree the main checkout's name: `basename "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"`); a shell left in another checkout labels the row with that checkout's name.
+
   Omitted counts are 0. All zeros is a normal, honest outcome — do not hunt for findings to make it
   non-zero. The receipt lands in `~/.zuvo/drive-by.log`, so a run that skipped the step can be
   told apart from a run that looked and found nothing. The counts are the same as the summary line's:
