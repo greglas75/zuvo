@@ -50,14 +50,14 @@ assert_exit_code 2 "$rc" "newline-bearing input rejected"
 
 # A duration in the TIER column (build run, live test 2026-11-30: `35min`) poisons tier statistics.
 start_test "duration in TIER column REJECTED, tier labels and '-' accepted"
-for bad in 35min '35 min' 35MIN 1.5m 12m 90s 45secs 2h 1m30s 2m30s '1h 30min' 1h30m 1:30 1:30:05 PT35M '~35min' '< 5min' '~ 2h' 00:00:35.250 P1D; do
+for bad in 35min '35 min' 35MIN 1.5m 12m 90s 45secs 2h 1m30s 2m30s '1h 30min' 1h30m 1:30 1:30:05 PT35M '~35min' '< 5min' '~ 2h' 00:00:35.250 05:35.5 P1D; do
   Z=$(_z)
   printf '%b\n' "$(printf '%s\tbacklog\tProjX\t-\t-\tPASS\t-\tstd\tnote\tmain\tabc1234\t-\t%s' "$T" "$bad")" \
     | ZUVO_HOME="$Z" "$ARUN" >/dev/null 2>&1
   assert_exit_code 2 "$?" "TIER '$bad' rejected"
   assert_eq 0 "$([ -f "$Z/runs.log" ] && wc -l < "$Z/runs.log" | tr -d ' ' || echo 0)" "TIER '$bad': nothing appended"
 done
-for ok in DEEP LIGHT STANDARD - 1:30-preview; do
+for ok in DEEP LIGHT STANDARD - 1:30-preview P1; do
   Z=$(_z)
   printf '%b\n' "$(printf '%s\tbacklog\tProjX\t-\t-\tPASS\t-\tstd\tnote\tmain\tabc1234\t-\t%s' "$T" "$ok")" \
     | ZUVO_HOME="$Z" "$ARUN" >/dev/null 2>&1
