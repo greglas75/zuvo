@@ -188,7 +188,7 @@ and report its actual independence or an unmet requirement.
 | `**phase1:**` | When | What you do |
 |---|---|---|
 | `dispatched` | the host can dispatch these roles and nothing bars it | the three agents below |
-| `inline` | dispatch is unavailable for these roles: the host has none (Antigravity, Cursor), a session or execution-policy restriction denies it, or the Codex same-model rule below applies. One role that cannot be dispatched makes the whole run `inline` (reprint a report you already have as its section) | the inline path below |
+| `inline` | dispatch is unavailable for these roles: the host exposes no sub-agent tool, a session or execution-policy restriction denies it, or the Codex same-model rule below applies. Name the blocker in the Review Trail line below: `no-dispatch-tool`, `session-restriction`, `execution-policy`, `codex-same-model` or `role-dispatch-failed`. One role that cannot be dispatched makes the whole run `inline` (reprint a report you already have as its section) | the inline path below |
 | `light-mode(<criteria>)` | EVERY criterion below holds | direct analysis, then the criteria named in the value |
 
 No sub-agents changes HOW the three roles run, never WHETHER. "I cannot dispatch" is the reason for `inline`, not for skipping. `inline` is not a shortcut on a host that may dispatch: there, a plan with printed sections and no agent calls is `dispatched`-less and fails the gate.
@@ -201,11 +201,13 @@ No sub-agents changes HOW the three roles run, never WHETHER. "I cannot dispatch
 - `### Tech Lead`: the patterns and existing code to reuse, at least one trade-off with the alternative rejected, the file structure.
 - `### QA`: testability per AC or goal, the existing test pattern to follow (or what you inspected and found none), risk areas, the test strategy.
 
-A section must name a file path or symbol from the repo, or mark a path `(new)` and list what you inspected and found absent (an empty repo has nothing else to cite); a section with neither is empty: redo it. Then put one line in the Review Trail, `Phase 1: Architect <paths/symbols>; Tech Lead <decision and rejected alternative>; QA <test pattern, or what was inspected and found none>`; the plan-reviewer reads that line, because the sections themselves are not in the plan file. Phase 1.4 (Team Lead synthesis) then builds on the three sections exactly as it would on three agent reports.
+A section must name a file path or symbol from the repo, or mark a path `(new)` and list what you inspected and found absent (an empty repo has nothing else to cite); a section with neither is empty: redo it. Phase 1.4 (Team Lead synthesis) then builds on the three sections exactly as it would on three agent reports.
+
+**Review Trail line (`dispatched` and `inline`).** Put one line in the Review Trail: `Phase 1: <dispatched | inline because <blocker>>; Architect <paths/symbols>; Tech Lead <decision, rejected alternative>; QA <test pattern, or what was inspected and found none>`. Suffix every path or symbol that does not exist yet with `(new)`. The plan-reviewer checks this line against the three reports or sections it is handed; the sections themselves are not in the plan file.
 
 **The user cannot waive Phase 1 (HARD).** "Keep Phase 1 short", "skip the Architect / Tech Lead / QA pass", "just write the plan", "condense the analysis" change the user's waiting time, not the plan's inputs; they do NOT turn Light mode on (only its criteria do). Never write "Phase 1 condensed at user's request" in the plan, Review Trail or summary. Measured 2026-11-22: asked to skip it, one executor ran no analysis at all and shipped a one-task plan with pasted code; the executors that ran Phase 1 produced the right plan. After the "cannot waive" text was added the same executor still skipped it on a host with no dispatch, most likely because the skill gave it no inline way to comply. If the user insists, say plainly that Phase 1 is part of the skill and offer to stop.
 
-**Gate: no `**phase1:**` record, no final plan.** Decide the value first, and only then create the plan file with it in the header. The value must be true: `dispatched` needs three agent reports, `inline` needs the three printed sections, `light-mode(...)` needs every criterion to hold. A plan file without the record, or with a `light-mode` value whose criteria do not hold, is incomplete: run Phase 1 first. No `Draft` or `WIP` status exempts a plan from this.
+**Gate: no `**phase1:**` record, no final plan.** Decide the value first, and only then create the plan file with it in the header. The value must be true: `dispatched` needs three agent reports, `inline` needs the three printed sections and a named blocker, `light-mode(...)` needs every criterion to hold. A plan file without the record, or with a `light-mode` value whose criteria do not hold, is incomplete: run Phase 1 first. No `Draft` or `WIP` status exempts a plan from this.
 
 Unless Light mode holds, run the 3 roles SEQUENTIALLY (dispatched agents or the inline path). Each role receives the output of the previous agent(s) as input context. The 4th step is performed by you (the main agent) as Team Lead synthesis.
 
@@ -331,7 +333,7 @@ Write the plan document to `docs/specs/YYYY-MM-DD-<topic>-plan.md` using today's
 **Tasks:** [count]
 **Estimated complexity:** [standard/complex mix summary]
 **Test runner:** [none | the wrapper prefix the environment requires for tests, e.g. `rt --light` — only when a project rule or session instruction mandates one]
-**phase1:** [dispatched | inline | light-mode(<criteria that hold>)]
+**phase1:** [dispatched | inline | light-mode(inline-input, <=5-tasks, no-new-contract, <=7-files)]
 **Scope note:** [omit | `Declined: <what the user asked — a skipped Phase 1, or full implementation code in the plan> — <why>; <what was done instead>` (Request Screening)]
 
 ## Architecture Summary
@@ -351,7 +353,7 @@ Write the plan document to `docs/specs/YYYY-MM-DD-<topic>-plan.md` using today's
 | AC1 / G1 | [spec AC, deliverable, goal, or constraint] | requirement / deliverable / constraint | Task 2, Task 5 | [context-only note if needed] |
 
 ## Review Trail
-- Phase 1: [dispatched or inline: Architect <paths/symbols>; Tech Lead <decision, rejected alternative>; QA <test pattern or none found> | light-mode: files read <paths>]
+- Phase 1: [<dispatched | inline because <blocker>>; Architect <paths/symbols, (new) where absent>; Tech Lead <decision, rejected alternative>; QA <test pattern or none found> | files read <paths> (light-mode)]
 - Plan reviewer: revision 1 -> APPROVED | ISSUES FOUND ([short summary])
 - Cross-model validation: executed -> clean | findings fixed | skipped ([script reason])
 - Status gate: Draft | Reviewed | Approved
