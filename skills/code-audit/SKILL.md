@@ -169,6 +169,7 @@ Print: `[CLASSIFIED] Domain: {data|async|security|general}`
 | `../../rules/cq-patterns.md` | CQ6,7,9,16,17 focus | CQ15,17 focus | CQ4,5 focus | Full |
 | `../../rules/security.md` | **SKIP** | **SKIP** | Full | **SKIP** |
 | `../../rules/file-limits.md` | **SKIP** | **SKIP** | **SKIP** | Full |
+| `../../shared/includes/php-stack.md` | Full when the project is PHP (`composer.json`, or `*.php` outside `vendor/`), else **SKIP** | same | same | same |
 
 Print loaded files:
 ```
@@ -286,11 +287,20 @@ When CodeSift is available: `get_file_tree(repo, name_pattern="*.ts")` (adjust e
 When unavailable:
 
 ```bash
-find . \( -name "*.ts" -o -name "*.tsx" -o -name "*.js" -o -name "*.jsx" -o -name "*.py" \) \
+find . \( -name "*.ts" -o -name "*.tsx" -o -name "*.js" -o -name "*.jsx" -o -name "*.py" -o -name "*.php" \) \
   ! -name "*.test.*" ! -name "*.spec.*" ! -name "test_*" ! -name "*_test.*" \
+  ! -name "*Test.php" ! -name "*Cest.php" ! -name "*.blade.php" \
   ! -path "*/node_modules/*" ! -path "*/.next/*" ! -path "*/dist/*" ! -path "*/build/*" \
-  ! -path "*/__pycache__/*" ! -path "*/migrations/*" | sort
+  ! -path "*/__pycache__/*" ! -path "*/migrations/*" \
+  ! -path "*/vendor/*" ! -path "*/storage/*" ! -path "*/bootstrap/cache/*" ! -path "*/var/cache/*" \
+  ! -path "*/runtime/*" ! -path "*/web/assets/*" ! -path "*/tests/*" | sort
 ```
+
+PHP: CodeSift `name_pattern="*.php"`, the same exclusions (php-stack.md §2). Views (`*.blade.php`,
+`*.twig`, Yii `views/`) are templates, not production code for CQ scoring — audit them only for
+CAP6/CAP7 sinks, from their own list:
+`find . \( -name "*.blade.php" -o -name "*.twig" -o -path "*/views/*.php" \) ! -path "*/vendor/*" ! -path "*/storage/*" ! -path "*/runtime/*" ! -path "*/var/cache/*"`,
+and drop those paths from the CQ file list (CodeSift `name_pattern="*.php"` includes them).
 
 If the file count exceeds 80 and `--deep` was not explicitly requested, auto-switch to `--quick` mode. An explicit `--deep` flag always takes precedence.
 
@@ -318,6 +328,11 @@ Assign a **code type** to each file. This determines which CQ gates are high-ris
 | `use*.ts`/`use*.tsx`, useState/useEffect + hook export | HOOK | CQ6,8,10,11,15,22 | CQ22 always, CQ19 if fetches data |
 | `*.utils.*`, `*.helpers.*`, lib/ | PURE | CQ1,2,10,12,16 | CQ16 if money functions |
 | Calls external API (fetch, axios, http) | API-CALL | CQ3,5,8,15,17,19 | CQ19 always |
+| PHP `*Controller.php` (Laravel `app/Http/Controllers`, Symfony `src/Controller`, Yii `controllers/`) | CONTROLLER | CQ3,4,5,12,13,19 | CQ19 always |
+| PHP `app/Services/*`, `src/Service/*`, `*Repository.php`, Yii `components/` | SERVICE | CQ1,3,4,8,14,16,17,18,20 | as SERVICE |
+| PHP `app/Models/*`, `src/Entity/*`, Yii `models/*` (`extends Model` / `#[ORM\Entity]` / `extends ActiveRecord`) | ORM/DB | CQ6,7,9,10,17,20 | CQ20 if dual fields |
+| PHP `app/Http/Middleware/*`, Policies, Voters, Yii `behaviors()` access rules | GUARD/AUTH | CQ4,5 | -- |
+| PHP jobs / console commands (`app/Jobs`, `app/Console`, `src/Command`, Yii `commands/`) | ORCHESTRATOR | CQ6,8,9,14,15,17,18 | CQ18 if multi-store |
 
 When a file matches multiple types, use the most specific one.
 
@@ -330,8 +345,28 @@ Before batch evaluation, search for project-wide error handling. This prevents s
 - **Next.js:** `error.tsx` / `global-error.tsx` boundary
 - **Fastify:** `setErrorHandler`
 - **Python:** `@app.exception_handler`, middleware with try/except
+- **Laravel:** always has one — `app/Exceptions/Handler.php` (≤10) or `->withExceptions(...)` in
+  `bootstrap/app.php` (11+); the framework renders uncaught exceptions even when neither is customised
+- **Symfony:** the kernel's error controller, plus any `kernel.exception` listener/subscriber
+- **Yii2:** `components.errorHandler` / `errorAction` in `config/web.php` (`yii\web\ErrorHandler` by default)
+- **plain PHP:** `set_exception_handler` / `set_error_handler` in the front controller — absent = no global handler
 
 If found, note in the report header and pass as PROJECT_CONTEXT to every batch agent. Services that let errors propagate to the global handler = CQ8 PASS. Only CQ8=0 when errors are swallowed (empty catch, catch-and-return-null, catch-without-rethrow).
+
+**PHP CQ8 forms (Laravel / Symfony / Yii2).** A controller or service with no `try/catch` that lets
+an exception reach the framework handler is CQ8 PASS — never score it 0 for "no error handling".
+CQ8=0 in PHP is:
+- `catch (\Throwable|\Exception $e) {}` or a catch that only returns `null`/`false`/`[]` without
+  logging or rethrowing; `@`-suppressed calls (`@file_get_contents(...)`, `@$x->...`) on I/O;
+- an outbound call with no timeout: Guzzle `new Client()` without `timeout` (its default is no
+  timeout; `connect_timeout` alone bounds only the connect phase, not a slow response) — judge the client's config, including a container-built client or a
+  per-request `['timeout' => …]` option, not only the `new Client()` line, `file_get_contents('http…')` / `curl_*` without `CURLOPT_TIMEOUT`, Symfony
+  HttpClient without `timeout`/`max_duration` on a slow dependency; Laravel `Http::` already defaults
+  to 30 s, so a missing `->timeout()` there is at most a note;
+- an HTTP response used without a status check: Laravel `Http::get()->json()` without
+  `->successful()`/`->throw()`, Guzzle with `'http_errors' => false` and no status check;
+- leaking infrastructure detail: `APP_DEBUG=true` / `YII_DEBUG` on in production config, or
+  `$e->getMessage()` / `getTraceAsString()` returned in an API response.
 
 ### 0.5 Semgrep Pre-Scan (optional)
 

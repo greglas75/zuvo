@@ -38,15 +38,16 @@ XS_DIFF='diff --git a/x.js b/x.js
 XS_T="$(mktemp -d)" || { bad "mktemp -d failed"; echo "SOME FAILED"; exit 1; }
 trap 'rm -rf "$XS_T"' EXIT
 mkdir -p "$XS_T/home/.zuvo" "$XS_T/tmp"
-XS_LANES="codex-5.3 cursor-agent agy gemini kimi claude"
+XS_LANES="gpt-terra cursor-agent gemini kimi claude"
 # probe <tag> [VAR=value…] -- <driver args…> — a dry run from the CWD; output in $XS_T/<tag>.out; prints
 # the exit code. The fan-out cap is lifted: since 0982d1d it SAMPLES lanes at random, and a dry run
 # calls nothing, so every probe must see the whole set. XS_LIVE=1: no --dry-run — a real run that would
 # dispatch, used only with spy lanes on PATH (case 6); ZUVO_CODEX_BIN/ZUVO_CLAUDE_BIN are cleared so no
-# client can be resolved past PATH.
+# client can be resolved past PATH. XS_SINGLE=1: no --multi, for a probe that names one lane.
 probe() {
-  local tag="$1" rc=0 envs=() how=--dry-run; shift
+  local tag="$1" rc=0 envs=() how=--dry-run multi=--multi; shift
   [ -z "${XS_LIVE:-}" ] || how=""
+  [ -z "${XS_SINGLE:-}" ] || multi=""
   while [ $# -gt 0 ] && [ "$1" != "--" ]; do envs+=("$1"); shift; done
   [ $# -gt 0 ] && shift
   printf '%s' "$XS_DIFF" | env -u CLAUDECODE -u ANTIGRAVITY_SESSION_ID -u VSCODE_GIT_ASKPASS_MAIN -u QWEN_CODE \
@@ -54,7 +55,7 @@ probe() {
       -u ZUVO_CODEX_BIN -u ZUVO_CLAUDE_BIN \
       HOME="$XS_T/home" ZUVO_HOME="$XS_T/home/.zuvo" TMPDIR="$XS_T/tmp" ZUVO_NO_CAFFEINATE=1 \
       ZUVO_ADVERSARIAL_TEST_HARNESS=1 ZUVO_REVIEW_TEST_PROVIDERS="$XS_LANES" ZUVO_REVIEW_MAX_PROVIDERS=99 \
-      ${envs[@]+"${envs[@]}"} timeout 90 bash "$ADV" ${how:+"$how"} --multi "$@" > "$XS_T/$tag.out" 2>&1 || rc=$?
+      ${envs[@]+"${envs[@]}"} timeout 90 bash "$ADV" ${how:+"$how"} ${multi:+"$multi"} "$@" > "$XS_T/$tag.out" 2>&1 || rc=$?
   echo "$rc"
 }
 plist() { sed -n 's/^Providers: //p' "$XS_T/$1.out" | head -1 | sed 's/ *(.*//'; }
@@ -86,29 +87,31 @@ if probed base "the base probe"; then
 fi
 
 # 1. One --exclude removes exactly that provider.
-run x1 -- --exclude codex-5.3
+run x1 -- --exclude gpt-terra
 if probed x1 "single --exclude"; then
-  [ "$(plist x1)" = "cursor-agent agy gemini kimi claude" ] && pass "single --exclude removes its provider, and only it" \
-    || bad "single --exclude codex-5.3 left [$(plist x1)]"
+  [ "$(plist x1)" = "cursor-agent gemini kimi claude" ] && pass "single --exclude removes its provider, and only it" \
+    || bad "single --exclude gpt-terra left [$(plist x1)]"
 fi
 
 # 2. THE BUG: two --exclude flags must remove BOTH, not just the last one.
-run x2 -- --exclude codex-5.3 --exclude cursor-agent
+run x2 -- --exclude gpt-terra --exclude cursor-agent
 if probed x2 "repeated --exclude"; then
-  if has "$(plist x2)" codex-5.3; then
-    bad "--exclude codex-5.3 --exclude cursor-agent left codex-5.3 — the second flag overwrote the first (got: $(plist x2))"
+  if has "$(plist x2)" gpt-terra; then
+    bad "--exclude gpt-terra --exclude cursor-agent left gpt-terra — the second flag overwrote the first (got: $(plist x2))"
   elif has "$(plist x2)" cursor-agent; then
-    bad "--exclude codex-5.3 --exclude cursor-agent left cursor-agent (got: $(plist x2))"
+    bad "--exclude gpt-terra --exclude cursor-agent left cursor-agent (got: $(plist x2))"
+  elif [ "$(plist x2)" != "gemini kimi claude" ]; then
+    bad "--exclude gpt-terra --exclude cursor-agent removed more than both: [$(plist x2)], want [gemini kimi claude]"
   else
-    pass "repeated --exclude accumulates as a set (both removed)"
+    pass "repeated --exclude accumulates as a set (both removed, the rest kept)"
   fi
 fi
 
 # 3. An empty --exclude stays a documented noop and must not corrupt the set.
-run x3 -- --exclude "" --exclude codex-5.3
+run x3 -- --exclude "" --exclude gpt-terra
 if probed x3 "empty --exclude"; then
-  [ "$(plist x3)" = "cursor-agent agy gemini kimi claude" ] && pass "empty --exclude is a noop and does not corrupt the set" \
-    || bad "--exclude \"\" --exclude codex-5.3 left [$(plist x3)]"
+  [ "$(plist x3)" = "cursor-agent gemini kimi claude" ] && pass "empty --exclude is a noop and does not corrupt the set" \
+    || bad "--exclude \"\" --exclude gpt-terra left [$(plist x3)]"
 fi
 
 # 4. THE SAFETY BUG: --exclude must not disable host auto-exclusion. A Cursor host (its terminal's askpass
@@ -122,14 +125,14 @@ if probed cur "the Cursor-host probe"; then
   else
     pass "host auto-exclusion still applies when --exclude is passed (no self-review), and --exclude too"
   fi
-  # Match the shape, not the exact wording: the line NAMES the excluded clients ("auto-excluding agy
-  # gemini to prevent self-review") because a host can front several.
+  # Match the shape, not the exact wording: the line NAMES the excluded clients ("auto-excluding qwen
+  # openrouter to prevent self-review") because a host can front several.
   grep -qE "auto-excluding.*to prevent self-review" "$XS_T/cur.out" \
     && pass "host exclusion is announced on stderr" \
     || bad "host exclusion happened silently — no 'auto-excluding' line"
   # ar_exclude_host_lanes (adversarial-providers.sh) — the host's lane is ADDED to --exclude's set; everything
   # else stays.
-  survivors cur "Cursor host + --exclude kimi" "codex-5.3 agy gemini claude"
+  survivors cur "Cursor host + --exclude kimi" "gpt-terra gemini claude"
   announced cur "Cursor host + --exclude kimi" "  Host detected: cursor-agent -- auto-excluding cursor-agent to prevent self-review"
 fi
 
@@ -137,32 +140,30 @@ fi
 #     set is not changed, and no "auto-excluding" claim is made for a lane the user already removed.
 run curx VSCODE_GIT_ASKPASS_MAIN=/Applications/Cursor.app/probe -- --exclude cursor-agent
 if probed curx "the Cursor-host probe with --exclude cursor-agent"; then
-  survivors curx "Cursor host + --exclude cursor-agent" "codex-5.3 agy gemini kimi claude"
+  survivors curx "Cursor host + --exclude cursor-agent" "gpt-terra gemini kimi claude"
   announced curx "Cursor host + --exclude cursor-agent" "  Host detected: cursor-agent -- already excluded by --exclude, no change"
   grep -q "auto-excluding" "$XS_T/curx.out" && bad "Cursor host + --exclude cursor-agent: an 'auto-excluding' line was printed for a lane --exclude already removed" \
     || pass "Cursor host + --exclude cursor-agent: no 'auto-excluding' line"
 fi
 
-# 4b. A host is a SET of clients, not one name. Antigravity reaches the SAME Gemini model through BOTH
-#     `agy` and `gemini`; excluding only `agy` leaves the sibling lane free to review its own host's output —
-#     exclusion applied, announced, and ineffective. Both lanes are harness lanes here, so both are always
-#     observed.
+# 4b. An Antigravity host reaches its Gemini model through the `gemini` lane; left eligible, it reviews its
+#     own host's output.
 run ag ANTIGRAVITY_SESSION_ID=probe --
 if probed ag "the Antigravity-host probe"; then
-  if has "$(plist ag)" agy || has "$(plist ag)" gemini; then
-    bad "on an Antigravity host a Gemini lane stayed eligible — sibling self-review (got: $(plist ag))"
+  if has "$(plist ag)" gemini; then
+    bad "on an Antigravity host the Gemini lane stayed eligible — self-review (got: $(plist ag))"
   else
-    pass "Antigravity host excludes BOTH Gemini lanes (agy and gemini)"
+    pass "Antigravity host excludes the gemini lane"
   fi
-  survivors ag "Antigravity host" "codex-5.3 cursor-agent kimi claude"
-  announced ag "Antigravity host" "  Host detected: agy gemini -- auto-excluding agy gemini to prevent self-review"
+  survivors ag "Antigravity host" "gpt-terra cursor-agent kimi claude"
+  announced ag "Antigravity host" "  Host detected: gemini -- auto-excluding gemini to prevent self-review"
 fi
-# …and when --exclude already names ONE of the host's lanes, only the other is added (lanes_filter drop
-# against the set so far, in ar_exclude_host_lanes): the announcement names exactly what this step removed.
+# …and when --exclude already names the host's lane by its old name, the host adds nothing (lanes_filter drop
+# against the set so far, in ar_exclude_host_lanes) and says so.
 run agx ANTIGRAVITY_SESSION_ID=probe -- --exclude agy
 if probed agx "the Antigravity-host probe with --exclude agy"; then
-  survivors agx "Antigravity host + --exclude agy" "codex-5.3 cursor-agent kimi claude"
-  announced agx "Antigravity host + --exclude agy" "  Host detected: agy gemini -- auto-excluding gemini to prevent self-review"
+  survivors agx "Antigravity host + --exclude agy" "gpt-terra cursor-agent kimi claude"
+  announced agx "Antigravity host + --exclude agy" "  Host detected: gemini -- already excluded by --exclude, no change"
 fi
 
 # 4e. A Claude Code host KEEPS the claude lane (ar_exclude_host_lanes): run_claude reviews with the opposite
@@ -175,24 +176,11 @@ if probed cc "the Claude-host probe"; then
     || pass "Claude host: nothing auto-excluded"
 fi
 
-# 4c. Source guard: detect_host_platform must keep returning both lanes for Antigravity.
-# Source guards read the program as one text — driver + modules (tests/lib/adversarial-driver.sh).
+# Source guards in 5 read the program as one text — driver + modules (tests/lib/adversarial-driver.sh).
 . "$ROOT/tests/lib/adversarial-driver.sh"
 # Here-strings, not `printf | grep -q`: if this file ever gains pipefail, grep's early exit on a match could
 # SIGPIPE the writer and turn the absence checks in 5 into passes.
-XS_OK=1; XS_SRC="$(adv_driver_source "$ADV")" || { XS_OK=0; bad "the program text could not be assembled (reason above) — the source guards in 4c and 5 are skipped"; }
-if [ "$XS_OK" -eq 1 ]; then
-  # The awk range starts at the first line naming the Antigravity block: in the program as one text that
-  # must still be detect_host_platform's, so the anchor has to be unique.
-  xs_anchor="$(grep -c 'Antigravity (Google IDE)' <<< "$XS_SRC")"
-  if [ "$xs_anchor" != "1" ]; then
-    bad "the Antigravity anchor occurs $xs_anchor time(s) in the program, not once — the guard below would read the wrong block"
-  elif awk '/Antigravity \(Google IDE\)/,/^  fi/' <<< "$XS_SRC" | grep -qE 'echo "agy gemini"'; then
-    pass "detect_host_platform still returns both Gemini lanes for Antigravity"
-  else
-    bad "detect_host_platform no longer returns 'agy gemini' — the sibling-lane self-review is back"
-  fi
-fi
+XS_OK=1; XS_SRC="$(adv_driver_source "$ADV")" || { XS_OK=0; bad "the program text could not be assembled (reason above) — the source guards in 5 are skipped"; }
 
 # 4d. Splitting the set must WORD-SPLIT, not GLOB. `--exclude` takes arbitrary CLI text, so an unquoted
 #     `$EXCLUDE_PROVIDER` expansion also does pathname expansion: run from a directory holding a file named
@@ -283,6 +271,74 @@ xs_plist="$(plist allxctl)"
   || bad "control: the live run's Providers line is [$xs_plist], want [mock-spy-a, mock-spy-b] — not_run's absence check would prove nothing"
 [ -s "$XS_T/home-allxctl/.zuvo/adversarial.log" ] && pass "control: …and writes the run log (what not_run requires to be absent)" \
   || bad "control: the live run wrote no run log — not_run's run-log check would prove nothing"
+
+# 7. Old lane names at every entry point. Defect caught: after the rename an old name that comes from a caller's
+#    earlier JSON (--exclude-last), a flag or an env list no longer matches its lane, so the exclusion, pin or
+#    opt-in silently does nothing. The harness list itself is given in old names: it is an entry point too.
+XO_OLD="codex-5.3 codex-5.4 agy cursor-agent kimi"
+XO_NEW="gpt-terra gpt-luna gemini cursor-agent kimi"
+# old <tag> [VAR=value…] -- <driver args…> — probe over the old-name harness list.
+old() { local tag="$1"; shift; run "$tag" ZUVO_REVIEW_TEST_PROVIDERS="$XO_OLD" "$@"; }
+# expect_list <tag> <label> <list> — the probe succeeded and its Providers line is exactly <list>.
+expect_list() { if probed "$1" "$2"; then survivors "$1" "$2" "$3"; fi; }
+old xo_base --
+expect_list xo_base "old names in ZUVO_REVIEW_TEST_PROVIDERS" "$XO_NEW"
+old xo_ex -- --exclude agy
+expect_list xo_ex "--exclude agy" "gpt-terra gpt-luna cursor-agent kimi"
+for xo_l in codex-5.4 gpt-luna; do
+  old "xo_last_$xo_l" -- --exclude-last "$xo_l"
+  expect_list "xo_last_$xo_l" "--exclude-last $xo_l" "gpt-terra gemini cursor-agent kimi"
+done
+XS_SINGLE=1 run xo_env ZUVO_REVIEW_PROVIDER=zai --
+expect_list xo_env "ZUVO_REVIEW_PROVIDER=zai" "glm"
+XS_SINGLE=1 run xo_gem -- --provider gemini
+expect_list xo_gem "--provider gemini (Antigravity)" "gemini"
+XS_SINGLE=1 run xo_pagy -- --provider agy
+expect_list xo_pagy "--provider agy" "gemini"
+XS_SINGLE=1 run xo_p54 -- --provider codex-5.4
+expect_list xo_p54 "--provider codex-5.4" "gpt-luna"
+XS_SINGLE=1 run xo_env53 ZUVO_REVIEW_PROVIDER=codex-5.3 --
+expect_list xo_env53 "ZUVO_REVIEW_PROVIDER=codex-5.3" "gpt-terra"
+XS_SINGLE=1 run xo_gapi -- --provider gemini-api
+if [ "$(cat "$XS_T/xo_gapi.rc")" = 2 ] && grep -q "was removed on 2026-08-04" "$XS_T/xo_gapi.out"; then
+  pass "--provider gemini-api: refused with the 2026-08-04 message (exit 2)"
+else
+  bad "--provider gemini-api: exit $(cat "$XS_T/xo_gapi.rc"), want 2 and the 2026-08-04 message — $(tail -2 "$XS_T/xo_gapi.out" | tr '\n' ' ')"
+fi
+# Two old-name pins fill both slots; the Fan-out line names the pins, which random sampling cannot fake.
+old xo_pin ZUVO_REVIEW_MAX_PROVIDERS=2 ZUVO_REVIEW_PIN_PROVIDERS="agy codex-5.4" --
+expect_list xo_pin "ZUVO_REVIEW_PIN_PROVIDERS=\"agy codex-5.4\" with two slots" "gpt-luna gemini"
+grep -q "pinned: gpt-luna gemini," "$XS_T/xo_pin.out" && pass "pins agy codex-5.4: announced as pinned gpt-luna gemini" \
+  || bad "pins agy codex-5.4: no 'pinned: gpt-luna gemini,' — $(grep 'Fan-out' "$XS_T/xo_pin.out")"
+# A cooldown row for the gemini lane (pinned model, so the row's pair is the one the run keys): the control
+# benches gemini, and ZUVO_ADV_COOLDOWN_OFF=agy exempts it.
+# The harness keeps no ledger unless a case names one (ZUVO_PROVIDER_HEALTH_FILE).
+xo_ledger="$XS_T/xo-health.tsv"
+printf 'gemini\txo-model\t5\t%s\ttimeout\n' "$(date +%s)" > "$xo_ledger"
+old xo_cool ZUVO_AGY_MODEL=xo-model ZUVO_PROVIDER_HEALTH_FILE="$xo_ledger" --
+expect_list xo_cool "control: a gemini cooldown row benches gemini" "gpt-terra gpt-luna cursor-agent kimi"
+printf 'gemini\txo-model\t5\t%s\ttimeout\n' "$(date +%s)" > "$xo_ledger"   # as the control saw it
+old xo_off ZUVO_AGY_MODEL=xo-model ZUVO_PROVIDER_HEALTH_FILE="$xo_ledger" ZUVO_ADV_COOLDOWN_OFF=agy --
+expect_list xo_off "ZUVO_ADV_COOLDOWN_OFF=agy" "$XO_NEW"
+# The opt-in lane lists, through real detection (--list-providers; the harness list is cleared).
+run xo_opt ZUVO_REVIEW_TEST_PROVIDERS= ZUVO_ADV_BYTEPLUS=1 BYTEPLUS_API_KEY=xo ZUVO_ADV_BYTEPLUS_LANES=byteplus-alt \
+  ZUVO_ADV_OPENROUTER=1 OPENROUTER_API_KEY=xo ZUVO_ADV_OPENROUTER_LANES="openrouter-alt openrouter-3" \
+  ZUVO_ADV_ZAI=1 ZAI_API_KEY=xo -- --list-providers
+# The lane list proper: --list-providers prints one bare lane name per line (NOTE lines hold spaces).
+xo_opt="$(grep -xE '[a-z][a-z0-9.-]*' "$XS_T/xo_opt.out" | tr '\n' ' ')"
+for xo_w in deepseek mimo ling glm; do
+  has "$xo_opt" "$xo_w" && pass "opt-in lists: $xo_w is listed" || bad "opt-in lists: $xo_w missing from [$xo_opt]"
+done
+for xo_w in byteplus-alt openrouter-alt openrouter-3 zai; do
+  has "$xo_opt" "$xo_w" && bad "opt-in lists: old name $xo_w listed in [$xo_opt]" || pass "opt-in lists: old name $xo_w not listed"
+done
+# lane_env_suffix: a renamed lane reads the env variable its alias read. Defect caught: ZUVO_OR_SORT_MIMO looked
+# up instead of ZUVO_OR_SORT_OPENROUTER_ALT, so an owner's per-lane setting silently stopped applying.
+for xo_kv in deepseek=BYTEPLUS_ALT glm=ZAI mimo=OPENROUTER_ALT ling=OPENROUTER_3 byteplus-alt=BYTEPLUS_ALT; do
+  xo_got="$(bash -c '. "$1" >/dev/null 2>&1; lane_env_suffix "$2"' _ "$ROOT/scripts/lib/adversarial-providers.sh" "${xo_kv%%=*}")"
+  [ "$xo_got" = "${xo_kv#*=}" ] && pass "lane_env_suffix ${xo_kv%%=*} -> ${xo_kv#*=}" \
+    || bad "lane_env_suffix ${xo_kv%%=*}: got [$xo_got], want [${xo_kv#*=}]"
+done
 
 echo "=== RESULT ==="
 [ "$fail" -eq 0 ] && { echo "ALL PASS"; exit 0; } || { echo "SOME FAILED"; exit 1; }

@@ -90,6 +90,7 @@ If any file is MISSING, STOP. Do not proceed from memory.
 | File | Load when |
 |------|-----------|
 | `../../rules/cq-checklist.md` | Scoring cross-cutting CQ overlap (CQ6 resources, CQ7 unbounded, CQ17 N+1) |
+| `../../shared/includes/php-stack.md` | The project is PHP (`composer.json`, or `*.php` outside `vendor/`) (Profile F): vendor exclusions, framework detection, PHP-FPM connection model |
 
 ---
 
@@ -186,12 +187,17 @@ backend-heavy.
 - `@Entity` decorators -- TypeORM
 - `from sqlalchemy` -- SQLAlchemy
 - `mongoose` / `mongodb` -- MongoDB
+- `Illuminate\Database\Eloquent\Model` / `extends Model` under `app/Models` -- Eloquent (Laravel)
+- `doctrine/orm` in `composer.json`, `#[ORM\Entity]` -- Doctrine (Symfony)
+- `yii\db\ActiveRecord` -- Yii2 ActiveRecord; plain `PDO` / `mysqli` -- raw PHP
 
 **Deployment signals:**
 - `vercel.json`, `netlify.toml` -- Serverless edge
 - `wrangler.toml` -- Cloudflare Workers
 - `Dockerfile` -- Containerized
 - `serverless.yml` -- AWS Lambda
+- `php-fpm` config / `www.conf` / `public/index.php` front controller -- PHP-FPM (shared-nothing, per-request)
+- `laravel/octane`, `.rr.yaml`, `frankenphp`, `swoole` -- long-running PHP workers
 
 Print detection results:
 
@@ -200,9 +206,9 @@ PERFORMANCE STACK
 ------------------------------------
 Frontend:  [React / Next.js / Vue / SvelteKit / none]
 Bundler:   [Vite / Webpack / Turbopack / none]
-Backend:   [NestJS / Express / FastAPI / Gin / none]
-ORM:       [Prisma / TypeORM / SQLAlchemy / none]
-Deploy:    [Serverless / Container / Traditional]
+Backend:   [NestJS / Express / FastAPI / Gin / Laravel / Symfony / Yii2 / plain PHP / none]
+ORM:       [Prisma / TypeORM / SQLAlchemy / Eloquent / Doctrine / Yii2 AR / PDO / none]
+Deploy:    [Serverless / Container / Traditional / PHP-FPM / PHP workers]
 ------------------------------------
 ```
 
@@ -223,6 +229,27 @@ individually, merge into a weighted final report.
 Profile F: load `rules/yii2.md` (if Yii2 detected) for framework-specific
 performance checks. D11 Runtime pivots from Node.js event-loop checks to
 opcache/JIT/FPM pool tuning. Apply `rules/php.md` for general PHP patterns.
+Exclude `vendor/` and the other `php-stack.md` §2 paths from every scan. A Laravel/Symfony app
+with Blade/Twig plus a Vite/Mix bundle also gets D1-D3 and D10 for that bundle.
+
+#### Profile F check forms (PHP)
+
+The D-tables below are written in JS terms; for PHP read each check in these forms. A check
+with no PHP form is N/A, never a FAIL. That applies to single checks: a dimension in which every
+check is N/A reports INSUFFICIENT DATA (`php-stack.md` header). A PHP grep that found nothing is a PASS
+for that check only when the code it targets exists in scope and the grep covers its syntax;
+otherwise that check is N/A or INSUFFICIENT DATA.
+
+| Dim | PHP form |
+|-----|----------|
+| D2 | production install without dev packages and with an optimized autoloader (`composer install --no-dev -o` / `--classmap-authoritative` in the Dockerfile or deploy script); dev-only packages (`laravel/telescope`, `barryvdh/laravel-debugbar`, `symfony/web-profiler-bundle`, `yiisoft/yii2-debug`) in `require` instead of `require-dev` |
+| D4 | outbound calls: Guzzle has no default timeout (`timeout`/`connect_timeout` options); Laravel `Http::` defaults to 30 s — set `->timeout()`; sequential independent calls that could use `Http::pool()` / Guzzle promises; JSON responses that return whole models instead of API Resources / serializer groups / paginators |
+| D6 | PHP-FPM frees memory per request, so the leak checks apply only to long-running code: Octane/RoadRunner/FrankenPHP/Swoole workers and queue workers (`queue:work`, `messenger:consume`, `yii queue/listen`) — static arrays, singletons and container bindings that grow per job; loading a whole table into memory (`Model::all()`, `->get()` on a large set) instead of `chunk()`/`cursor()`/`lazy()`/`toIterable()`/`batch()`/`each()` |
+| D7 | N+1: a relation accessed in a loop (`foreach ($orders as $o) { $o->customer->name }`, Blade `@foreach` touching `$item->relation`) without `with()`/`load()` (Laravel), a fetch join / `addSelect` (Doctrine lazy proxies), or `->with()` (Yii2); unbounded `->get()`/`::all()`/`findAll()`/`->all()` without `limit`/`paginate`. Connection pooling: PHP-FPM opens one connection per request by design — no pool is a PASS, not a finding (see `db-audit` DB4 for the worker-budget check) |
+| D8 | `Cache::remember` / Symfony cache pools / Yii `cache` component around expensive queries; deploy runs `config:cache`, `route:cache`, `view:cache`, `event:cache` (Laravel), `cache:warmup` (Symfony); Doctrine metadata, query and result caches configured for prod; Yii2 `enableSchemaCache` |
+| D9 | Laravel: `Model::preventLazyLoading()` in non-production, `QUEUE_CONNECTION=sync` in production (slow work runs inside the request), debugbar/Telescope enabled in production, `APP_DEBUG=true`; Symfony: `APP_ENV=prod` with a compiled container, profiler off in prod; Yii2: `YII_DEBUG`/`YII_ENV_DEV` and the debug/gii modules off in production |
+| D11 | opcache enabled; `opcache.validate_timestamps=0` in production (with a reload on deploy); `opcache.memory_consumption` / `max_accelerated_files` sized for the codebase; `opcache.preload` where used; JIT only for CPU-bound code; PHP-FPM `pm`, `pm.max_children` sized to memory per worker. "Sync I/O on event loop" is N/A under PHP-FPM; in Octane/Swoole it applies to blocking calls inside coroutines |
+| D12 | slow work (mail, exports, external APIs, image processing) pushed to queues instead of running in the request; queue worker count and `--max-jobs`/`--max-time`; locks (`Cache::lock`, Symfony Lock, Yii mutex) around concurrent jobs |
 
 ### 0.3 Tooling Probe
 
@@ -465,6 +492,9 @@ code patterns:
 | Sync I/O | Build script, CLI tool, or migration (not request handler) |
 | N+1 query | Loop is bounded AND documented as intentional |
 | Missing index | Table known to be small (< 1000 rows) |
+| No connection pool | PHP-FPM / plain PHP request model (one connection per request is the design) |
+| N+1 query (PHP) | Relation already eager-loaded (`with()`/`load()` in the controller, a `$with` property on the model, Doctrine fetch join, Yii `->with()`) before the loop |
+| Sync I/O (PHP) | PHP-FPM handler: there is no event loop to block |
 
 ### 3.2 Impact Model Format
 
