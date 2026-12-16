@@ -616,7 +616,7 @@ The spec MUST NOT transition from `Reviewed` to `Approved` until the `## Adversa
 
 ### Step 3c: Commit the spec
 
-Commit the spec ALONE, unless the user said not to commit: `git add docs/specs/<file>` then `git commit -m "docs(spec): <topic>" -- docs/specs/<file>` (the path after `--` commits only that file even when the user has other paths staged; match the repo's commit style). Stage nothing else — not the other paths in `git status`, not a generated `.zuvo/` or `zuvo/` folder. No push. Async: commit here, after Step 3b, so the commit holds the final adversarial result. Interactive: the commit follows the host's commit rule (`env-compat.md`, "Commit: Ask user"): commit once, when the user approves in Step 4, with the status `Approved`; if the user declines to commit, skip it. A spec left uncommitted was seen in 2 of 11 live-test runs; the same executor committed in others.
+Commit the spec ALONE, unless the user said not to commit: `git add docs/specs/<file>` then `git commit -m "docs(spec): <topic>" -- docs/specs/<file>` (the path after `--` commits only that file even when the user has other paths staged; match the repo's commit style). Stage nothing else — not the other paths in `git status`, not a generated `.zuvo/` or `zuvo/` folder. No push. Async: commit here, after Step 3b, so the commit holds the final adversarial result. Interactive: the commit follows the host's commit rule (the Commit row of `env-compat.md`): commit once, when the user approves in Step 4, with the status `Approved`; if the user declines to commit, skip it. In 2 of 11 live-test runs the spec was never committed; the same executor committed in others.
 
 ### Step 4: User Approval
 
