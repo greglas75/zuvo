@@ -113,7 +113,7 @@ has $BR 'items moved to `Out of Scope` because the request did not ask for them 
   'D10: a residual CRITICAL or open warning gives WARN; scope-fenced warnings do not penalise scope discipline'
 lacks $SR '- Is fallback behavior specified (what happens when feature is disabled)?' \
   'D7: the C11 fallback question must not presume a toggle exists'
-has $B 'fix if it is on a line this build changes (or the requested behaviour needs it)' \
+has $B 'fix if it is on a line this build changes or caused (or the requested behaviour needs it)' \
   'D2: a WARNING fix stays inside the scope fence'
 
 exit $fail
