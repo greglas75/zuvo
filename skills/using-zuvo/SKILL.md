@@ -4,7 +4,7 @@ description: "ALWAYS LOADED — Zuvo skill router. Injected at session start. De
 category: Utility
 ---
 
-> **Zuvo v1.6.138** | 58 skills | 5 adversarial providers | CQ1-CQ40 + Q1-Q25
+> **Zuvo v1.6.138** | 59 skills | 5 adversarial providers | CQ1-CQ40 + Q1-Q25
 
 # Zuvo Skill Router
 
@@ -96,6 +96,7 @@ This is the SOFT top layer — it sets intent. The actual **enforcement is deter
 | Review architecture, create ADR | `zuvo:architecture` |
 | Review UI/UX consistency, visual design quality, component patterns | `zuvo:design-review` |
 | Design new UI (components, layouts, systems) | `zuvo:design` |
+| Audit or unify font sizes across screens and enforce a shared type scale | `zuvo:typography` |
 | UI design with multi-agent team | `zuvo:ui-design-team` |
 | Optimize test suite speed | `zuvo:tests-performance` |
 | Run mutation testing (verify tests actually catch bugs) | `zuvo:mutation-test` |
