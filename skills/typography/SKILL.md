@@ -26,9 +26,16 @@ legibility. A shared role has one definition and each renderer consumes it.
 | `enforce [path]` | Add an automated guard and exercise its failure and success paths. |
 | `--dry-run` | Preview all requested changes without writing project files. |
 
-For an end-to-end standardization request run the four modes in order. Limit changes to
-the requested surfaces. If a path is omitted, discover all first-party UI roots. A path
-can narrow the inspection but a shared token change requires checking its other consumers.
+For an end-to-end standardization request run the four modes in order. Otherwise run
+Phase 0, the requested phases and, for changes, Phase 5. With no path, cover every
+first-party UI root. For a scoped request keep edits and enforcement inside the requested
+scope. Trace shared roles to all consumers. If a change would affect screens outside scope,
+report the shared change separately and use existing roles where possible.
+
+Audit and `--dry-run` take precedence over every write step, including setup, CI, test
+fixtures, reports and telemetry. Use read-only inspection and existing previews. For
+commands that create files use an isolated disposable copy or report the check as unrun.
+Return proposed changes in the conversation. Leave the working tree untouched.
 
 ## Mandatory File Loading
 
@@ -46,6 +53,10 @@ Find UI entry points, shared controls, typography utilities and component-specif
 Index CSS shorthand and longhand, CSS-in-JS, template strings, utility variants, SVG labels,
 nested token overrides and implicit browser defaults. Separate vendor, generated and historical
 files. For native apps inspect the platform text styles and scaling settings.
+
+For `fix` or `enforce`, identify an established role scale first. If none exists and
+standardization is outside the request, return the inventory and a proposed mapping.
+Do not enforce guessed roles.
 
 ## Phase 1 — Audit
 
@@ -70,16 +81,21 @@ cell can have different destinations. Check both shorthand resets and cascade or
 intentional geometry for initials, chart coordinates and measured virtual rows. Align canvas
 measurements with the resolved tokens. Keep user font scaling and existing interactions intact.
 
-## Phase 4 — Enforce and verify
+## Phase 4 — Enforce
 
 Prefer the project's existing parser and lint command. Check CSS, templates and style objects,
 including shared constants, arbitrary values, breakpoints, shorthand and token redefinitions.
 Permit approved references and inheritance. Avoid matching comments, colors or layout units.
 Use narrow, documented exceptions for geometry. Verify a rejected drift example and a permitted
-one, then wire the command into required CI and run it over the real source tree.
+one. Keep the existing lint arguments working. Run the guard against the intended scope
+before wiring it into CI. If unrelated violations remain, report them and limit the gate
+to the requested scope. Never silently waive violations in changed code.
+
+## Phase 5 — Verify each change
 
 Recheck the affected screens at desktop, tablet and phone widths with realistic data. Inspect
-long translations, large totals, zoom, clipping, wrapped labels and keyboard focus. Check a
+long translations, large totals, zoom, clipping, wrapped labels and keyboard focus.
+For supported locales include RTL and CJK samples where applicable. Check a
 production build when CSS is generated or purged. Run the project's type-check and relevant
 tests. Report outstanding drift, unavailable states and skipped checks explicitly.
 
@@ -97,6 +113,6 @@ Unverified states and remaining issues
 
 ### Retrospective (REQUIRED)
 
-In Zuvo follow `../../shared/includes/retrospective.md`, then append the Run line using
+For write modes in Zuvo follow `../../shared/includes/retrospective.md`, then append the Run line using
 `~/.zuvo/append-runlog` as specified in `../../shared/includes/run-logger.md`. Record the
-actual mode and coverage. Keep audit and dry-run project trees unchanged.
+actual mode and coverage. Skip these writes in audit and dry-run modes.
