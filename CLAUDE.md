@@ -180,7 +180,7 @@ This does: version bump → commit → push → tag → update marketplace SHA �
 ## File structure
 
 ```
-skills/<name>/SKILL.md          — skill definitions (58 total)
+skills/<name>/SKILL.md          — skill definitions (59 total)
 skills/<name>/agents/<name>.md  — sub-agent instructions (51 agent files, 49 unique names:
                                     cq-auditor and spec-reviewer each exist TWICE with DIFFERENT
                                     content — refactor/ vs review/, brainstorm/ vs execute/.
@@ -380,7 +380,7 @@ full layer table + honest limits):
   `ZUVO_ALLOW_ADHOC=1` and a multi-hour re-review without running `~/.zuvo/pg-uncovered-files "<base>..<head>"` +
   `~/.zuvo/review-artifact-sync.sh --check` is a false dichotomy.
 
-## Skill categories (58 total)
+## Skill categories (59 total)
 
 | Category | Count | Skills |
 |----------|-------|--------|
@@ -390,7 +390,7 @@ full layer table + honest limits):
 | Infra audits | 7 | performance-audit, db-audit, dependency-audit, ci-audit, env-audit, infra-audit, container-audit |
 | Structure/SEO/GEO | 6 | structure-audit, seo-audit, seo-fix, geo-audit, geo-fix, architecture |
 | Content | 5 | content-audit, content-fix, content-migration, write-article, content-expand |
-| Design | 3 | design, design-review, ui-design-team |
+| Design | 4 | design, design-review, ui-design-team, typography |
 | Testing | 5 | write-tests, fix-tests, write-e2e, tests-performance, mutation-test |
 | Accessibility | 1 | a11y-audit |
 | Release | 5 | ship, deploy, canary, release-docs, retro |
