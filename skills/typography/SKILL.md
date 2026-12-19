@@ -26,16 +26,17 @@ legibility. A shared role has one definition and each renderer consumes it.
 | `enforce [path]` | Add an automated guard and exercise its failure and success paths. |
 | `--dry-run` | Preview all requested changes without writing project files. |
 
-For an end-to-end standardization request run the four modes in order. Otherwise run
-Phase 0, the requested phases and, for changes, Phase 5. With no path, cover every
-first-party UI root. For a scoped request keep edits and enforcement inside the requested
-scope. Trace shared roles to all consumers. If a change would affect screens outside scope,
-report the shared change separately and use existing roles where possible.
+Start with discovery and the audit (Phases 0–1). An end-to-end request continues
+through Phases 2–5. For individual modes run their corresponding phase and verify
+all changes in Phase 5. With no path, cover all first-party UI roots. For a scoped
+request, trace shared roles to all consumers and keep edits and enforcement inside
+the requested scope. Do not change a shared default affecting out-of-scope screens.
+Report that change separately and use the existing roles locally where possible.
 
-Audit and `--dry-run` take precedence over every write step, including setup, CI, test
-fixtures, reports and telemetry. Use read-only inspection and existing previews. For
-commands that create files use an isolated disposable copy or report the check as unrun.
-Return proposed changes in the conversation. Leave the working tree untouched.
+Audit and `--dry-run` prohibit project writes, including setup, CI, test fixtures
+and generated reports. Use read-only inspection and existing previews. Run commands
+that write files in a disposable copy or report the check as unrun. Put proposed
+changes in the response. Store any required Zuvo report outside the project tree.
 
 ## Mandatory File Loading
 
@@ -88,8 +89,10 @@ including shared constants, arbitrary values, breakpoints, shorthand and token r
 Permit approved references and inheritance. Avoid matching comments, colors or layout units.
 Use narrow, documented exceptions for geometry. Verify a rejected drift example and a permitted
 one. Keep the existing lint arguments working. Run the guard against the intended scope
-before wiring it into CI. If unrelated violations remain, report them and limit the gate
-to the requested scope. Never silently waive violations in changed code.
+before wiring it into CI. Leave existing checks in place. If the new guard fails on
+existing code, fix it when migration is authorized. Otherwise report the violations
+and keep the guard runnable without making it a required CI step until the scope
+passes. Never silently waive violations in changed code.
 
 ## Phase 5 — Verify each change
 
@@ -113,6 +116,6 @@ Unverified states and remaining issues
 
 ### Retrospective (REQUIRED)
 
-For write modes in Zuvo follow `../../shared/includes/retrospective.md`, then append the Run line using
+In Zuvo follow `../../shared/includes/retrospective.md`, then append the Run line using
 `~/.zuvo/append-runlog` as specified in `../../shared/includes/run-logger.md`. Record the
-actual mode and coverage. Skip these writes in audit and dry-run modes.
+actual mode and coverage. Use the external Zuvo log directory in every mode.
