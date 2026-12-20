@@ -478,6 +478,14 @@ else
   bad "(P1-d) plan-reviewer has no **phase1:** check — a skipped Phase 1 reaches Reviewed unchallenged"
 fi
 
+# Regression: a voided light mode was routed to `inline` unconditionally, which the reviewer
+# fails on a host that may dispatch and which has no legal blocker.
+if printf '%s\n' "$P1_PHASE" | grep -qF 'light mode is void: pick `dispatched` or `inline` as the table says'; then
+  pass "(P1-e) a voided light mode returns to the normal Phase 1 choice, not straight to inline"
+else
+  bad "(P1-e) voided light mode has no route back to dispatched/inline-with-blocker"
+fi
+
 echo "----"
 if [ "$fail" -eq 0 ]; then
   echo "ALL PASSED"
