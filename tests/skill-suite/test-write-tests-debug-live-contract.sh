@@ -100,6 +100,10 @@ has shared/includes/test-quality-gate.md '**A short report is never a way out of
   'a short clean audit report cannot reach 500 words: it records below-min-words, and the pass is still made'
 has shared/includes/test-quality-gate.md 'adversarial: below-min-words' \
   'the gate records the driver exit 5 as below-min-words and stays valid'
+has skills/test-audit/SKILL.md '[ ] Adversarial pass recorded: `ran`, or `adversarial: below-min-words`' \
+  'the completion checklist itself accepts below-min-words (a prose mention elsewhere is not enough)'
+has shared/includes/test-quality-gate.md 'adversarial: below-min-words, findings-present' \
+  'a short report with findings records that no provider reviewed it, apart from a clean one'
 # A short report must not bypass cross-model review by being short (CRITICAL finding on #438).
 for f in shared/includes/test-quality-gate.md skills/test-audit/SKILL.md changelog.d/write-tests-debug-live-test-fixes.md; do
   lacks "$f" 'skipped (clean short report' 'a clean short report no longer skips its adversarial pass'
