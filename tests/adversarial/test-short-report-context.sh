@@ -94,3 +94,27 @@ art7="$(cat "$SR_TMP/art7.txt")"
 assert_contains "$art7" "EARLIER-PASS-PROOF" "the earlier proof was not overwritten"
 assert_contains "$art7" "REVIEW SKIPPED: below-min-words" "the skip was appended"
 if [[ "$art7" == *SECRET-MARKER* ]]; then fail "no secret byte in the artifact"; else pass "no secret byte in the artifact"; fi
+
+start_test "SR.8 secret-looking cited files are not sent: env/tfvars/token names, git-ignored files, private-key content, a nested .git"
+mkdir -p "$SR_TMP/repo/sub/.git" "$SR_TMP/repo/cfg"
+printf 'local-notes.txt\n' > "$SR_TMP/repo/.gitignore"
+for n in cfg/prod.env cfg/.envrc cfg/vars.tfvars cfg/api_token.txt cfg/local-notes.txt cfg/deploy.txt sub/.git/config; do
+  sr_words 700 "LEAK-$(printf '%s' "$n" | tr -c 'A-Za-z0-9\n' '-')" > "$SR_TMP/repo/$n"
+done
+{ echo '-----BEGIN RSA PRIVATE KEY-----'; sr_words 700 LEAK-PEM-BODY; } > "$SR_TMP/repo/cfg/deploy.txt"   # an innocent name, a key inside
+for n in cfg/prod.env cfg/.envrc cfg/vars.tfvars cfg/api_token.txt cfg/local-notes.txt cfg/deploy.txt sub/.git/config; do
+  printf 'Q7 fails at %s:1\n' "$n" > "$SR_TMP/repo/report-leak.md"
+  sr_run --mode tests --with-cited-files --files report-leak.md
+  assert_exit_code "5" "$SR_RC" "$n adds no context, so the short report stays short"
+done
+
+start_test "SR.9 --dry-run writes no artifact, and an existing file with no pass in it is overwritten, not appended to"
+rm -f "$SR_TMP/art9.txt"
+sr_run --mode tests --dry-run --files report-short.md --artifact "$SR_TMP/art9.txt"
+if [[ -e "$SR_TMP/art9.txt" ]]; then fail "a dry run leaves the artifact path alone"; else pass "a dry run leaves the artifact path alone"; fi
+printf 'UNRELATED-STALE-CONTENT\n' > "$SR_TMP/art9.txt"
+sr_run --mode tests --files report-short.md --artifact "$SR_TMP/art9.txt"
+assert_exit_code "5" "$SR_RC" "short report refused"
+art9="$(cat "$SR_TMP/art9.txt")"
+assert_contains "$art9" "REVIEW SKIPPED: below-min-words" "the skip record is there"
+if [[ "$art9" == *UNRELATED-STALE-CONTENT* ]]; then fail "a file with no pass in it is not kept"; else pass "a file with no pass in it is not kept"; fi

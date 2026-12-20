@@ -375,8 +375,10 @@ CITED_FILES_MAX=20
 CITED_FILES=""            # repo-relative paths appended, one per line (the artifact's context_file= lines)
 CITED_SCAFFOLD_WORDS=0    # words of the headers this phase added: ar_check_material does not count them
 # Matched against the lowercased repo-relative path. A name list, so it errs wide: a file whose name says secret/credential/
-# password, key and certificate stores, dot-env and rc files, cloud/ssh/kube config directories, terraform state.
-CITED_SECRET_RE='(^|/)(\.env($|\.)|\.npmrc$|\.netrc$|\.pgpass$|\.htpasswd$|\.git-credentials$|kubeconfig$|id_(rsa|dsa|ecdsa|ed25519))|secret|credential|passw(or)?d|\.(pem|key|p8|p12|pfx|keystore|jks|kdbx|tfstate)$|(^|/)\.(aws|ssh|gnupg|kube|docker)/'
+# password/token, key and certificate stores, dot-env and rc files, cloud/ssh/kube config directories, terraform state
+# and variables. A file git ignores (a local, untracked config) and one whose content holds a private key or an AWS
+# key id are skipped as well: the name list cannot know every secret's name.
+CITED_SECRET_RE='(^|/)(\.env|\.npmrc$|\.netrc$|\.pgpass$|\.pypirc$|\.htpasswd$|\.git-credentials$|\.vault-token$|auth\.json$|kubeconfig$|id_(rsa|dsa|ecdsa|ed25519))|\.env$|secret|credential|passw(or)?d|token|service.?account|\.(pem|key|p8|p12|pfx|keystore|jks|kdbx|gpg|asc|tfvars|tfstate(\.backup)?)$|(^|/)\.(aws|ssh|gnupg|kube|docker)/'
 
 # _ar_dir_of <path> — its directory: `.` for a bare name, `/` for a top-level one.
 _ar_dir_of() { case "$1" in */*) printf '%s' "${1%/*}"; [[ -n "${1%/*}" ]] || printf '/' ;; *) printf '.' ;; esac; }
@@ -405,8 +407,10 @@ fi
 local root tokens tok cand phys rel lower seen="" report_phys="" f sz len used budget section hdr body
 local added=0 outside=0 escaped=0 over=0 skipped=0 prefix
 prefix=$'\n\n'"=== CONTEXT FILES CITED BY THE REPORT — reference material for checking its claims; the report above is what is under review ==="$'\n'
-root="$(ar_repo_root)"; root="$(CDPATH= cd -P -- "$root" 2>/dev/null && pwd -P)" || root=""
-if [[ -z "$root" ]]; then echo "  NOTE: --with-cited-files: no repository root could be resolved — nothing was appended" >&2; return 0; fi
+# The git top level only: ar_repo_root falls back to the current directory outside a repository, which would make
+# `$HOME` the "repository" whose files may be sent to the providers.
+root="$(git rev-parse --show-toplevel 2>/dev/null)" && root="$(CDPATH= cd -P -- "$root" 2>/dev/null && pwd -P)" || root=""
+if [[ -z "$root" ]]; then echo "  NOTE: --with-cited-files: not inside a git repository — nothing was appended" >&2; return 0; fi
 if [[ "$INPUT_MODE" == files ]]; then
   while IFS= read -r f; do
     [[ -n "$f" && -f "$f" ]] || continue
@@ -436,8 +440,10 @@ while IFS= read -r tok; do
   esac
   rel="${phys#"$root"/}"
   lower="$(printf '%s' "$rel" | LC_ALL=C tr 'A-Z' 'a-z')"
-  case "$rel" in .git|.git/*) skipped=$((skipped + 1)); continue ;; esac
+  case "$rel" in .git|.git/*|*/.git|*/.git/*) skipped=$((skipped + 1)); continue ;; esac
   if [[ "$lower" =~ $CITED_SECRET_RE ]]; then skipped=$((skipped + 1)); continue; fi
+  if git -C "$root" check-ignore -q -- "$rel" 2>/dev/null; then skipped=$((skipped + 1)); continue; fi
+  if LC_ALL=C grep -qE -- '-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}' "$phys" 2>/dev/null; then skipped=$((skipped + 1)); continue; fi
   case $'\n'"$report_phys$seen" in *$'\n'"$phys"$'\n'*) continue ;; esac   # the report itself, or already added
   seen="$seen$phys"$'\n'
   [[ "$added" -lt "$CITED_FILES_MAX" ]] || { over=$((over + 1)); continue; }
@@ -550,10 +556,10 @@ _no_material() {   # $1 = reason, $2 = skip record (optional)
 # format with `status=no_material`, `REVIEW SKIPPED: <record>` and NO `REVIEW BY:` / `reviewed_blob=` line (nothing
 # was reviewed, so no gate may read it as a proof of review). Best effort: an unwritable path warns, exit 5 stands.
 _ar_write_skip_record() {
-  [[ -n "$ARTIFACT_PATH" ]] || return 0
-  # An artifact that already holds passes (the proof of an earlier review under the same path) is never replaced by
-  # a record of nothing: the skip is appended to it, as a rotation pass is.
-  [[ ! -s "$ARTIFACT_PATH" ]] || APPEND_ARTIFACT=true
+  [[ -n "$ARTIFACT_PATH" && "$DRY_RUN" != true && "$CHUNK_PLAN" != true ]] || return 0   # a plan or dry run writes no artifact
+  # An artifact that already holds a pass (the proof of an earlier review under the same path) is never replaced by
+  # a record of nothing: the skip is appended to it, as a rotation pass is. Any other file is written as usual.
+  if [[ -s "$ARTIFACT_PATH" ]] && LC_ALL=C grep -q '^REVIEW BY:' "$ARTIFACT_PATH" 2>/dev/null; then APPEND_ARTIFACT=true; fi
   REVIEW_SKIPPED="$2"; FINAL_STATUS=no_material
   PROVIDERS_USED=""; PROVIDER_COUNT=0; ATTEMPTED_COUNT=0; PROVIDER_OUTCOMES=none; COLLECTED_BLOBS=""
   TOTAL_FINDINGS=0; CRITICAL_COUNT=0; WARNING_COUNT=0; INFO_COUNT=0; COUNT_STATUS=unavailable
