@@ -538,6 +538,7 @@ _no_material() {   # $1 = reason, $2 = skip record (optional)
   echo "Adversarial review: NO REVIEWABLE MATERIAL — $1." >&2
   echo "  Nothing was sent to any provider. This is NOT a completed review: do not record coverage," >&2
   echo "  do not tick an adversarial gate, and do not treat an absent finding as a clean result." >&2
+  [[ -z "${_NM_HINT:-}" ]] || echo "  HINT: $_NM_HINT" >&2
   if [[ -n "${2:-}" ]]; then
     echo "REVIEW SKIPPED: $2" >&2
     [[ -n "${ZUVO_ADV_CHUNK:-}" ]] || _ar_write_skip_record "$1" "$2"
@@ -594,7 +595,7 @@ if [[ "$DOCTOR" != "true" && "$LIST_PROVIDERS" != "true" && "$REVIEW_MODE" != bl
     # Report + the files it cites (--with-cited-files), less the words of the headers the driver put around them.
     word_count=$(( $(printf '%s' "$INPUT" | wc -w | tr -d ' ') - CITED_SCAFFOLD_WORDS ))
     if [[ "$_is_chunk_child" == "false" && "$word_count" -lt $MIN_REPORT_WORDS ]]; then
-      [[ "$WITH_CITED_FILES" == true ]] || echo "  HINT: a report that cites files can be reviewed together with them: --with-cited-files" >&2
+      [[ "$WITH_CITED_FILES" == true ]] || _NM_HINT="a report that cites files can be reviewed together with them: --with-cited-files"
       _no_material "report too short (${word_count} words, minimum $MIN_REPORT_WORDS)" "below-min-words words=$word_count min=$MIN_REPORT_WORDS"
     fi
   else
