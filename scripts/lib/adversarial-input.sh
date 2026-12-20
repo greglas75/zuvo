@@ -366,7 +366,7 @@ return 0
 # may safely be sent is added:
 #   * a path from the repository root (or a path:line / path:a-b form of one); a path that resolves OUTSIDE the root
 #     is ignored, and a symlink — the file or any directory above it — whose target leaves the root is refused;
-#   * not a directory, not empty or binary, not under .git/, not the report itself, not a key/credential file name;
+#   * not a directory, not empty or binary, not under .git/, not the report itself (--files; a report piped on stdin has no path to compare), not a key/credential file name;
 #   * at most CITED_FILES_MAX files, and only what fits the mode's own input cap (MAX_CHARS, less the chunk-note
 #     headroom): a file is added whole or not at all, never cut mid-way.
 # The cited files are context, not the thing under review: they are never recorded as reviewed_blob=. The artifact
@@ -374,7 +374,9 @@ return 0
 CITED_FILES_MAX=20
 CITED_FILES=""            # repo-relative paths appended, one per line (the artifact's context_file= lines)
 CITED_SCAFFOLD_WORDS=0    # words of the headers this phase added: ar_check_material does not count them
-CITED_SECRET_RE='(^|/)(\.env($|\.)|\.npmrc$|\.netrc$|id_(rsa|dsa|ecdsa|ed25519)|[^/]*\.(pem|key|p12|pfx|keystore|jks)$)'
+# Matched against the lowercased repo-relative path. A name list, so it errs wide: a file whose name says secret/credential/
+# password, key and certificate stores, dot-env and rc files, cloud/ssh/kube config directories, terraform state.
+CITED_SECRET_RE='(^|/)(\.env($|\.)|\.npmrc$|\.netrc$|\.pgpass$|\.htpasswd$|\.git-credentials$|kubeconfig$|id_(rsa|dsa|ecdsa|ed25519))|secret|credential|passw(or)?d|\.(pem|key|p8|p12|pfx|keystore|jks|kdbx|tfstate)$|(^|/)\.(aws|ssh|gnupg|kube|docker)/'
 
 # _ar_dir_of <path> — its directory: `.` for a bare name, `/` for a top-level one.
 _ar_dir_of() { case "$1" in */*) printf '%s' "${1%/*}"; [[ -n "${1%/*}" ]] || printf '/' ;; *) printf '.' ;; esac; }
@@ -388,7 +390,7 @@ _ar_phys_path() {
     t="$(readlink -- "$p")" || return 1
     case "$t" in /*) p="$t" ;; *) p="$(_ar_dir_of "$p")/$t" ;; esac
   done
-  d="$(cd -P -- "$(_ar_dir_of "$p")" 2>/dev/null && pwd -P)" || return 1
+  d="$(CDPATH= cd -P -- "$(_ar_dir_of "$p")" 2>/dev/null && pwd -P)" || return 1
   printf '%s/%s' "${d%/}" "${p##*/}"
 }
 
@@ -403,7 +405,7 @@ fi
 local root tokens tok cand phys rel lower seen="" report_phys="" f sz len used budget section hdr body
 local added=0 outside=0 escaped=0 over=0 skipped=0 prefix
 prefix=$'\n\n'"=== CONTEXT FILES CITED BY THE REPORT — reference material for checking its claims; the report above is what is under review ==="$'\n'
-root="$(ar_repo_root)"; root="$(cd -P -- "$root" 2>/dev/null && pwd -P)" || root=""
+root="$(ar_repo_root)"; root="$(CDPATH= cd -P -- "$root" 2>/dev/null && pwd -P)" || root=""
 if [[ -z "$root" ]]; then echo "  NOTE: --with-cited-files: no repository root could be resolved — nothing was appended" >&2; return 0; fi
 if [[ "$INPUT_MODE" == files ]]; then
   while IFS= read -r f; do
@@ -413,13 +415,18 @@ if [[ "$INPUT_MODE" == files ]]; then
 fi
 budget=$(( MAX_CHARS - CHUNK_NOTE_HEADROOM_CHARS - ${#INPUT} - ${#prefix} ))
 tokens="$(printf '%s\n' "$INPUT" | LC_ALL=C grep -oE '[A-Za-z0-9_@./+-]+\.[A-Za-z0-9]{1,10}(:[0-9]+(-[0-9]+)?)?' \
-  | sed 's/:[0-9][0-9-]*$//; s|^\./||' | awk '!seen[$0]++' | head -n 2000)" || tokens=""
+  | sed 's/:[0-9][0-9-]*$//; s|^\./||' | awk '!seen[$0]++ && ++n <= 2000')" || tokens=""
 used=0
 while IFS= read -r tok; do
   [[ -n "$tok" ]] || continue
-  case "$tok" in /*) cand="$tok" ;; *) cand="$root/$tok" ;; esac
+  case "$tok" in
+    # An absolute path may spell the root through a symlink (/tmp → /private/tmp): compare it resolved.
+    /*) [[ -f "$tok" ]] || continue; cand="$(_ar_phys_path "$tok")" || { skipped=$((skipped + 1)); continue; } ;;
+    *) cand="$root/$tok" ;;
+  esac
   [[ -f "$cand" ]] || continue                       # no such file, or a directory
-  # Outside by its own spelling: an absolute path elsewhere, or a `..` that climbs out.
+  # Outside by its own spelling: an absolute path elsewhere, or any `..` (not normalised: a `..` that stays inside
+  # is dropped too — cite the plain path).
   case "$cand" in "$root"/*) ;; *) outside=$((outside + 1)); continue ;; esac
   case "$cand" in */../*|*/..) outside=$((outside + 1)); continue ;; esac
   if ! phys="$(_ar_phys_path "$cand")"; then skipped=$((skipped + 1)); continue; fi
@@ -429,7 +436,7 @@ while IFS= read -r tok; do
   esac
   rel="${phys#"$root"/}"
   lower="$(printf '%s' "$rel" | LC_ALL=C tr 'A-Z' 'a-z')"
-  case "$rel" in .git/*) skipped=$((skipped + 1)); continue ;; esac
+  case "$rel" in .git|.git/*) skipped=$((skipped + 1)); continue ;; esac
   if [[ "$lower" =~ $CITED_SECRET_RE ]]; then skipped=$((skipped + 1)); continue; fi
   case $'\n'"$report_phys$seen" in *$'\n'"$phys"$'\n'*) continue ;; esac   # the report itself, or already added
   seen="$seen$phys"$'\n'
@@ -543,6 +550,9 @@ _no_material() {   # $1 = reason, $2 = skip record (optional)
 # was reviewed, so no gate may read it as a proof of review). Best effort: an unwritable path warns, exit 5 stands.
 _ar_write_skip_record() {
   [[ -n "$ARTIFACT_PATH" ]] || return 0
+  # An artifact that already holds passes (the proof of an earlier review under the same path) is never replaced by
+  # a record of nothing: the skip is appended to it, as a rotation pass is.
+  [[ ! -s "$ARTIFACT_PATH" ]] || APPEND_ARTIFACT=true
   REVIEW_SKIPPED="$2"; FINAL_STATUS=no_material
   PROVIDERS_USED=""; PROVIDER_COUNT=0; ATTEMPTED_COUNT=0; PROVIDER_OUTCOMES=none; COLLECTED_BLOBS=""
   TOTAL_FINDINGS=0; CRITICAL_COUNT=0; WARNING_COUNT=0; INFO_COUNT=0; COUNT_STATUS=unavailable

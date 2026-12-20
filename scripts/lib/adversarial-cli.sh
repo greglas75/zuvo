@@ -247,10 +247,12 @@ Input:
                    Paths outside the repository, symlinks that leave it, directories, binary or
                    secret-looking files (.env, *.pem, *.key, …) are ignored; at most 20 files and
                    what fits under the mode's input cap (MAX_CHARS) are added, whole or not at all.
+                   Only paths written whole, without spaces and with an extension are found.
                    The artifact records `context_files=` and each `context_file=`.
   --artifact PATH  Save review output + metadata to PATH for downstream gates. A run that exits 5
                    (no reviewable material) writes `REVIEW SKIPPED: <why>` there too, e.g.
-                   `REVIEW SKIPPED: below-min-words words=<n> min=<m>`; it has no `REVIEW BY:` line
+                   `REVIEW SKIPPED: below-min-words words=<n> min=<m>` (appended when the file already holds a pass);
+                   it has no `REVIEW BY:` line
   --append-artifact [PATH]
                    Append this pass to an existing artifact instead of overwriting it
                    (use for sequential --rotate passes so pass 1 is not lost). Canonical

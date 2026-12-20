@@ -83,3 +83,14 @@ start_test "SR.6 --with-cited-files on a code review is a usage error"
 sr_run --mode code --with-cited-files --files src/cited.ts
 assert_exit_code "2" "$SR_RC" "refused with exit 2"
 assert_contains "$SR_ERR" "--with-cited-files reviews a REPORT" "the error says what the option is for"
+
+start_test "SR.7 a secret-named cited file is never sent, and a skip record is appended to a proof that already exists"
+sr_words 700 SECRET-MARKER > "$SR_TMP/repo/src/secrets.yml"
+printf 'Q7 fails at src/secrets.yml:3\n' > "$SR_TMP/repo/report-secret.md"
+printf 'REVIEW BY: CLAUDE\nREVIEW BY: KIMI\nEARLIER-PASS-PROOF\n' > "$SR_TMP/art7.txt"
+sr_run --mode tests --with-cited-files --files report-secret.md --artifact "$SR_TMP/art7.txt"
+assert_exit_code "5" "$SR_RC" "the 700-word secrets file added nothing"
+art7="$(cat "$SR_TMP/art7.txt")"
+assert_contains "$art7" "EARLIER-PASS-PROOF" "the earlier proof was not overwritten"
+assert_contains "$art7" "REVIEW SKIPPED: below-min-words" "the skip was appended"
+if [[ "$art7" == *SECRET-MARKER* ]]; then fail "no secret byte in the artifact"; else pass "no secret byte in the artifact"; fi
