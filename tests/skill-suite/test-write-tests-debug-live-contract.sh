@@ -82,8 +82,8 @@ has $DB 'CQ40 is N/A when the repo has no linter at all' \
   'CQ40 scored 0 for every lint-less repo, so a clean one-line fix was WARN by formula'
 has $DB 'Committed: [sha7 of the guard-test commit' \
   'the ALREADY_FIXED block had no commit line though a guard test may be committed'
-has skills/test-audit/SKILL.md 'adversarial: not run (report below the minimum, findings present)' \
-  'a short non-clean audit report had no legal completion (exit 5, no padding allowed, gate tick forbidden)'
+has skills/test-audit/SKILL.md 'adversarial: below-min-words' \
+  'a short audit report had no legal completion (exit 5, no padding allowed, no skipping): it records below-min-words'
 has $DB 'debug has one reviewer' \
   'N/A over a third of the gates had a dangling "independent applicability review" with no step to run it'
 has $DB 'never pipe the review through `tail`' \
@@ -96,10 +96,17 @@ lacks $DB 'CQ self-eval: [score]/29' \
   'the bisect report no longer prints the stale /29 denominator'
 
 # --- shared
-has shared/includes/test-quality-gate.md '**A short CLEAN report is allowed.**' \
-  'a short clean audit report cannot reach 500 words: an executor padded it to get a review'
-has skills/test-audit/SKILL.md 'skipped (clean short report, no_material)' \
-  'test-audit records the skipped adversarial pass on a clean short report'
+has shared/includes/test-quality-gate.md '**A short report is never a way out of the pass.**' \
+  'a short clean audit report cannot reach 500 words: it records below-min-words, and the pass is still made'
+has shared/includes/test-quality-gate.md 'adversarial: below-min-words' \
+  'the gate records the driver exit 5 as below-min-words and stays valid'
+# A short report must not bypass cross-model review by being short (CRITICAL finding on #438).
+for f in shared/includes/test-quality-gate.md skills/test-audit/SKILL.md changelog.d/write-tests-debug-live-test-fixes.md; do
+  lacks "$f" 'skipped (clean short report' 'a clean short report no longer skips its adversarial pass'
+  lacks "$f" 'the pass is skipped, not padded' 'a short report is not skipped to avoid padding'
+  lacks "$f" 'clean test-audit report skips' 'the changelog no longer says a short report skips adversarial'
+  lacks "$f" 'adversarial: not run (report below the minimum' 'the old not-run completion for short reports is gone'
+done
 has shared/includes/test-reviewer-routing.md '**Quota coupling (the `agy` pin).**' \
   'the panel pins agy, so one exhausted quota degraded every later file with no stated behaviour'
 has shared/includes/run-logger.md "Order relative to the run's last commit" \

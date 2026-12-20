@@ -22,8 +22,9 @@ Live test 2026-11-29 (Sonnet, Codex Sol, Gemini on small fixtures; report in `au
   HEAD does not license a run now). Parallel runs share `retros.log`: a run whose last row is another run's
   prints its own row instead of repeating an identical (no-op) write.
 - write-tests: reviewer preflight runs after the Worth Gate; `--dry-run` has a completion block and no run
-  line; proofs stay out of product commits; a short clean test-audit report skips its adversarial pass
-  instead of being padded; the `agy` panel pin's quota coupling is documented.
+  line; proofs stay out of product commits; a short test-audit report is not padded to the driver's
+  500-word minimum and its adversarial pass is not skipped: the call is made and a driver exit 5 is recorded as
+  `adversarial: below-min-words` (the gate stays valid); the `agy` panel pin's quota coupling is documented.
 - **debug:** terminal states `ALREADY_FIXED` and `NOT_REPRODUCIBLE_AT_HEAD` with their own completion block;
   one commit policy instead of "debug does not commit"; "fix if localized" applies only inside a printed bug
   fence; the bisect reproducer lives inside the runner's include pattern; no bare `git stash` / `pop`;

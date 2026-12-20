@@ -60,11 +60,16 @@ the report the audit skill writes under `zuvo/audits/` (only that skill writes t
    reviewed — either review the FULL report instead of the narrowed one, or state plainly that the
    second iteration carries no cross-model check. Never tick the gate as `ran` on a 5.
 
-   **A short CLEAN report is allowed.** When the report is short because it found nothing (every
-   file tier A, no Q-gate at 0), the pass is skipped, not padded: no filler prose to cross the
-   minimum, no repeated call. Record `adversarial: skipped (clean short report, no_material)` in the
-   gate output and the completion block. The 5 on a short report that carries findings is not this
-   case: review the full report, as above.
+   **A short report is never a way out of the pass.** The adversarial pass runs on every re-audit,
+   clean or not: the call is made, its exit code is read, and a short report is not a reason to skip
+   it. A report that is short because it found nothing (every file tier A, no Q-gate at 0) is not
+   padded either: no filler prose to cross the minimum, no repeated call. When the driver answers
+   **5** because the report is under its minimum word count, record `adversarial: below-min-words`
+   (driver exit 5) in the gate output and the completion block. The gate stays valid with that
+   value; it is never ticked as `ran`, and never as skipped. A short report that carries findings
+   gets the evidence the reviewer needs written into it, which normally lifts it over the minimum
+   honestly; the 5 that remains is recorded the same way. In every case the agent must not choose
+   to skip the call.
 5. **After the cap:** any file still below A → do NOT loop further and do NOT claim PASS. Print
    `[GATE: test-quality] WARN worst=<tier> below-A=<file list> report=<path>` and record each
    file once: `~/.zuvo/backlog-add --repo "$R" --class TEST-GAP --conf <N> --source <skill> --file "$F" --line 1 --title "$T" --evidence "$E"` (`backlog-protocol.md` "Filing from a skill", "The location rule", **whole-file**; `<skill>` is the calling skill; `T` starts "Whole file: …" and names the file's tier, and `E` holds the tier and the failing Q-gates; assign `"$R"`, `"$F"`, `"$T"` and `"$E"` before the call, as "Free text goes through a variable" in that section says; an empty value is a bug, and `backlog-add` refuses a missing required field (`REFUSED missing-field:<f>`)). A file's tier has no line of its own, so it cites line 1, the whole-file convention, and passes no `--anchor`. Name its F-id in the report. A failing Q-gate the report pins to a line is a line-level gap: step 2 records it. Never silently accept; never
