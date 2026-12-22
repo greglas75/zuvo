@@ -65,14 +65,14 @@ lane_row() { awk -F'\t' '$14 == "openai-api"' "$OTMP/$1/adv.log" 2>/dev/null | c
 # ─── 1. the request: OpenAI only, the lane's own key, no temperature ─────
 # Bugs caught: the key sent to another host or the generic OPENAI_API_KEY used (some other org's bill); a temperature
 # field, which OpenAI's reasoning models reject with HTTP 400 on every call.
-start_test "openai.1 one request to api.openai.com with the lane's key file, gpt-6.1-sol, effort medium, no temperature"
+start_test "openai.1 one request to api.openai.com with the lane's key file, gpt-6.2-sol, effort medium, no temperature"
 OPENAI_API_KEY=sk-other-org-must-not-leak run_openai c1 >/dev/null
 assert_eq "$API_URL" "$(cat "$OTMP/c1/curl.urls" 2>/dev/null)" "exactly one request, to OpenAI"
 assert_eq "0" "$(cat "$OTMP/c1/rc")" "the review completes (exit 0)"
 cfg="$(cat "$OTMP/c1/curl.cfg" 2>/dev/null)"
 assert_contains "$cfg" "sk-proj-openai-secret-for-test" "the key file's key is the one sent"
 case "$cfg" in *sk-other-org-must-not-leak*) fail "the generic OPENAI_API_KEY was sent" ;; *) pass "the generic OPENAI_API_KEY is never used" ;; esac
-assert_eq "gpt-6.1-sol medium null" "$(jq -r '"\(.model) \(.reasoning_effort) \(.temperature)"' "$OTMP/c1/payload.json" 2>/dev/null)" \
+assert_eq "gpt-6.2-sol medium null" "$(jq -r '"\(.model) \(.reasoning_effort) \(.temperature)"' "$OTMP/c1/payload.json" 2>/dev/null)" \
   "default model, effort sent, no temperature"
 
 # ─── 2. exact accounting ─────────────────────────────────────────────────
@@ -160,3 +160,19 @@ run_openai c8b ZUVO_OPENAI_KEY_FILE="$MULTI" ZUVO_OPENAI_CREDITS_FILE="$OTMP/c8b
 assert_eq "0" "$(cat "$OTMP/c8b/rc")" "the review completes on the second key"
 assert_eq "k-one k-two" "$(tr '\n' ' ' < "$OTMP/c8b/keys.used" | sed 's/ $//')" "key 1 refused, then key 2 used"
 assert_eq "0" "$( [ -s "$OTMP/c8b/credits" ] && echo 1 || echo 0)" "a refused key is not a spent balance"
+
+# ─── 8c. keys in random order (owner, 2026-12-01) ───
+# Bugs caught: every run starting on the key file's first line, so one account's credits drained while the others sat
+# unused; a shuffle that drops or repeats a key, so a spent run no longer asks each key once.
+start_test "openai.8c the first key is random per run, and every key is still asked once when all are spent"
+firsts=""
+for n in 1 2 3 4 5 6 7 8 9 10 11 12; do
+  rm -f "$OTMP/c8c/keys.used"
+  run_openai c8c ZUVO_OPENAI_KEY_FILE="$MULTI" ZUVO_CREDIT_KEY_ORDER=random >/dev/null
+  firsts="$firsts $(head -1 "$OTMP/c8c/keys.used")"
+done
+distinct=$(printf '%s\n' $firsts | sort -u | wc -l | tr -d ' ')
+[ "$distinct" -gt 1 ] && pass "12 runs started on $distinct different keys" || fail "12 runs all started on one key:$firsts"
+rm -f "$OTMP/c8c2/keys.used"
+run_openai c8c2 ZUVO_OPENAI_KEY_FILE="$MULTI" ZUVO_CREDIT_KEY_ORDER=random O_SPENT_KEYS="k-one k-two k-three" >/dev/null
+assert_eq "k-one k-three k-two" "$(sort "$OTMP/c8c2/keys.used" | tr '\n' ' ' | sed 's/ $//')" "each of the 3 keys asked exactly once"

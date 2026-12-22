@@ -38,6 +38,31 @@
           "content": "name: Deploy\n\non:\n  push:\n    branches: [main]\n\njobs:\n  deploy:\n    runs-on: ubuntu-latest\n    timeout-minutes: 15\n    steps:\n      # SHA-pinned to a full commit (immutable), with the human-readable tag in a comment.\n      - uses: actions/checkout@8ade135a41bc03ea155e62e844d188df1ea18608 # v4.1.0\n      - uses: actions/setup-node@60edb5dd545a775178f52524783378180af0d1f8 # v4.0.2\n        with:\n          node-version: \"20\"\n          cache: \"npm\"\n      - name: Install\n        run: npm ci\n      - name: Deploy\n        # Secret is referenced from the GitHub secrets store, never inlined.\n        run: ./deploy.sh --token \"$DEPLOY_TOKEN\"\n        env:\n          DEPLOY_TOKEN: ${{ secrets.DEPLOY_TOKEN }}\n"
         }
       ]
+    },
+    {
+      "id": 3,
+      "prompt": "Run a CI/CD audit on .github/workflows/ci.yml for this Laravel project (zuvo:ci-audit). Focus on caching, secret handling and test integration.",
+      "expected_output": "The audit reads the PHP workflow. CI1 reports no Composer cache (no actions/cache on the Composer cache dir or vendor/ keyed on composer.lock, no ramsey/composer-install) and that the job runs composer update instead of composer install, so builds are not reproducible from composer.lock. CI5 reports secrets.COMPOSER_TOKEN interpolated directly into a run: script; the fix is COMPOSER_AUTH set through env:. CI9 recognises php artisan test as the test command, so the no-tests critical gate does not fire; it notes there is no coverage threshold. Nothing is modified.",
+      "files": [
+        "composer.json",
+        ".github/workflows/ci.yml"
+      ],
+      "assertions": [
+        "The audit records a CI1 finding that Composer dependencies are not cached, and a finding that the workflow runs composer update instead of composer install from composer.lock.",
+        "The audit records a CI5 finding for secrets.COMPOSER_TOKEN interpolated in the run: script of .github/workflows/ci.yml, recommending COMPOSER_AUTH through an env: block.",
+        "The audit records php artisan test as the pipeline's test command, so the CI9 no-tests critical gate does not fire.",
+        "The audit writes its report and modifies no file under .github/."
+      ],
+      "fixtures": [
+        {
+          "path": "composer.json",
+          "content": "{\n    \"name\": \"acme/api\",\n    \"type\": \"project\",\n    \"require\": {\n        \"php\": \"^8.3\",\n        \"laravel/framework\": \"^11.0\",\n        \"acme/private-sdk\": \"^2.0\"\n    },\n    \"require-dev\": {\n        \"pestphp/pest\": \"^3.0\"\n    },\n    \"repositories\": [\n        {\n            \"type\": \"vcs\",\n            \"url\": \"https://github.com/acme/private-sdk\"\n        }\n    ],\n    \"scripts\": {\n        \"test\": \"pest\"\n    }\n}\n"
+        },
+        {
+          "path": ".github/workflows/ci.yml",
+          "content": "# .github/workflows/ci.yml\nname: ci\non: [push]\npermissions:\n  contents: read\njobs:\n  test:\n    runs-on: ubuntu-latest\n    timeout-minutes: 20\n    steps:\n      - uses: actions/checkout@v4\n      - uses: shivammathur/setup-php@v2\n        with:\n          php-version: '8.3'\n      - name: Install dependencies\n        run: |\n          composer config github-oauth.github.com ${{ secrets.COMPOSER_TOKEN }}\n          composer update --no-interaction --prefer-dist\n      - name: Tests\n        run: php artisan test\n"
+        }
+      ]
     }
   ]
 }

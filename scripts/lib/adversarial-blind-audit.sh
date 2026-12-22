@@ -68,10 +68,10 @@ elif [[ "$REVIEW_MODE" == blind-audit ]]; then
       echo "ERROR: --mode blind-audit: the prompt is $BA_PROMPT_BYTES bytes, over the $(bap_max_bytes)-byte limit (ZUVO_BLIND_AUDIT_MAX_BYTES). Nothing is ever shortened, so nothing was sent — audit a smaller file pair." >&2; exit 6
     fi
     [[ "$_ba_size" != over-argv ]] || BA_ARGV_DROP="$(bap_argv_lanes)"
-    # agy's argument is the no-tools line + a blank line + the prompt: measured as it is sent.
+    # The gemini lane runs the agy binary; its argument is the no-tools line + a blank line + the prompt: measured as it is sent.
     BA_AGY_ARG_BYTES="$(printf '%s\n\n%s' "$BA_AGY_PREFIX" "$BA_PROMPT" | bap_bytes)" || exit 2
-    if [[ "$(bap_size_class "$BA_AGY_ARG_BYTES")" != ok && " $BA_ARGV_DROP " != *" agy "* ]]; then
-      BA_ARGV_DROP="${BA_ARGV_DROP:+$BA_ARGV_DROP }agy"
+    if [[ "$(bap_size_class "$BA_AGY_ARG_BYTES")" != ok && " $BA_ARGV_DROP " != *" gemini "* ]]; then
+      BA_ARGV_DROP="${BA_ARGV_DROP:+$BA_ARGV_DROP }gemini"
     fi
   fi
 fi
@@ -81,12 +81,13 @@ return 0
 # ar_ba_filter_lanes — --mode blind-audit: keep only lanes with proven isolation; --list-providers prints them.
 ar_ba_filter_lanes() {
 # --mode blind-audit admits only lanes with PROVEN isolation (bap_allowlist; mock-* only in the test harness),
-# agy only while its own settings keep tools closed, no argv lane over the argv limit — each drop is loud.
+# gemini (the agy binary) only while agy's own settings keep tools closed, no argv lane over the argv limit — each drop is loud.
 if [[ "$REVIEW_MODE" == blind-audit ]]; then
   ba_drop() {   # ba_drop <reason> <lane>... — take those lanes out of PROVIDERS, loudly
-    local why="$1" gone; shift
-    gone="$(lanes_filter keep "$PROVIDERS" "$*")"
-    PROVIDERS="$(lanes_filter drop "$PROVIDERS" "$*")"
+    local why="$1" gone names; shift
+    names="$(lanes_canon "$*")"   # an old spelling names the same lane
+    gone="$(lanes_filter keep "$PROVIDERS" "$names")"
+    PROVIDERS="$(lanes_filter drop "$PROVIDERS" "$names")"
     [[ -z "$gone" ]] || { echo "  Blind audit: excluding $gone — $why" >&2; BA_DROPPED="${BA_DROPPED:+$BA_DROPPED }$gone"; }
   }
   # bap_allowlist prints NOTHING and returns 1 when ZUVO_BLIND_AUDIT_ALLOWLIST refused every lane it named
@@ -104,8 +105,8 @@ if [[ "$REVIEW_MODE" == blind-audit ]]; then
   ba_drop "isolation not proven for a blind audit (not on the allowlist)" $_ba_out
   set +f
   _ba_agy_cfg="${HOME:-/nonexistent}/.gemini/antigravity-cli/settings.json"
-  if [[ " $PROVIDERS " == *" agy "* ]] && bap_agy_tools_open "$_ba_agy_cfg"; then
-    ba_drop "$_ba_agy_cfg has a permissions.allow rule (or cannot be read): it would re-open the tools this mode keeps closed" agy
+  if [[ " $PROVIDERS " == *" gemini "* ]] && bap_agy_tools_open "$_ba_agy_cfg"; then
+    ba_drop "$_ba_agy_cfg has a permissions.allow rule (or cannot be read): it would re-open the tools this mode keeps closed" gemini
   fi
   # shellcheck disable=SC2086  # a lane list, one name per word
   [[ -z "$BA_ARGV_DROP" ]] || ba_drop "its argument is over the $(bap_argv_max)-byte argv limit (ZUVO_BLIND_AUDIT_ARGV_MAX; prompt $BA_PROMPT_BYTES bytes, agy's with its no-tools line $BA_AGY_ARG_BYTES); stdin lanes still run" $BA_ARGV_DROP
