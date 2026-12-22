@@ -78,6 +78,8 @@ CORE FILES LOADED:
   1. ../../shared/includes/codesift-setup.md      -- [READ | MISSING -> STOP]
   2. ../../shared/includes/env-compat.md           -- [READ | MISSING -> STOP]
   3. ../../shared/includes/run-logger.md           -- [READ | MISSING -> STOP]
+  4. ../../shared/includes/audit-postamble.md      -- [READ | MISSING -> STOP]   (verdict rule; the tool-unreachable abort below and the Validity Gate cite it)
+  5. ../../shared/includes/php-stack.md            -- [READ when the project is PHP (`composer.json`, or `*.php` outside `vendor/`) | SKIP] (§9 ORM/migrations/connections)
 ```
 
 **Deferred (lazy load):**
@@ -144,25 +146,11 @@ For each held trigger, resolve the tool in this order — abort ONLY at the last
    On genuine failure:
    - Print `[ABORT] Required tool '<name>' not reachable after reveal attempt. db-audit cannot produce a valid report without it.`
    - Do NOT proceed with grep fallback. The audit is incomplete by definition.
-   - Exit with status `INCOMPLETE` and record the `blocker` **Process item** (`../../shared/includes/backlog-protocol.md` "Filing from a skill"): `~/.zuvo/backlog-add --repo "$R" --class PROCESS --conf 90 --source db-audit --target subject:db-audit-blocker --title "$T"`, with `T` the fixed title `db-audit INCOMPLETE: a required tool is not reachable`, the same words on every run, no date and no tool name; the tool and the project go in the report, never in the title. Assign "$R" and "$T" before the call, as "Free text goes through a variable" in `backlog-protocol.md` "Filing from a skill" says; an empty value is a bug, and backlog-add refuses a missing required field (`REFUSED missing-field:<f>`). It is kept in the findings ledger, not ticketed; name its F-id in the report.
+   - VERDICT `INCOMPLETE` (`../../shared/includes/audit-postamble.md` §1 row 3). First record the `blocker` **Process item** (`../../shared/includes/backlog-protocol.md` "Filing from a skill"): `~/.zuvo/backlog-add --repo "$R" --class PROCESS --conf 90 --source db-audit --target subject:db-audit-blocker --title "$T"`, with `T` the fixed title `db-audit INCOMPLETE: a required tool is not reachable`, the same words on every run, no date and no tool name; the tool and the project go in the report, never in the title. Assign "$R" and "$T" before the call, as "Free text goes through a variable" in `backlog-protocol.md` "Filing from a skill" says; an empty value is a bug, and backlog-add refuses a missing required field (`REFUSED missing-field:<f>`). It is kept in the findings ledger, not ticketed; name its F-id in the report. Then write the report stating the blocker and close per §2 (retro, Run line).
 
-### Required POSTAMBLE — retrospective append (NOT optional)
+### Required POSTAMBLE — closing order `../../shared/includes/audit-postamble.md` §2
 
-After the audit report is written and the Run line is appended, **the audit is NOT complete until** the retrospective protocol has appended an entry to BOTH `~/.zuvo/retros.log` AND `~/.zuvo/retros.md`. Reaching the Run line is **not** the end of the skill — it is the midpoint between findings-output and process-feedback.
-
-This is the failure mode the 2026-04-09 → 2026-05-04 db-audit history shows: 11 db-audit runs, 0 retrospective entries written. Every prior run reached the Run line, declared "task done", and skipped retrospective.md entirely. The skipped retros lost ~11 sessions of skill feedback that would otherwise have caught the very issues this MANDATORY section now enforces.
-
-**Hard requirement, in this order, before considering db-audit complete:**
-
-1. Write `zuvo/audits/db-audit-<date>.md`.
-2. Print Validity Gate block.
-3. Print Run line + append to runs.log.
-4. **Load `../../shared/includes/retrospective.md` if not already loaded.**
-5. **Fill all 9 retrospective fields per protocol.**
-6. **Execute the bash append commands** that write `RETRO:` line to `~/.zuvo/retros.log` and the long-form entry to `~/.zuvo/retros.md`.
-7. **Print confirmation:** `RETRO_APPENDED: retros.log=YES retros.md=YES (verified)`.
-
-If you reach step 3 and stop — the audit is INVALID regardless of finding count. The Validity Gate's `gate_status` flips to `FAIL — retrospective not appended` and the verdict is overridden to `INCOMPLETE`.
+Not complete until the retrospective has appended an entry to BOTH `~/.zuvo/retros.log` AND `~/.zuvo/retros.md` (load `../../shared/includes/retrospective.md`, fill all 9 fields, run its bash appends, print `RETRO_APPENDED: retros.log=YES retros.md=YES (verified)`). Reaching the Run line is not the end of the skill; 11 early db-audit runs wrote the run line and skipped the retro. Order: report → retro → Validity Gate → Run line (§2). Stopping after the report without the retro makes the Validity Gate `FAIL — retrospective not appended` (§1 row 3).
 
 ### Forbidden escape hatches
 
@@ -177,7 +165,7 @@ The following telemetry values are **forbidden** when the trigger condition hold
 | `scan_secrets: DEFERRED` | EVER | `scan_secrets: <count>` |
 | `codesift: unavailable` | `mcp__codesift__*` was in deferred-tools session-start banner | `codesift: deferred-not-preloaded (FAILURE: skill required preload)` |
 | `retrospective: skipped` | EVER | `retrospective: appended (retros.log=N entries, retros.md=N bytes added)` — see Required POSTAMBLE above |
-| Stopping after Run line without retrospective | EVER | Not allowed — the Validity Gate catches this and overrides to INCOMPLETE |
+| Stopping after the report without the retrospective | EVER | Not allowed — the Validity Gate catches this (§1 row 3) |
 
 ### Audit completion verification (run BEFORE writing PASS/WARN/FAIL status)
 
@@ -186,7 +174,7 @@ At the end of the audit, before emitting the status block:
 1. Re-check each trigger condition.
 2. For each held trigger, verify the corresponding tool was actually called in this session (the LLM must self-report honestly — there is no automated post-execution gate yet, so use the run log as ground truth).
 3. If ANY required tool is missing for a held trigger:
-   - Override the verdict to `INCOMPLETE` regardless of finding count.
+   - VERDICT per `../../shared/includes/audit-postamble.md` §1 row 3.
    - Print: `[VALIDITY GATE FAIL] <tool> required by <trigger>, not called. Audit cannot be trusted.`
    - Record the `incomplete` **Process item** (`../../shared/includes/backlog-protocol.md` "Filing from a skill"): `~/.zuvo/backlog-add --repo "$R" --class PROCESS --conf 90 --source db-audit --target subject:db-audit-incomplete --title "$T"`, with `T` the fixed title `db-audit run INCOMPLETE: validity gate failed`, the same words on every run and no date; the missing tool goes in the report, never in the title. Assign "$R" and "$T" before the call, as "Free text goes through a variable" in `backlog-protocol.md` "Filing from a skill" says; an empty value is a bug, and backlog-add refuses a missing required field (`REFUSED missing-field:<f>`). It is kept in the findings ledger, not ticketed. File it once per run, here, before the report's `Backlog writes:` line is printed, so its `wrote=` paths are on that line. The final Validity Gate files it only if this step did not (a `postamble` field that fails after the report is saved), and otherwise cites this call's F-id; that block carries the F-id on a line `incomplete-item: <F-id>` and, for a late call, its paths on a line `Backlog writes (gate): <path>, … | none`.
 
@@ -258,7 +246,15 @@ If not resolved by `analyze_project`:
 | `knexfile.*` or `knex` in deps | Knex |
 | `settings.py` with `DATABASES` | Django ORM |
 | `sqlalchemy` in requirements | SQLAlchemy |
+| `laravel/framework` in `composer.json`, `app/Models/*` `extends Model` | Eloquent |
+| `doctrine/orm` in `composer.json`, `#[ORM\Entity]` | Doctrine |
+| `yiisoft/yii2` in `composer.json`, `extends ActiveRecord` | Yii2 ActiveRecord |
 | Raw `pg`/`mysql2` without ORM | Raw SQL client |
+| `new PDO(` / `mysqli_connect(` without an ORM | Raw PDO / mysqli |
+
+For the PHP ORMs, read every DB dimension through `php-stack.md` §9 (eager loading, batching,
+unbounded reads, raw SQL, migrations, transactions) — a dimension is never N/A only because its
+examples name Prisma/TypeORM.
 
 ### 0.2 Database Engine Detection
 
@@ -291,6 +287,8 @@ If not resolved by `analyze_project`:
 | `wrangler.toml` | Serverless (Cloudflare Workers) |
 | `serverless.yml` | Serverless (AWS Lambda) |
 | `Dockerfile`, `docker-compose` | Containerized |
+| `php-fpm` / `php:*-fpm` image / `www.conf` / Apache `mod_php` (PHP without a worker server) | **PHP-FPM (shared-nothing)** |
+| `laravel/octane`, `.rr.yaml` / `spiral/roadrunner`, `swoole`, FrankenPHP worker mode | **PHP long-running workers** |
 | None of above | Traditional |
 
 Print detection results:
@@ -298,9 +296,9 @@ Print detection results:
 ```
 DB AUDIT STACK
 ------------------------------------
-ORM:       [Prisma / TypeORM / Drizzle / Django / SQLAlchemy / Raw SQL]
+ORM:       [Prisma / TypeORM / Drizzle / Django / SQLAlchemy / Eloquent / Doctrine / Yii2 AR / Raw SQL]
 Engine:    [PostgreSQL / MySQL / SQLite / MongoDB]
-Deploy:    [Serverless / Container / Traditional]
+Deploy:    [Serverless / Container / Traditional / PHP-FPM / PHP workers]
 Scope:     [full / path / file]
 Dims:      [DB1-DB13 / subset]
 CodeSift:  [full-parser / text-stub / unavailable]
@@ -644,6 +642,18 @@ Critical gate: N+1 in hot path → triggers FAIL. The gate fires on that FINDING
 
 Critical gate: no pooling → triggers FAIL. The gate fires on that FINDING; a DB4 score of 0 also fires it but is not required.
 
+**PHP-FPM (shared-nothing):** each request runs in a fresh worker that opens one connection lazily
+and drops it at the end of the request. There is no application-level pool and none is expected, so
+"no connection pooling" is **not** a DB4 finding and does **not** fire the DB4 gate for a PHP-FPM /
+mod_php deployment. Judge DB4 on these instead:
+
+| Check | Good | Bad | Severity |
+|-------|------|-----|----------|
+| Worker × connection budget | `pm.max_children` (× app servers, + queue workers) stays below the DB `max_connections`, or an external pooler (PgBouncer, ProxySQL, RDS Proxy) sits in front | `max_children` × servers above `max_connections` → "Too many connections" under load | HIGH (CRITICAL when the config shows it is already exceeded) |
+| Persistent connections | `PDO::ATTR_PERSISTENT` off, or on with a reason and no session state (`SET`, temp tables, open transactions) left on the connection | persistent connections with per-request `SET`/transactions leaking between requests | HIGH |
+| Connection per call | one connection per request through the framework's `db` component / `DB::connection()` | `new PDO(...)` / `mysqli_connect()` inside a loop or on every method call (a helper that memoizes one connection per request is fine) | CRITICAL (this is the PHP form of "new client per request" and does fire the gate) |
+| Long-running workers | Octane/RoadRunner/Swoole and queue workers reconnect on "server has gone away" and are recycled (`--max-jobs` / `--max-time`, `queue:restart` on deploy) | workers that keep a dead or ever-growing set of connections | HIGH |
+
 ### DB5: Transaction Safety -- Weight 12, Max 12, Critical Gate
 
 | Check | Good | Bad | Severity |
@@ -836,6 +846,7 @@ Mark Phase 3 as SKIPPED.
 | Missing index | Table known to be small (< 1000 rows, documented) |
 | No indexes in ORM | External index scripts found (use external inventory for scoring) |
 | No connection pool | Using managed service that pools for you (Neon, Supabase, PlanetScale, Cockroach Cloud — see Phase 0.2) |
+| No connection pool | PHP-FPM / mod_php request model (shared-nothing): judge DB4 by the PHP-FPM table instead |
 | Raw SQL flagged | Uses tagged template `$queryRaw` (safe, parameterized) |
 
 **Anti-noise rule for await-in-loop:** If `search_patterns(pattern="await-in-loop")` returns more than 10 hits, do NOT report each one as a finding. Instead, group them by file, identify which match the false-positive filters above, and report only the residual count with the worst 3 examples. Reporting 30+ "potential N+1" findings without filtering = noise that drowns signal.
@@ -870,7 +881,7 @@ Score each dimension per the rubric. Calculate weighted total.
 | Gate | Fires on |
 |------|----------|
 | DB1 | an N+1 query in a hot path |
-| DB4 | no connection pooling |
+| DB4 | no connection pooling (PHP-FPM: a connection opened per call/loop, or a worker budget already above `max_connections` — never the mere absence of a pool) |
 | DB5 | a multi-table mutation with no transaction |
 | DB12 | SQL built by concatenation / `$queryRawUnsafe`, or plaintext credentials or PII at rest |
 
@@ -1091,7 +1102,15 @@ ORM: [detected] | Engine: [detected]
 Dimensions: [N scored] | Critical gates: [PASS/FAIL]
 Findings: [N critical] / [N total]
 
-### Validity Gate (REQUIRED — print BEFORE Run line)
+### Retrospective (REQUIRED)
+
+**Load now (deferred):** Read `../../shared/includes/retrospective.md` if not already loaded.
+
+Follow the retrospective protocol from `retrospective.md`.
+Gate check → structured questions → TSV emit → markdown append.
+If gate check skips: print "RETRO: skipped (trivial session)" and proceed.
+
+### Validity Gate (REQUIRED — print after the retrospective, before the Run line)
 
 ```
 VALIDITY GATE
@@ -1123,30 +1142,19 @@ VALIDITY GATE
   gate_status: [PASS | FAIL — <which tools or postamble missing>]
 ```
 
-**The Validity Gate must be printed AFTER step 6 of the Required POSTAMBLE (after retros append), not before.** Printing it before retro append guarantees `retros_*_appended: NOT_APPENDED`.
+If `gate_status = FAIL`: VERDICT per `../../shared/includes/audit-postamble.md` §1 (a `FAIL` already reached stays `FAIL`, otherwise row 3 `INCOMPLETE`; rewrite it in the saved report header if it changed), append `[VALIDITY GATE FAIL]` to the Run line NOTES column, and record the `incomplete` **Process item** unless step 3 of "Audit completion verification" above already did (it gives the command and the fixed title; one item per run), and print its F-id in this block on a line `incomplete-item: <F-id>` (with `Backlog writes (gate):` for a late call, as step 3 says).
 
-If `gate_status = FAIL`, override the VERDICT below to `INCOMPLETE` regardless of finding count, append `[VALIDITY GATE FAIL]` to the Run line NOTES column, and record the `incomplete` **Process item** unless step 3 of "Audit completion verification" above already did (it gives the command and the fixed title; one item per run), and print its F-id in this block on a line `incomplete-item: <F-id>` (with `Backlog writes (gate):` for a late call, as step 3 says).
+### Run line — VERDICT per `../../shared/includes/audit-postamble.md` §1
 
-Run: <ISO-8601-Z>	db-audit	<project>	<N-critical>	<N-total>	<VERDICT>	-	<N>-dimensions	<NOTES>	<BRANCH>	<SHA7>	<INCLUDES>	<TIER>
-
-
-### Retrospective (REQUIRED)
-
-**Load now (deferred):** Read `../../shared/includes/retrospective.md` if not already loaded.
-
-Follow the retrospective protocol from `retrospective.md`.
-Gate check → structured questions → TSV emit → markdown append.
-If gate check skips: print "RETRO: skipped (trivial session)" and proceed.
-
-**Append via wrapper (REQUIRED).** Never `>>` directly to `~/.zuvo/runs.log` — the wrapper is the gate that verifies a retro entry exists for this run. Order: retro bash executed → wrapper invoked → completion claimed.
+**Append via wrapper (REQUIRED).** Never `>>` directly to `~/.zuvo/runs.log` — the wrapper is the gate that verifies a retro entry exists for this run.
 
 ```bash
 printf '%b\n' "$RUN_LINE" | ~/.zuvo/append-runlog
 ```
 
-Expected stdout: `OK: appended to runs.log (retro verified for <skill> on <project>)`. If exit 2 with `RETRO_REQUIRED` — go execute the retro bash from `retrospective.md` first; never bypass with `ZUVO_SKIP_RETRO_GATE=1`. After the wrapper succeeds, print a `Logs:` evidence line (`tail -1 ~/.zuvo/retros.log`, `grep -c "^<!-- RETRO -->" ~/.zuvo/retros.md`, `tail -1 ~/.zuvo/runs.log`) before claiming completion. Printing the markdown retro section without executing the bash leaves all three log files empty.
+Run: <ISO-8601-Z>	db-audit	<project>	<N-critical>	<N-total>	<VERDICT>	-	<N>-dimensions	<NOTES>	<BRANCH>	<SHA7>	<INCLUDES>	<TIER>
 
-VERDICT: PASS (0 critical findings), WARN (1-3 critical), FAIL (4+ critical).
+Expected stdout: `OK: appended to runs.log (retro verified for <skill> on <project>)`. If exit 2 with `RETRO_REQUIRED` — go execute the retro bash from `retrospective.md` first; never bypass with `ZUVO_SKIP_RETRO_GATE=1`. After the wrapper succeeds, print a `Logs:` evidence line (`tail -1 ~/.zuvo/retros.log`, `grep -c "^<!-- RETRO -->" ~/.zuvo/retros.md`, `tail -1 ~/.zuvo/runs.log`) before claiming completion. Printing the markdown retro section without executing the bash leaves all three log files empty.
 
 ---
 

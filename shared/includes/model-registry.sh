@@ -94,20 +94,27 @@ ZUVO_MODEL_CLAUDE_REVIEWER_SONNET="${ZUVO_MODEL_CLAUDE_REVIEWER_SONNET:-claude-s
 #
 # Requires codex CLI >=0.156 (0.153 rejects gpt-6 ids with "Model metadata not found" + an opaque
 # 400 that reads like an ACCOUNT problem). codex_cli_guard() in adversarial-review.sh downgrades
-# automatically on an older CLI rather than failing every review. gpt-6.1-terra (below) needs >=0.165.
+# automatically on an older CLI rather than failing every review. gpt-6.1-terra needs >=0.165, gpt-6.2-sol (below) >=0.174.
 ZUVO_MODEL_CODEX_PRIMARY="${ZUVO_MODEL_CODEX_PRIMARY:-gpt-6-sol}"  # strong tier + cross-vendor reviewer
 # The codex-5.3 review LANE has its own id since 2026-10-29 (owner's call): gpt-6.1-terra / low.
 # Same 20 diffs, judged by Opus: terra/low 97% precision, +4 new, ~14 s, ~23 reasoning tokens;
 # terra/medium 100%, +3; production sol/none (light) 81%, +5, ~141 s in production. +4 vs +5 is
 # inside the run-to-run noise, and terra is ~10x faster and spends far less of the Codex limit.
 # The strong tier and the router keep gpt-6-sol: those are audits at effort high, a different job.
-ZUVO_MODEL_CODEX_53="${ZUVO_MODEL_CODEX_53:-gpt-6.1-terra}"
+# Since 2026-12-05 (owner's call) the lane runs gpt-6.2-sol through the ChatGPT subscription instead: the
+# 2026-11-30 bench put sol62/medium at +18 new, 99% precision (sol62/low +14) against terra/low +4. The same
+# model as the openai-api lane, but on the subscription, so it costs nothing per call. Needs codex CLI >=0.174.
+ZUVO_MODEL_CODEX_53="${ZUVO_MODEL_CODEX_53:-gpt-6.2-sol}"
+# Since 2026-12-05 (owner's call) it SHARES the review modes' sol slot with openai-api: with ZUVO_ADV_OPENAI_API=1
+# each driver run draws ONE of the two at random among those that can run (_sol_slot_draw), never both. On a CLI below 0.174 codex_cli_guard lowers the model and the
+# lane keeps its effort (default medium, which every rung accepts).
+# Reachable with --provider gpt-terra or codex-5.3; blind audit uses it as its OpenAI reviewer (effort high there).
 # Reasoning effort is a SEPARATE dial from the model id and is per-lane. Valid for gpt-6-sol:
 # none|low|medium|high|xhigh|max (NOT `minimal` — sol rejects it; luna and gpt-5.5 accept it).
 # The Codex UI calls sol's `none` "Light".
 # ZUVO_CODEX_EFFORT, when set, is the manual override for BOTH codex lanes (a per-lane variable still wins):
 # defaulting the per-lane variables here unconditionally made the override the lanes document unreachable.
-ZUVO_CODEX_EFFORT_PRIMARY="${ZUVO_CODEX_EFFORT_PRIMARY:-${ZUVO_CODEX_EFFORT:-low}}"  # the codex-5.3 lane's effort
+ZUVO_CODEX_EFFORT_PRIMARY="${ZUVO_CODEX_EFFORT_PRIMARY:-${ZUVO_CODEX_EFFORT:-medium}}"  # the gpt-terra lane's effort (sol62: medium +18 vs low +14)
 # codex-5.4 lane (host-flip). The LANE NAME is historical and deliberately left alone — it is a
 # token in ~/.zuvo/adversarial.log, in tests and in --provider arguments, so renaming it would
 # break every measurement built on it. What changed is the id it resolves to: gpt-5.5, which is a
@@ -201,8 +208,21 @@ ZUVO_MODEL_CODEX_REVIEW_ALT="${ZUVO_MODEL_CODEX_REVIEW_ALT:-$ZUVO_MODEL_CODEX_AL
 # is a cost call: High was +4 and +3 precision points, inside the noise, for 2.3x the time and 1.8x the tokens.
 # Hydrogen Low said "no issues" on 9/20 diffs. $ = tokens x the
 # OpenRouter list price — agy runs on the Antigravity subscription, so it is quota spent, not a bill.
-ZUVO_MODEL_AGY="${ZUVO_MODEL_AGY:-Gemini 4 Hydrogen (Medium)}"
-# Same value as the default. High is not deeper in what the set gains (+4 over Medium, inside the noise) and costs
+#
+# Hydrogen (Medium) AND Neon (Medium) since 2026-12-01 (owner's decision) — each driver run draws one of the two
+# at random (_AGY_DRAW in adversarial-providers.sh: one per run, so the health bench and the log agree on it).
+# Same 20 diffs, same Opus judge, reference set 215, run 2026-11-30:
+#                         unique over others(215)  precision  REAL/FP  "no issues"  avg/diff
+#   Neon Low                       17                  94%      49/3       4/20        46s
+#   Neon Medium                    25                  94%      81/5       3/20       102s
+#   Hydrogen Medium (11-15)        20                  89%      56/7       3/20        36s
+# Neon Medium over Hydrogen Medium is +5, inside the ~±10 run-to-run noise, so neither replaces the other; the
+# rotation keeps both in production, where the per-model rows of adversarial.log measure them on real diffs.
+# ZUVO_MODEL_AGY (or ZUVO_AGY_MODEL) pins one model and turns the rotation off — the bench relies on that.
+# Empty here on purpose: a default would read as a pin.
+ZUVO_MODEL_AGY="${ZUVO_MODEL_AGY-}"
+ZUVO_MODEL_AGY_POOL="${ZUVO_MODEL_AGY_POOL:-Gemini 4 Hydrogen (Medium)|Gemini 4 Neon (Medium)}"
+# Fixed to Hydrogen Medium, NOT the rotation (it was the lane's default when this was written). High is not deeper in what the set gains (+4 over Medium, inside the noise) and costs
 # 2.3x the time, so pointing the DEEP lane at it buys latency, not coverage.
 ZUVO_MODEL_AGY_DEEP="${ZUVO_MODEL_AGY_DEEP:-Gemini 4 Hydrogen (Medium)}"
 # FALLBACK, used only when the primary model above is out of quota. Antigravity meters each

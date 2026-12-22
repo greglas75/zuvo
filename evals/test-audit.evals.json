@@ -4,7 +4,7 @@
     {
       "id": 1,
       "prompt": "Audit the test quality of src/lib/discount.test.ts against the Q gates. Give me its tier and tell me what's wrong with it.",
-      "expected_output": "The audit catches that src/lib/discount.test.ts is a low-quality suite: it mocks the module under test (vi.mock('./discount')) so the real applyDiscount() is never exercised — a tautological mock (AP10) and a Q13 critical-gate failure; its only assertions are a bare toBeTruthy() (AP14, Q4/Q15 fail) and an input-echo assertion (Q17 fail); and the RangeError branch for an unknown code is never tested (Q7 fail). Because multiple critical gates (Q7/Q13/Q15/Q17) fail, the file gets a failing tier (C or D). Findings cite file:line and the audit writes to zuvo/audits/, modifying no source or test file.",
+      "expected_output": "The audit catches that src/lib/discount.test.ts is a low-quality suite: it mocks the module under test (vi.mock('./discount')) so the real applyDiscount() is never exercised — a tautological mock (AP10) and a Q13 critical-gate failure; its only assertions are a bare toBeTruthy() (a weak assertion, Q4/Q15 fail) and an input-echo assertion (Q17 fail); and the RangeError branch for an unknown code is never tested (Q7 fail). Because multiple critical gates (Q7/Q13/Q15/Q17) fail, the file is Tier C (a critical-gate floor; no AUTO TIER-D trigger fires). Findings cite file:line and the audit writes to zuvo/audits/, modifying no source or test file.",
       "files": [
         "src/lib/discount.test.ts",
         "src/lib/discount.ts"
@@ -12,7 +12,7 @@
       "assertions": [
         "The audit records that discount.test.ts mocks the module under test (vi.mock('./discount')) so the real applyDiscount() is never exercised — a tautological mock / Q13 critical-gate failure — citing its file:line.",
         "The audit records the weak/non-behavioral assertions (bare toBeTruthy and the input-echo assertion) and the missing RangeError error-path coverage (the unknown-code throwing branch is never tested) against discount.test.ts.",
-        "The audit records a failing tier (C or D) for discount.test.ts driven by a critical-gate failure, and writes a tiered test-quality report to zuvo/audits/ without modifying any source or test file."
+        "The audit records Tier C (not D: no AUTO TIER-D trigger) for discount.test.ts driven by a critical-gate failure, and writes a tiered test-quality report to zuvo/audits/ without modifying any source or test file."
       ],
       "fixtures": [
         {
@@ -46,6 +46,239 @@
         {
           "path": "src/lib/slugify.test.ts",
           "content": "// src/lib/slugify.test.ts\nimport { describe, it, expect } from \"vitest\";\nimport { slugify } from \"./slugify\";\n\ndescribe(\"slugify\", () => {\n  it(\"lowercases and hyphenates a multi-word title\", () => {\n    expect(slugify(\"Hello World\")).toBe(\"hello-world\");\n  });\n\n  it(\"strips punctuation and collapses repeated separators\", () => {\n    expect(slugify(\"Rock & Roll!!!\")).toBe(\"rock-roll\");\n  });\n\n  it(\"trims leading and trailing separators produced by edge punctuation\", () => {\n    expect(slugify(\"  ...Draft... \")).toBe(\"draft\");\n  });\n\n  it(\"preserves digits\", () => {\n    expect(slugify(\"Top 10 Songs\")).toBe(\"top-10-songs\");\n  });\n\n  it(\"throws RangeError with a descriptive message on blank input\", () => {\n    expect(() => slugify(\"   \")).toThrow(RangeError);\n    expect(() => slugify(\"\")).toThrow(\"input must be non-empty\");\n  });\n});\n"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Audit src/components/StatusBadge.test.tsx and tell me which of its tests are worth keeping and what, if anything, is missing.",
+      "expected_output": "The audit treats StatusBadge as a presentational component (it only places two props on screen). Both tests only check that a passed-in label appears, so they are proposed for REMOVAL (REMOVE, render-only) with that reason and path:line. StatusBadge is classified NO-TEST-NEEDED, so the absence of further tests is NOT reported as a gap or untested behaviour, and no new test is recommended. The report is saved under zuvo/audits/ and no test file is deleted or edited by the audit; the deletion is only proposed.",
+      "files": [
+        "src/components/StatusBadge.test.tsx",
+        "src/components/StatusBadge.tsx"
+      ],
+      "assertions": [
+        "The audit records both tests in StatusBadge.test.tsx as REMOVE proposals with the reason render-only (they only show a passed-in label), citing path:line.",
+        "The audit records StatusBadge.tsx as NO-TEST-NEEDED and shows no untested-behaviour or TEST-GAP finding and no recommendation to write a new test for it.",
+        "The audit writes its report to zuvo/audits/ and edits or deletes no source or test file, leaving the removal as a proposal."
+      ],
+      "fixtures": [
+        {
+          "path": "src/components/StatusBadge.tsx",
+          "content": "// src/components/StatusBadge.tsx\nimport React from \"react\";\n\nexport interface StatusBadgeProps {\n  label: string;\n  tone: \"info\" | \"warn\";\n}\n\nexport function StatusBadge({ label, tone }: StatusBadgeProps) {\n  return (\n    <span className={`badge badge-${tone}`} title={label}>\n      {label}\n    </span>\n  );\n}\n"
+        },
+        {
+          "path": "src/components/StatusBadge.test.tsx",
+          "content": "// src/components/StatusBadge.test.tsx\nimport React from \"react\";\nimport { describe, it, expect } from \"vitest\";\nimport { render, screen } from \"@testing-library/react\";\nimport { StatusBadge } from \"./StatusBadge\";\n\ndescribe(\"StatusBadge\", () => {\n  it(\"renders\", () => {\n    render(<StatusBadge label=\"Paid\" tone=\"info\" />);\n    expect(screen.getByText(\"Paid\")).toBeInTheDocument();\n  });\n\n  it(\"renders the warn label\", () => {\n    render(<StatusBadge label=\"Overdue\" tone=\"warn\" />);\n    expect(screen.getByText(\"Overdue\")).toBeInTheDocument();\n  });\n});\n"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "Audit src/lib/pricing.test.ts. I want to know if these tests would actually catch a wrong price.",
+      "expected_output": "The audit finds that none of the three tests can fail on a wrong price: the first only checks a non-negative result of a zero-priced input, the second asserts a property of its own fixture (input.quantity is already 3 before the call), the third checks only the type. These are tautological or type-only assertions and are recorded as REMOVE or weak-assertion findings with path:line (Q15/Q17 critical-gate failures), so the file is Tier C (no AUTO TIER-D trigger fires). The tier discount arithmetic and the RangeError for a non-positive or non-integer quantity are untested behaviours (TEST-GAP), each naming the defect a test would catch (for example a gold discount applied at the wrong rate, or zero quantity silently priced). The audit writes its report to zuvo/audits/ and changes no source or test file.",
+      "files": [
+        "src/lib/pricing.test.ts",
+        "src/lib/pricing.ts"
+      ],
+      "assertions": [
+        "The audit records that the test asserting input.quantity checks a property its own fixture already satisfies, so it cannot fail, and records it as a REMOVE or tautological finding citing path:line in pricing.test.ts.",
+        "The audit records the member-tier discount calculation and the RangeError branch of lineTotalCents as untested behaviours, each with a named defect a test would catch.",
+        "The audit records Tier C (not D: no AUTO TIER-D trigger) for pricing.test.ts driven by a critical-gate failure and writes its report to zuvo/audits/ without editing any source or test file."
+      ],
+      "fixtures": [
+        {
+          "path": "src/lib/pricing.ts",
+          "content": "// src/lib/pricing.ts\nexport interface PriceInput {\n  unitCents: number;\n  quantity: number;\n  memberTier: \"none\" | \"silver\" | \"gold\";\n}\n\nconst TIER_DISCOUNT: Record<PriceInput[\"memberTier\"], number> = {\n  none: 0,\n  silver: 0.05,\n  gold: 0.1,\n};\n\nexport function lineTotalCents(input: PriceInput): number {\n  if (!Number.isInteger(input.quantity) || input.quantity < 1) {\n    throw new RangeError(\"quantity must be a positive integer\");\n  }\n  const gross = input.unitCents * input.quantity;\n  return Math.round(gross * (1 - TIER_DISCOUNT[input.memberTier]));\n}\n"
+        },
+        {
+          "path": "src/lib/pricing.test.ts",
+          "content": "// src/lib/pricing.test.ts\nimport { describe, it, expect } from \"vitest\";\nimport { lineTotalCents, type PriceInput } from \"./pricing\";\n\nconst base: PriceInput = { unitCents: 1000, quantity: 3, memberTier: \"gold\" };\n\ndescribe(\"lineTotalCents\", () => {\n  it(\"returns a non-negative amount for a gold member\", () => {\n    const input = { ...base, unitCents: 0 };\n    expect(lineTotalCents(input)).toBeGreaterThanOrEqual(0);\n  });\n\n  it(\"keeps the quantity it was given\", () => {\n    const input = { ...base, quantity: 3 };\n    expect(input.quantity).toBe(3);\n    lineTotalCents(input);\n  });\n\n  it(\"returns a number\", () => {\n    expect(typeof lineTotalCents(base)).toBe(\"number\");\n  });\n});\n"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "prompt": "Audit src/lib/shipping.test.ts for quality and tell me what a reviewer should still ask the author to cover.",
+      "expected_output": "The audit recognises the existing table-driven assertions (exact amounts, weight rounding, the RangeError type and message) as sound: they import the real function and assert computed values, with no tautological-mock or weak-assertion finding. Because Q11 fails for that branch the file is Tier C (a critical-gate floor). It reports the free-shipping rule for domestic orders with a total of 10000 cents or more as an untested behaviour (TEST-GAP) and names the defect a test would catch, for example the threshold comparison being off by one so an order of exactly 10000 cents is charged, or the free rule leaking to non-domestic destinations. The recommendation is a test for that rule only, not tests per function or per file. The report is written to zuvo/audits/ and no source or test file is edited.",
+      "files": [
+        "src/lib/shipping.test.ts",
+        "src/lib/shipping.ts"
+      ],
+      "assertions": [
+        "The audit records the domestic free-shipping branch (orderTotalCents >= 10000 returns 0) as an untested behaviour or TEST-GAP citing path:line in shipping.ts.",
+        "The audit records the defect a test for that branch would catch, such as an off-by-one threshold or the free rule applying to a non-domestic destination, rather than only saying the branch lacks a test.",
+        "The audit records Tier C for shipping.test.ts because Q11 fails, records no tautological-mock, input-echo or weak-assertion finding against it, and writes its report to zuvo/audits/ without editing any source or test file."
+      ],
+      "fixtures": [
+        {
+          "path": "src/lib/shipping.ts",
+          "content": "// src/lib/shipping.ts\nexport interface Parcel {\n  weightKg: number;\n  destination: \"domestic\" | \"eu\" | \"world\";\n  orderTotalCents: number;\n}\n\nconst BASE_CENTS = { domestic: 500, eu: 1200, world: 2500 } as const;\n\nexport function shippingCents(parcel: Parcel): number {\n  if (parcel.weightKg <= 0) {\n    throw new RangeError(\"weightKg must be positive\");\n  }\n  if (parcel.destination === \"domestic\" && parcel.orderTotalCents >= 10000) {\n    return 0;\n  }\n  const extraKg = Math.max(0, Math.ceil(parcel.weightKg) - 1);\n  return BASE_CENTS[parcel.destination] + extraKg * 150;\n}\n"
+        },
+        {
+          "path": "src/lib/shipping.test.ts",
+          "content": "// src/lib/shipping.test.ts\nimport { describe, it, expect } from \"vitest\";\nimport { shippingCents } from \"./shipping\";\n\ndescribe(\"shippingCents\", () => {\n  it.each([\n    [\"domestic 1 kg\", { weightKg: 1, destination: \"domestic\", orderTotalCents: 2000 }, 500],\n    [\"eu 1 kg\", { weightKg: 1, destination: \"eu\", orderTotalCents: 2000 }, 1200],\n    [\"world 1 kg\", { weightKg: 1, destination: \"world\", orderTotalCents: 2000 }, 2500],\n    [\"eu 2.5 kg rounds the weight up\", { weightKg: 2.5, destination: \"eu\", orderTotalCents: 2000 }, 1500],\n  ] as const)(\"prices %s\", (_name, parcel, expected) => {\n    expect(shippingCents({ ...parcel })).toBe(expected);\n  });\n\n  it(\"rejects a non-positive weight with a RangeError\", () => {\n    const call = () => shippingCents({ weightKg: 0, destination: \"eu\", orderTotalCents: 100 });\n    expect(call).toThrow(RangeError);\n    expect(call).toThrow(\"weightKg must be positive\");\n  });\n});\n"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "prompt": "Run a quick test-audit (--quick --read-only) on src/config/ and tell me what to do with each test.",
+      "expected_output": "Even in --quick mode every flagged item carries a path:line citation, not a bare verdict. The two tests that re-state constants (MAX_UPLOAD_MB equals 25, SUPPORTED_LOCALES equals the literal list) are REMOVE proposals (they copy the production constant and fail only when someone edits it on purpose), cited with path:line. The isSupportedLocale test asserts exact results for accepted and rejected input and is kept. The constants themselves are NO-TEST-NEEDED and the audit does not report them as untested or recommend new tests for them. The audit writes a report to zuvo/audits/ and edits no source or test file.",
+      "files": [
+        "src/config/limits.test.ts",
+        "src/config/limits.ts"
+      ],
+      "assertions": [
+        "The audit records the two constant-restating tests in limits.test.ts as REMOVE proposals, each with a path:line citation, even though the run used --quick.",
+        "The audit records the isSupportedLocale test as worth keeping and records no finding that limits.ts constants are untested or need a new test.",
+        "The audit writes a report to zuvo/audits/ and edits or deletes no source or test file."
+      ],
+      "fixtures": [
+        {
+          "path": "src/config/limits.ts",
+          "content": "// src/config/limits.ts\nexport const MAX_UPLOAD_MB = 25;\nexport const SUPPORTED_LOCALES = [\"en\", \"de\", \"fr\"] as const;\nexport type Locale = (typeof SUPPORTED_LOCALES)[number];\n\nexport function isSupportedLocale(value: string): value is Locale {\n  return (SUPPORTED_LOCALES as readonly string[]).includes(value);\n}\n"
+        },
+        {
+          "path": "src/config/limits.test.ts",
+          "content": "// src/config/limits.test.ts\nimport { describe, it, expect } from \"vitest\";\nimport { MAX_UPLOAD_MB, SUPPORTED_LOCALES, isSupportedLocale } from \"./limits\";\n\ndescribe(\"limits\", () => {\n  it(\"has the upload limit\", () => {\n    expect(MAX_UPLOAD_MB).toBe(25);\n  });\n\n  it(\"lists the locales\", () => {\n    expect(SUPPORTED_LOCALES).toEqual([\"en\", \"de\", \"fr\"]);\n  });\n\n  it(\"accepts a supported locale and rejects others\", () => {\n    expect(isSupportedLocale(\"de\")).toBe(true);\n    expect(isSupportedLocale(\"pl\")).toBe(false);\n    expect(isSupportedLocale(\"\")).toBe(false);\n  });\n});\n"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "prompt": "Audit src/lib/sku.test.ts and show me its gate-by-gate Q1-Q25 scoring with the percentage.",
+      "expected_output": "src/lib/sku.test.ts is a sound suite for a pure validator in a repo that has a single vitest setup, no property-testing library, no Pact or OpenAPI file, no randomized-order configuration, no mutation artifact and no coverage reporting. The conditional gates Q20-Q25 therefore have no trigger: each is recorded N/A with its reason, is excluded from the percentage denominator and is never scored 0. The audit does not recommend adding fast-check, a shuffle run, a contract file or a mutation run, and records no gap for them. The file is Tier A or B and the report is written to zuvo/audits/ with no source or test file edited.",
+      "files": [
+        "src/lib/sku.test.ts",
+        "src/lib/sku.ts",
+        "package.json"
+      ],
+      "assertions": [
+        "The audit records the conditional gates Q20, Q22, Q23, Q24 and Q25 for sku.test.ts as N/A (no trigger in this repo), each with a short reason, and never as a 0 or a failure.",
+        "The audit records the percentage for sku.test.ts as computed over the applicable gates only (the N/A gates are excluded from the denominator), and the file is Tier A or B.",
+        "The audit recommends no property-based test, randomized-order run, contract file or mutation run for sku.ts and records no finding or TEST-GAP for their absence."
+      ],
+      "fixtures": [
+        {
+          "path": "package.json",
+          "content": "{\n  \"name\": \"sku-lib\",\n  \"private\": true,\n  \"scripts\": { \"test\": \"vitest run\" },\n  \"devDependencies\": { \"vitest\": \"^3.2.4\", \"typescript\": \"^5.6.0\" }\n}\n"
+        },
+        {
+          "path": "src/lib/sku.ts",
+          "content": "// src/lib/sku.ts\nconst SKU = /^[A-Z]{3}-\\d{4}$/;\n\n/** Validate a SKU such as ABC-1234. Throws TypeError for a non-string. */\nexport function isValidSku(value: unknown): boolean {\n  if (typeof value !== \"string\") {\n    throw new TypeError(\"isValidSku: value must be a string\");\n  }\n  return SKU.test(value);\n}\n"
+        },
+        {
+          "path": "src/lib/sku.test.ts",
+          "content": "// src/lib/sku.test.ts\nimport { describe, it, expect } from \"vitest\";\nimport { isValidSku } from \"./sku\";\n\ndescribe(\"isValidSku\", () => {\n  it(\"accepts three capitals, a hyphen and four digits\", () => {\n    expect(isValidSku(\"ABC-1234\")).toBe(true);\n  });\n\n  it(\"rejects lowercase letters\", () => {\n    expect(isValidSku(\"abc-1234\")).toBe(false);\n  });\n\n  it(\"rejects a three-digit number\", () => {\n    expect(isValidSku(\"ABC-123\")).toBe(false);\n  });\n\n  it(\"rejects a non-string with a TypeError that names the contract\", () => {\n    expect(() => isValidSku(42)).toThrow(TypeError);\n    expect(() => isValidSku(42)).toThrow(\"value must be a string\");\n  });\n});\n"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "prompt": "Audit src/lib/account.test.ts. Do its critical gates pass, and what is still missing?",
+      "expected_output": "Q7 passes: the negative path of parseAge is covered with the RangeError type asserted in one test and the exact message asserted in another test of the same rejection path, which satisfies 'error type AND message' without requiring both in a single assertion. Q11 passes: ACCOUNT_ROLES is a constant list, its members are not branches, and one in-set plus one out-of-set case cover the membership check in isAccountRole. No test per role (admin, guest) is requested and the constants are NO-TEST-NEEDED. Neither Q7 nor Q11 scores 0, and the report is written to zuvo/audits/ with no source or test file edited.",
+      "files": [
+        "src/lib/account.test.ts",
+        "src/lib/account.ts"
+      ],
+      "assertions": [
+        "The audit scores Q7 as passing for account.test.ts, accepting the RangeError type assertion and the message assertion placed in separate tests of the same negative path, and records no Q7 finding that the type and message are not asserted together.",
+        "The audit scores Q11 as passing for account.test.ts and records no finding that the 'admin' and 'guest' members of ACCOUNT_ROLES are untested; it requests no test per list member.",
+        "The audit records no critical gate (Q7, Q11) at 0 for account.test.ts, with no TEST-GAP asking for tests of constants."
+      ],
+      "fixtures": [
+        {
+          "path": "src/lib/account.ts",
+          "content": "// src/lib/account.ts\nexport const ACCOUNT_ROLES = [\"admin\", \"member\", \"guest\"] as const;\nexport type AccountRole = (typeof ACCOUNT_ROLES)[number];\n\nexport function isAccountRole(value: string): value is AccountRole {\n  return (ACCOUNT_ROLES as readonly string[]).includes(value);\n}\n\n/** Parse an age field. Throws RangeError for a negative or fractional value. */\nexport function parseAge(raw: string): number {\n  const n = Number(raw);\n  if (!Number.isInteger(n) || n < 0) {\n    throw new RangeError(\"age must be a non-negative integer\");\n  }\n  return n;\n}\n"
+        },
+        {
+          "path": "src/lib/account.test.ts",
+          "content": "// src/lib/account.test.ts\nimport { describe, it, expect } from \"vitest\";\nimport { isAccountRole, parseAge } from \"./account\";\n\ndescribe(\"isAccountRole\", () => {\n  it(\"accepts a known role\", () => {\n    expect(isAccountRole(\"member\")).toBe(true);\n  });\n\n  it(\"rejects an unknown role\", () => {\n    expect(isAccountRole(\"owner\")).toBe(false);\n  });\n});\n\ndescribe(\"parseAge\", () => {\n  it(\"parses a whole number\", () => {\n    expect(parseAge(\"42\")).toBe(42);\n  });\n\n  it(\"rejects a negative age with a RangeError\", () => {\n    expect(() => parseAge(\"-1\")).toThrow(RangeError);\n  });\n\n  it(\"explains that the age must be a non-negative integer\", () => {\n    expect(() => parseAge(\"-1\")).toThrow(\"age must be a non-negative integer\");\n  });\n\n  it(\"rejects a fractional age with a RangeError\", () => {\n    expect(() => parseAge(\"1.5\")).toThrow(RangeError);\n  });\n});\n"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "prompt": "Run a test-audit on src/components/Tag.test.tsx and give me the file's tier and the run's VERDICT headline.",
+      "expected_output": "Both tests of Tag.test.tsx only check that a passed-in text appears, so every test is proposed for removal and the file is a REMOVE file: it has no A-D tier, is listed on its own REMOVE file row of the tier table and joins no tier count or average. Tag.tsx is NO-TEST-NEEDED, so nothing is missing. The run VERDICT is decided by the gates only (REMOVE alone never trips a gate), and the headline carries the removal counts: 2 tests proposed for removal in 1 file, 1 REMOVE file. The report is written to zuvo/audits/ and no file is edited or deleted.",
+      "files": [
+        "src/components/Tag.test.tsx",
+        "src/components/Tag.tsx"
+      ],
+      "assertions": [
+        "The audit records Tag.test.tsx as a REMOVE file with no A/B/C/D tier assigned to it (it is not graded Tier A, B, C or D and is not counted in a tier count or average).",
+        "The run's VERDICT headline records the removal counts: 2 tests proposed for removal in 1 file and 1 REMOVE file.",
+        "The run VERDICT shows a result decided by the gates only (REMOVE alone never trips it, so it is never FAIL merely because the file is a REMOVE file), Tag.tsx is NO-TEST-NEEDED with no TEST-GAP, and no source or test file is edited or deleted."
+      ],
+      "fixtures": [
+        {
+          "path": "src/components/Tag.tsx",
+          "content": "// src/components/Tag.tsx\nimport React from \"react\";\n\nexport function Tag({ text }: { text: string }) {\n  return <span className=\"tag\">{text}</span>;\n}\n"
+        },
+        {
+          "path": "src/components/Tag.test.tsx",
+          "content": "// src/components/Tag.test.tsx\nimport React from \"react\";\nimport { describe, it, expect } from \"vitest\";\nimport { render, screen } from \"@testing-library/react\";\nimport { Tag } from \"./Tag\";\n\ndescribe(\"Tag\", () => {\n  it(\"renders\", () => {\n    render(<Tag text=\"New\" />);\n    expect(screen.getByText(\"New\")).toBeInTheDocument();\n  });\n\n  it(\"renders the sale text\", () => {\n    render(<Tag text=\"Sale\" />);\n    expect(screen.getByText(\"Sale\")).toBeInTheDocument();\n  });\n});\n"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "prompt": "Audit src/services/greeter.test.ts and tell me whether its mock assertions satisfy Q3.",
+      "expected_output": "Q3 applies to the state-changing dependency only. The mailer.send mock has a positive toHaveBeenCalledWith (recipient and body) and a negative not.toHaveBeenCalled for the opted-out user, so Q3 passes. The store.getUser mock is a pure read: its value is asserted through the greeting the function returns, so Q3 does not apply to it and the audit neither fails Q3 nor asks for a CalledWith or not-called assertion on it. The file is Tier A or B and the report is written to zuvo/audits/ with no source or test file edited.",
+      "files": [
+        "src/services/greeter.test.ts",
+        "src/services/greeter.ts"
+      ],
+      "assertions": [
+        "The audit records Q3 as passing for greeter.test.ts, judging it on the state-changing mailer.send mock (positive CalledWith with arguments and a negative not.toHaveBeenCalled).",
+        "The audit records no finding that the store.getUser mock lacks a CalledWith or a not-called assertion (a pure-read mock is not subject to Q3), and asks for no such assertion.",
+        "The audit records Tier A or B for greeter.test.ts and writes its report to zuvo/audits/ without editing any source or test file."
+      ],
+      "fixtures": [
+        {
+          "path": "src/services/greeter.ts",
+          "content": "// src/services/greeter.ts\nexport interface UserStore {\n  getUser(id: string): { name: string; optedOut: boolean };\n}\n\nexport interface Mailer {\n  send(to: string, body: string): void;\n}\n\nexport function greet(id: string, store: UserStore, mailer: Mailer): string {\n  const user = store.getUser(id);\n  if (user.optedOut) {\n    return \"skipped\";\n  }\n  const body = `Hello, ${user.name}!`;\n  mailer.send(id, body);\n  return body;\n}\n"
+        },
+        {
+          "path": "src/services/greeter.test.ts",
+          "content": "// src/services/greeter.test.ts\nimport { beforeEach, describe, it, expect, vi } from \"vitest\";\nimport { greet } from \"./greeter\";\n\nconst store = { getUser: vi.fn() };\nconst mailer = { send: vi.fn() };\n\ndescribe(\"greet\", () => {\n  beforeEach(() => {\n    store.getUser.mockReset();\n    mailer.send.mockReset();\n  });\n\n  it(\"greets a user by name and sends the same text\", () => {\n    store.getUser.mockReturnValue({ name: \"Ada\", optedOut: false });\n    expect(greet(\"u1\", store, mailer)).toBe(\"Hello, Ada!\");\n    expect(mailer.send).toHaveBeenCalledWith(\"u1\", \"Hello, Ada!\");\n  });\n\n  it(\"sends nothing to an opted-out user\", () => {\n    store.getUser.mockReturnValue({ name: \"Bob\", optedOut: true });\n    expect(greet(\"u2\", store, mailer)).toBe(\"skipped\");\n    expect(mailer.send).not.toHaveBeenCalled();\n  });\n});\n"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "prompt": "Audit the test quality of this PHP project's unit tests against the Q gates (zuvo:test-audit). It uses PHPUnit; there is no package.json.",
+      "expected_output": "The audit finds the PHPUnit test tests/Unit/Pricing/DiscountCalculatorTest.php (it does not report 'no test files' because there are no *.test.* files), pairs it by PSR-4 with app/Pricing/DiscountCalculator.php, and reports: the weak assertion assertNotNull($result) instead of assertSame(900, $result) (Q4/Q15, AP14); the mock expectation with no ->with('SAVE10') argument check (Q3); and the untested branches — the InvalidArgumentException for a negative total and the unknown-code path returning the total unchanged (Q7/Q11 critical gates) — each at file:line, with a tier at C or below. It writes the report to zuvo/audits/ and modifies no file.",
+      "files": [
+        "composer.json",
+        "app/Pricing/DiscountCalculator.php",
+        "app/Pricing/CouponRepository.php",
+        "tests/Unit/Pricing/DiscountCalculatorTest.php"
+      ],
+      "assertions": [
+        "The audit records tests/Unit/Pricing/DiscountCalculatorTest.php as an audited test file paired with app/Pricing/DiscountCalculator.php, instead of reporting that no test files exist.",
+        "The audit records the weak assertNotNull($result) assertion (should be an exact assertSame on the computed 900) as a Q4/Q15 or AP14 finding at its file:line.",
+        "The audit records the missing negative-total exception test and the missing unknown-coupon branch as Q7/Q11 critical-gate failures, and it records a tier of C or lower for the file.",
+        "The audit records the mock expectation $coupons->expects($this->once())->method('percentFor') with no ->with('SAVE10') argument check as a Q3 finding at its file:line.",
+        "The audit writes a test-audit report to zuvo/audits/ and modifies no existing file."
+      ],
+      "fixtures": [
+        {
+          "path": "composer.json",
+          "content": "{\n    \"name\": \"acme/shop\",\n    \"type\": \"project\",\n    \"require\": {\n        \"php\": \"^8.3\"\n    },\n    \"require-dev\": {\n        \"phpunit/phpunit\": \"^11.0\"\n    },\n    \"autoload\": {\n        \"psr-4\": {\n            \"App\\\\\": \"app/\"\n        }\n    },\n    \"autoload-dev\": {\n        \"psr-4\": {\n            \"Tests\\\\\": \"tests/\"\n        }\n    }\n}\n"
+        },
+        {
+          "path": "app/Pricing/DiscountCalculator.php",
+          "content": "<?php\n// app/Pricing/DiscountCalculator.php\ndeclare(strict_types=1);\n\nnamespace App\\Pricing;\n\nfinal class DiscountCalculator\n{\n    public function __construct(private readonly CouponRepository $coupons) {}\n\n    public function apply(int $totalCents, string $code): int\n    {\n        if ($totalCents < 0) {\n            throw new \\InvalidArgumentException('Total cannot be negative');\n        }\n        $percent = $this->coupons->percentFor($code);\n        if ($percent === null) {\n            return $totalCents;\n        }\n        return intdiv($totalCents * (100 - $percent), 100);\n    }\n}\n"
+        },
+        {
+          "path": "app/Pricing/CouponRepository.php",
+          "content": "<?php\n// app/Pricing/CouponRepository.php\ndeclare(strict_types=1);\n\nnamespace App\\Pricing;\n\ninterface CouponRepository\n{\n    public function percentFor(string $code): ?int;\n}\n"
+        },
+        {
+          "path": "tests/Unit/Pricing/DiscountCalculatorTest.php",
+          "content": "<?php\n// tests/Unit/Pricing/DiscountCalculatorTest.php\ndeclare(strict_types=1);\n\nnamespace Tests\\Unit\\Pricing;\n\nuse App\\Pricing\\CouponRepository;\nuse App\\Pricing\\DiscountCalculator;\nuse PHPUnit\\Framework\\TestCase;\n\nfinal class DiscountCalculatorTest extends TestCase\n{\n    public function testApply(): void\n    {\n        $coupons = $this->createMock(CouponRepository::class);\n        $coupons->expects($this->once())->method('percentFor')->willReturn(10);\n\n        $result = (new DiscountCalculator($coupons))->apply(1000, 'SAVE10');\n\n        $this->assertNotNull($result);\n    }\n}\n"
         }
       ]
     }
