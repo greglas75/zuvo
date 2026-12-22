@@ -34,19 +34,19 @@ assert_contains "$SKILL_FILE" 'seo-page-profile-registry.md` "Gate applicability
 
 # An auto-detected profile never downgrades a critical gate; only an explicit flag may, and it is recorded.
 # Catches: a wrong auto-detection (a public site that looks like a login shell) turning a blocking CG FAIL into N/A.
-assert_contains "$SKILL_FILE" 'PROFILE_SOURCE  = [flag | auto]'
+assert_contains "$SKILL_FILE" 'PROFILE_SOURCE  = [flag | auto-detected]'
 assert_contains "$SKILL_FILE" '**Only `PROFILE_SOURCE = flag` may exempt a critical gate (Phase 4.1).**'
 assert_contains "$SKILL_FILE" 'an auto-detected profile can never downgrade a critical gate'
 assert_contains "$SKILL_FILE" 'An auto-detected profile never produces `N/A`.'
-assert_contains "$SKILL_FILE" 'records the flag (`explicit --profile <p>`) in the gate'"'"'s evidence'
-assert_contains "$SKILL_FILE" 'an `N/A` without the flag is invalid and reverts to the raw status'
-assert_contains "$SKILL_FILE" 'Profile: [profile] ([flag|auto-detected])'
+assert_contains "$SKILL_FILE" 'records the flag (`explicit --profile <p>` or `--content-profile <p>`, as the user typed it) in the gate'"'"'s evidence'
+assert_contains "$SKILL_FILE" 'an `N/A` without the flag is invalid: restore the raw status'
+assert_contains "$SKILL_FILE" 'Profile: [profile] ([PROFILE_SOURCE])'
 # The exemption step is gated on the flag in the SAME paragraph that performs the override.
-exempt_line=$(grep -F 'Profile applicability (read `CONTENT_PROFILE`' "$SKILL_FILE")
+exempt_line=$(grep -F 'Profile applicability (read `CONTENT_PROFILE`' "$SKILL_FILE" || true)
 case "$exempt_line" in *'only when `PROFILE_SOURCE = flag`'*) ;; *) fail "the Phase 4.1 exemption step must be gated on PROFILE_SOURCE = flag" ;; esac
 # Every other place that says a profile exempts a gate carries the same condition.
 assert_contains "$ROOT_DIR/shared/includes/seo-page-profile-registry.md" 'An auto-detected profile never exempts a gate'
-assert_contains "$ROOT_DIR/skills/seo-audit/agents/seo-technical.md" 'only when the profile came from an explicit `--profile` flag'
-assert_contains "$ROOT_DIR/skills/seo-audit/agents/seo-assets.md" 'only when the profile came from an explicit `--profile` flag'
+assert_contains "$ROOT_DIR/skills/seo-audit/agents/seo-technical.md" 'only when the profile came from an explicit `--profile` / `--content-profile <p>` flag'
+assert_contains "$ROOT_DIR/skills/seo-audit/agents/seo-assets.md" 'only when the profile came from an explicit `--profile` / `--content-profile <p>` flag'
 
 pass "seo-audit skill contract"
