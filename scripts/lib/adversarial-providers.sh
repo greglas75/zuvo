@@ -233,9 +233,6 @@ detect_host_platform() {
   # Self-review (Gemini reviewing Gemini, Codex reviewing Codex) produces
   # low-value findings and can cause auth/process conflicts.
 
-  # Claude Code: sets CLAUDECODE=1
-  [[ "${CLAUDECODE:-}" == "1" ]] && echo "claude" && return
-
   # Codex CLI / Codex Desktop — any of the four host signals (zms_is_codex_host). Without the shared
   # runner the codex lanes cannot run at all, so there is nothing to exclude.
   if [[ -n "$ZMS_LOADED" ]] && zms_is_codex_host; then
@@ -262,6 +259,11 @@ detect_host_platform() {
     [ -n "$hm" ] || echo "  NOTE: codex host model unknown (no CODEX_MODEL / no top-level model= in config.toml) — excluding every codex lane and every lane that may run an OpenAI model. Export CODEX_MODEL to keep the lanes on another model." >&2
     echo "$out" && return
   fi
+
+  # Claude Code: sets CLAUDECODE=1. Checked AFTER the Codex signals on purpose: CLAUDECODE is inherited by
+  # every process a Claude session starts, so a Codex run launched from Claude still carries it, and the
+  # innermost host (the one actually reviewing) is the Codex one. The reverse nesting is not supported.
+  [[ "${CLAUDECODE:-}" == "1" ]] && echo "claude" && return
 
   # Qwen Code: its shell tool exports QWEN_CODE=1 into every command it runs (read from the
   # v0.20.0 bundle, the same env block that sets TERM). A review launched from inside Qwen Code
