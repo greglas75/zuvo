@@ -1,6 +1,6 @@
 ---
 name: test-audit
-description: "Batch audit of test files against Q1-Q25 quality gates and AP1-AP32 anti-patterns. Detects orphan tests, phantom mocks, untested public methods. Tiered output (A/B/C/D) with critical gate enforcement and optional post-audit fix workflow. Flags: zuvo:test-audit all | [path] | [file] | --deep | --quick | --include-e2e | --details | --commit=ask|auto|off"
+description: "Batch audit of test files against Q1-Q25 quality gates and AP1-AP32 anti-patterns. Flags orphan tests, phantom mocks, tests worth removing (render-only, mock-echo, snapshot, tautological) and untested behaviours that name the defect a test would catch. Tiered output (A/B/C/D) with critical gate enforcement and optional post-audit fix workflow. Flags: zuvo:test-audit all | [path] | [file] | --deep | --quick | --include-e2e | --details | --commit=ask|auto|off"
 category: Code/Test audits
 codesift_tools:
   always:
@@ -12,11 +12,11 @@ codesift_tools:
     - get_file_tree            # discover *.test.* / *.spec.* / __tests__/
     - get_file_outline
     - search_text
-    - search_symbols           # untested public methods (production-side)
+    - search_symbols           # production behaviours (to check which are tested)
     - get_symbol
     - get_symbols
-    - find_references          # orphan-test + untested-public-method detection (no AP id — this is the
-                               #   pre-scan's ORPHAN/untested-methods signal, not an anti-pattern)
+    - find_references          # orphan-test detection and test-to-behaviour pairing (no AP id — the
+                               #   pre-scan's ORPHAN signal, not an anti-pattern)
     - find_dead_code           # AP17 unused test data declared but never referenced
     - find_clones              # AP18 duplicate test names / copy-pasted test bodies
     - search_patterns
@@ -65,14 +65,18 @@ Systematic evaluation of unit and integration test files through the Q1-Q25 bina
 | `[file]` | Audit a single test file with full evidence (forces deep mode) |
 | `[file file2 …]` | Audit exactly the listed test files (space-separated, forces deep mode) — the form the Test Quality Gate (`../../shared/includes/test-quality-gate.md`, called from build/refactor/execute/write-tests/write-e2e) uses to scope to touched files |
 | `--deep` | Collect evidence and fix recommendations for every file |
-| `--quick` | Binary pass/fail only, skip evidence |
+| `--quick` | Binary Q verdicts, no prose or fixes; every finding is one line `path:line - what` (an untested behaviour names its defect) |
 | `--include-e2e` | Include E2E test files in scope |
 | `--details` | Save per-file reports to `zuvo/audits/test-audit-details/` |
-| `--commit=ask\|auto\|off` | Commit behavior after fix workflow (default: `ask`) |
+| `--commit=ask\|auto\|off` | Commit behavior after fix workflow (default: `ask`; `--quick` implies `off`) |
 | `--base <ref>` | Score Q7/Q11 against the production lines changed since `<ref>` (the Test Quality Gate passes the run's base); branches outside are listed as `Out-of-scope gaps`, not scored. Without it, the whole production file |
 | `--read-only` | Report only: skip Phases 4-6 (coverage.md/backlog.md writes) and Phase 7; no repo mutation beyond the `zuvo/audits/` report |
 
-Default: `all --quick --commit=ask`
+Default with no arguments: `all --quick`, so `--commit=off` (the `--quick` row below); a non-quick run defaults to `--commit=ask`.
+
+**Audit mode** (`MODE`, passed to every batch auditor and to the run line's TIER field): first match wins: `deep` for `--deep`, a single
+`[file]` or a file-list scope (an explicit scope beats `--quick`); else `quick` for `--quick` (and the >50-file auto-switch);
+else `standard`.
 
 **Dispatch is already authorized — do not ask, and do not substitute.** Invoking this skill IS the
 request for the gates it mandates. A session-level instruction like "do not use the Agent tool unless
@@ -91,7 +95,7 @@ capability (Cursor, Antigravity — NOT Codex, which dispatches mechanical worke
 | `[file]` | Single file | Deep | `--commit=ask` | Full evidence |
 | `[file file2 …]` | Listed files only | Deep | `--commit=ask` | File-list scope (Test Quality Gate callers pass `--read-only --commit=off`) |
 | `--deep` | Any scope | Full evidence + fixes | Per flag | Thorough |
-| `--quick` | Any scope | Binary only | `--commit=off` | Fast triage |
+| `--quick` | Any scope | Binary verdicts + `path:line` per finding | `--commit=off` | Fast triage |
 | `--include-e2e` | + E2E files | Standard | Per flag | Expanded scope |
 | `--details` | Any scope | + per-file reports | Per flag | Save individual files |
 
@@ -114,7 +118,8 @@ CORE FILES LOADED:
    7. ../../shared/includes/test-quality-gate.md -- READ/MISSING (carries the dispatch-authorization rule)
    8. ../../shared/includes/test-metrics.md -- READ/MISSING (frozen quality/cost/speed formulas — cite TIER_DIST/ECHO_COUNT, never restate)
    9. ../../shared/includes/test-audit-batch-prompt.md -- READ/MISSING (the Phase 1 batch agent prompt template)
-  10. ../../shared/includes/php-stack.md -- READ when the project is PHP (`composer.json`, or `*.php` outside `vendor/`) / SKIP (§11 tests, §2 exclusions)
+  10. ../../shared/includes/audit-postamble.md -- READ/MISSING (verdict rule + closing order)
+  11. ../../shared/includes/php-stack.md -- READ when the project is PHP (`composer.json`, or `*.php` outside `vendor/`) / SKIP (§11 tests, §2 exclusions)
 ```
 
 
@@ -132,15 +137,15 @@ Read `../../shared/includes/env-compat.md` for agent dispatch patterns, path res
 |------|---------|---------------|
 | `find_dead_code` | Always | **NO** — AP17 unused test data |
 | `find_clones` | Always | **NO** — AP18 duplicate test names / copy-pasted bodies |
-| `find_references` | Always | **NO** — orphan tests + untested public methods (no AP id) |
+| `find_references` | Always | **NO** — orphan tests + test-to-behaviour pairing (no AP id) |
 | `search_patterns` | Always | **NO** — Q-checklist anti-patterns |
 | `audit_scan` | Always | **NO** — compound check |
 | `scan_secrets` | Always | **NO** — hardcoded credentials in fixtures (security, not an AP) |
 | Stack-specific tools | Framework/language detected | **NO** when matches |
 
-Forbidden: `find_dead_code: skipped`, `codesift: unavailable` (when deferred), `retrospective: skipped` — all REJECTED.
+Forbidden: `find_dead_code: skipped`, `codesift: unavailable` (when the tool is available/deferred), `retrospective: skipped` — all REJECTED. An unreachable CodeSift is allowed as `codesift: degraded <reason>` (Degraded Mode below); skipping an available tool is not.
 
-POSTAMBLE: report on disk → retro appended → `~/.zuvo/append-runlog` exit 0. Every Q-fail/AP finding needs `path/to/file.ext:LINE` (verify-audit gate).
+POSTAMBLE: closing order: `../../shared/includes/audit-postamble.md` §2. Every Q-fail/AP finding needs `path/to/file.ext:LINE` (verify-audit gate).
 
 ```
 Mandatory-tools-acknowledgment: I will run find_dead_code + find_clones + find_references + search_patterns + audit_scan + scan_secrets + stack-specific tools for this test audit. Every finding will cite a `path/to/file.ext:LINE` resolving in the current tree.
@@ -150,11 +155,9 @@ Mandatory-tools-acknowledgment: I will run find_dead_code + find_clones + find_r
 
 ## CodeSift Integration
 
-**Use the deterministic preload helper FIRST.** Run `~/.zuvo/compute-preload test-audit "$PWD"` before any ToolSearch. Copy `[CodeSift matching trace]` verbatim, issue printed `ToolSearch(query="select:...")`. Math gate enforced.
+**Use the deterministic preload helper FIRST.** Run `~/.zuvo/compute-preload test-audit "$PWD"` before any ToolSearch. Copy `[CodeSift matching trace]` verbatim, issue printed `ToolSearch(query="select:...")` (on a host without ToolSearch, call the listed tools directly). Math gate enforced.
 
 Read `../../shared/includes/codesift-setup.md` for the full initialization sequence.
-
-**Summary:** Run the CodeSift setup from `codesift-setup.md` at skill start. Use CodeSift for file discovery and production code analysis when available. If unavailable, fall back to standard tools.
 
 ### CodeSift Optimizations
 
@@ -165,11 +168,10 @@ Read `../../shared/includes/codesift-setup.md` for the full initialization seque
 | Batch-read test cases | `get_symbols(repo, symbol_ids=[...])` | Multiple `Read` calls |
 | Find production file for test | `search_symbols(repo, query, kind="function")` | Path-based heuristic |
 | Verify test imports | `find_references(repo, symbol_name)` | `Grep` for imports |
-| Pre-scan for weak assertions | `search_text(repo, "toBeTruthy\|toBeDefined", file_pattern="*.test.*")`; PHP: `"assertTrue\(true\)\|assertNotNull\|assertNotEmpty"` with `file_pattern="*Test.php"` | `Grep` |
 
 ### Degraded Mode (CodeSift unavailable)
 
-All steps fall back to `find`/`Read`/`Grep`/`Glob`. File discovery is slower and production file pairing relies on path conventions rather than symbol resolution.
+All steps fall back to `find`/`Read`/`Grep`/`Glob`. Production file pairing then relies on path conventions.
 
 ---
 
@@ -225,15 +227,7 @@ When CodeSift is available, use `search_symbols` or `find_references` for more r
 
 Before splitting into batches, group test files by production file. If multiple test files target the same production code (`foo.test.ts` + `foo.errors.test.ts`), they MUST go into the same batch so suite-aware Q7/Q11 scoring works correctly.
 
-### 0.4 Golden File Calibration (recommended for first audit)
-
-If this is the first audit of a project or agent scores seem inconsistent:
-1. Pick 2-3 test files with known quality (one good, one bad, one mid)
-2. Run a single calibration agent on those files
-3. Compare scores to expectations. If drift >2 points, adjust prompt wording
-4. Proceed with full evaluation
-
-### 0.5 Batch Output Directory
+### 0.4 Batch Output Directory
 
 ```bash
 mkdir -p zuvo/audits/.test-audit-batch
@@ -257,10 +251,11 @@ file there is the orchestrator's.
 **Agent Prompt (provided to each batch auditor):** the orchestrator passes the FENCED BODY ONLY from
 `../../shared/includes/test-audit-batch-prompt.md` (loaded above under Mandatory File Loading) —
 the text between that include's opening and closing ``` fences, never the `### Agent Prompt`
-heading or the fences themselves. Before dispatch, the orchestrator substitutes BOTH placeholders:
-`[BATCH FILE LIST]` with this batch's file list, and `[VERIFICATION CONTEXT]` with the value of the
-route the batch runs on — `read-only reviewer, no shell` for a `model-run` subprocess (1a), `shell
-available` for an in-harness Agent (1b, 1c).
+heading or the fences themselves. Before dispatch, the orchestrator substitutes ALL THREE placeholders:
+`[BATCH FILE LIST]` with this batch's file list, `[AUDIT MODE]` with the run's `MODE` (quick, standard or
+deep: the batch auditor shortens or deepens its report by it; on 1a the setup call below writes it), and
+`[VERIFICATION CONTEXT]` with the value of the route the batch runs on — `read-only reviewer, no shell`
+for a `model-run` subprocess (1a), `shell available` for an in-harness Agent (1b, 1c).
 
 ### 1a. Claude and Codex hosts (`platform=claude` or `platform=codex`) — batches through `model-run`
 
@@ -281,8 +276,9 @@ batch its own process group.
 
 ```bash
 NBATCH=3   # the number of batches of this run
+MODE=quick # the run's MODE: quick, standard or deep (see Argument Parsing)
 RUN_TOKEN= # empty for a new run; the run's token when this setup is re-run inside the same run
-~/.zuvo/test-audit-batch setup --owner "$PPID" --nbatch "$NBATCH" --token "$RUN_TOKEN"
+~/.zuvo/test-audit-batch setup --owner "$PPID" --nbatch "$NBATCH" --mode "$MODE" --token "$RUN_TOKEN"
 ```
 
 The call's contract:
@@ -292,7 +288,7 @@ The call's contract:
   call of this run;
 - exit `3` — `STOP:` on stderr with the reason (not an install root, a live foreign lock, a lock an
   earlier run of this session left, an undecidable owner, a contended lock, a `.lock` that is not a
-  lock link (an older layout), a bad `NBATCH`, a prompt that could not be set aside);
+  lock link (an older layout), a bad `NBATCH`, a prompt that could not be set aside, a same-run re-run with a different mode);
   nothing of another run was touched;
 - exit `1` — no git repository, or the batch directory cannot be made; exit `2` — a malformed call.
 
@@ -301,13 +297,15 @@ What the call does: it checks that `ZUVO_BASE` is an install root (an existing d
 this skill's batch files (no file of an earlier run may be read as this run's result; a re-run
 inside the same run keeps its own, below), then writes and validates
 `zuvo/audits/.test-audit-batch/batch-N.prompt` for every batch: the include's fenced body with the
-`Verification context: [VERIFICATION CONTEXT]` field set to `read-only reviewer, no shell` and the
+`Verification context: [VERIFICATION CONTEXT]` field set to `read-only reviewer, no shell`, the
+`Audit mode: [AUDIT MODE]` line set to `--mode` and the
 `[BATCH FILE LIST]` placeholder line removed. A prompt whose write fails, that comes out empty,
-still carries either placeholder, or lacks the include's `OUTPUT LINE FORMAT` rule is set aside as
+still carries a placeholder, or lacks the include's `OUTPUT LINE FORMAT` rule is set aside as
 `batch-N.prompt.invalid` (with a `prompt-invalid:` line on stderr); the group call then records
 `prompt-invalid` for that batch and it takes the fallback (1b). A prompt that cannot be set aside
 (the move fails) would stay in place for a group call to run: the setup STOPs instead (exit 3),
 naming it.
+A same-run re-run with a different mode than the run's first setup also STOPs (exit 3): the batch results it keeps were gathered at the first mode.
 
 The lock is a symbolic link created with `ln -s`, which is atomic and fails when the name exists;
 its target is the owner record `<pid> <epoch> <run token>`, so the lock and its owner appear in one
@@ -437,7 +435,8 @@ fallback.
 them in its header, right under `Verification:`:
 `Batch auditor: <client>/<model> route=<lane> status=<status> batch=<N>` — on this route taken from
 the batch's `model-run: status=` line (e.g. `Batch auditor: codex/gpt-6-sol route=cross-vendor status=ok batch=1`),
-from 1b's labels on a fallback, or `status=INCOMPLETE` for a batch neither produced.
+from 1b's labels on a fallback, or `status=INCOMPLETE` for a batch neither produced. When every batch fails with the
+same `rc=4` client error, print `[BATCH ROUTE: broken <error>]` once under the header instead of a per-batch cause.
 
 ### 1b. Fallback for a failed batch — in-harness Agent, labelled degraded
 
@@ -457,7 +456,7 @@ never reported as cross-vendor or as `status=ok`. Its header line is
 Agent: Test Quality Auditor — fallback (per failed batch)
   model: <reviewer_model from reviewer-model-route.sh --fallback>
   type: "general-purpose"  # read-only: no Edit/Write; may run read-only verification commands (tests, lint) — never modifies the repo (Explore lacks mcp__codesift__*)
-  instructions: the fenced-body prompt, [VERIFICATION CONTEXT] = shell available, [BATCH FILE LIST] = batch-N.files rendered one line per file as "<test path> (production: <production path>)", the scope inside the parentheses as in 1a
+  instructions: the fenced-body prompt, [AUDIT MODE] = MODE, [VERIFICATION CONTEXT] = shell available, [BATCH FILE LIST] = batch-N.files rendered one line per file as "<test path> (production: <production path>)", the scope inside the parentheses as in 1a
   input: batch file list with paired production files, CODESIFT_AVAILABLE
 ```
 
@@ -483,8 +482,8 @@ Agent: Test Quality Auditor (per batch)
   input: batch file list with paired production files, CODESIFT_AVAILABLE
 ```
 
-This path substitutes `[VERIFICATION CONTEXT]` with `shell available` and `[BATCH FILE LIST]` with
-the batch's file list. Its header line is `Batch auditor: <host>/<model> route=in-harness status=in-harness batch=<N>`
+This path substitutes `[AUDIT MODE]` with `MODE`, `[VERIFICATION CONTEXT]` with `shell available` and
+`[BATCH FILE LIST]` with the batch's file list. Its header line is `Batch auditor: <host>/<model> route=in-harness status=in-harness batch=<N>`
 (`status=INCOMPLETE` for a batch the 1d gate did not save).
 
 ### 1d. Saving an in-harness report (1b, 1c)
@@ -523,7 +522,8 @@ Read all batch files from `zuvo/audits/.test-audit-batch/`:
 2. Parse summary tables for tier counts
 3. Parse per-file blocks for detailed analysis
 4. If any batch file is missing (agent failure), log the gap
-5. Count INCOMPLETE files separately — every file whose tier line is `Tier: INCOMPLETE` (nothing applicable to score), and every file of a batch that has no batch file; exclude them from numeric tier averages and passing totals, and keep the overall audit INCOMPLETE until their evaluation is resolved
+5. Count INCOMPLETE files separately — every file whose tier line is `Tier: INCOMPLETE` (nothing applicable to score), and every file of a batch that has no batch file; exclude them from numeric tier averages and passing totals, and report them as INCOMPLETE files. A file with nothing applicable to score changes the run VERDICT only when nothing at all is scoreable (the coverage gate, `../../shared/includes/audit-postamble.md` §1 row 3). A file of a batch with no batch file is unevaluated, not unscorable: retry that batch, and if it is still missing the coverage gate FAILs (row 3: `INCOMPLETE`), unless a tripped critical gate already gives `FAIL`
+6. **REMOVE files and the headline (the one rule).** A `Tier: C` file whose `Removals:` line is `whole file (<n> tests)` (every test proposed for removal) is a **REMOVE file** (a file with an AUTO TIER-D trigger stays D, and an ORPHAN stays ORPHAN, never a REMOVE file; `<n>` feeds the headline count): it has no tier — it gets its own row in the tier table and joins no tier count or average (its coverage row is the one in Phase 4). The VERDICT stays §1's (gates and critical findings): REMOVE alone never trips a gate. Whenever any test is proposed for removal, the headline carries `VERDICT: <value> (<N> tests proposed for removal in <M> files, <K> REMOVE files)`.
 
 Build the summary report:
 
@@ -531,14 +531,15 @@ Build the summary report:
 # Test Quality Audit Report
 
 Date: [date]
+VERDICT: [PASS|WARN|FAIL|INCOMPLETE] ([N] tests proposed for removal in [M] files, [K] REMOVE files — omit the bracket when 0)
 Project: [name]
 Files audited: [N]
 Total tests: [count from test runner]
 Checkout: [absolute branch/worktree path]
 Tree: [branch, commit, dirty-tree identity if applicable]
-Verification: [commands + cwd + run IDs/artifacts + exit/result summaries; skips and unrun checks]
+Verification: [commands + cwd + run IDs/artifacts + exit/result summaries; skips and unrun checks; `not collected (--quick)` in quick mode]
 Batch auditor: [one line per batch, as Phase 1 records it: <client>/<model> route=<lane> status=<status> batch=<N>]
-Evidence map: [per production file/symbol → test branch citations → matching coverage/mutation artifact scope]
+Evidence map: [per production file/symbol → test branch citations → matching coverage/mutation artifact scope; `not collected (--quick)` in quick mode]
 
 ## Summary by Tier
 
@@ -547,9 +548,10 @@ Evidence map: [per production file/symbol → test branch citations → matching
 | A (>=82% of applicable) | [N] | [%] | No action |
 | B (>= 53% and < 82% of applicable) | [N] | [%] | Fix gaps |
 | C (<53% of applicable OR any critical gate = 0) | [N] | [%] | Major rewrite |
-| D (auto Tier-D red flag) | [N] | [%] | Delete + rewrite |
+| D (AUTO TIER-D trigger) | [N] | [%] | Propose removal (user confirms); rewrite only tests that guard behaviour |
+| REMOVE file (every test REMOVE, ungraded) | [N] | [%] | Removal proposal (user confirms) |
 | INCOMPLETE (no tier) | [N] | [%] | Finish missing evaluation |
-| ORPHAN | [N] | [%] | Verify or delete |
+| ORPHAN | [N] | [%] | Verify; propose removal (user confirms) |
 
 ## Critical Gate Failures
 
@@ -561,10 +563,20 @@ Evidence map: [per production file/symbol → test branch citations → matching
 | File | Red Flag | Details |
 |------|----------|---------|
 
-## Untested Public Methods
+## Untested Behaviours
 
-| File | Untested Methods | Impact |
-|------|-----------------|--------|
+| File | Behaviour (path:line) | Defect a test would catch |
+|------|----------------------|---------------------------|
+
+## Removal Proposals (REMOVE, never auto-deleted)
+
+| File | Test (path:line) | Reason |
+|------|------------------|--------|
+
+## No-Test-Needed (never a gap)
+
+| Production file (path:line) | Kind (presentational / wiring / constants / forwarding) |
+|-----------------------------|----------------------------------------------------------|
 
 ## Top Failed Questions (across all files)
 
@@ -593,13 +605,16 @@ rm -rf zuvo/audits/.test-audit-batch
 
 ## Phase 3b: Adversarial Review on Audit Report (MANDATORY — do NOT skip)
 
-After the audit report is generated, run cross-model validation to catch Q-score inflation and coverage theater. Runs on ALL audits (not just --deep).
+After the audit report is generated, run cross-model validation to catch Q-score inflation and coverage theater. Runs on ALL audits (not just --deep). Point `--files` at the report you just wrote — never the literal placeholder (it matches nothing and burns a pass).
 
 ```bash
-~/.zuvo/adversarial-review --mode tests --files "zuvo/audits/test-quality-audit-[date].md"
+REPORT="${ZUVO_OUTPUT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)/zuvo}/audits/test-quality-audit-$(date +%F).md"   # the report this run wrote (Phase 3), at the project root
+if [ -f "$REPORT" ]; then ~/.zuvo/adversarial-review --mode tests --files "$REPORT"; else echo "adversarial: report not found — write it first" >&2; fi
 ```
 
-**Record the verdicts** after triage: every finding is fixed, rejected (a false positive) or deferred — record each by its `ID:` in ONE call, `~/.zuvo/adversarial-review --record-disposition ID-1 fixed --record-disposition ID-2 rejected …`, per `../../shared/includes/adversarial-loop.md` Step 4.9 (the review lists its IDs on stderr).
+**Record the verdicts** after triage: every finding is fixed, rejected (a false positive) or deferred — record each by its `ID:` in ONE call, `~/.zuvo/adversarial-review --record-disposition ID-1 fixed --record-disposition ID-2 rejected …`, per `../../shared/includes/adversarial-loop.md` Step 4.9 (the review lists its IDs on stderr). Write an ID you build as `"${P}:unknown"` and pass one you hold as `"$id"`: zsh reads `$P:unknown` (quoted or not) as a `:u` modifier, mangles it, and the disposition is silently dropped. Do not print the final summary before this call's exit code is recorded.
+
+A `PASS` beside any tier below A (Tier B, or Tier C with no critical gate = 0) or a REMOVE file is by design (`audit-postamble.md` §1 decides by gates, Phase 2 step 6 reports REMOVE): a finding that only contests that pairing is rejected. A critical gate = 0 makes the verdict FAIL, so it never sits beside a PASS.
 
 If `adversarial-review` is not in PATH: `~/.zuvo/adversarial-review` (stable; the versioned cache path breaks after any release)
 
@@ -629,10 +644,12 @@ For each audited test file, find its production file row in coverage.md:
 | A (>=82% of applicable, critical gates PASS) | COVERED | Tests are solid |
 | B (>=53% and <82% of applicable, critical gates PASS) | PARTIAL-QUALITY | Has tests but quality issues |
 | C (<53% of applicable OR any critical gate = 0) | PARTIAL-QUALITY | Major quality gaps |
-| D (auto Tier-D red flag) | PARTIAL | Effectively untested |
-| INCOMPLETE (no tier) | Leave existing row unchanged | Evaluation unavailable; never register as COVERED |
+| D (AUTO TIER-D trigger) | PARTIAL | Effectively untested |
+| INCOMPLETE (no tier) | Leave existing row unchanged; add no row | Evaluation unavailable; never register as COVERED |
+| REMOVE file | PARTIAL (only when the row is better than PARTIAL) | No test guards behaviour, so a COVERED row is downgraded (a wholly NO-TEST-NEEDED production file is left unchanged, below) |
+| ORPHAN | No row (no production file to map) | |
 
-Only downgrade coverage status, never upgrade. If production file is not yet in coverage.md, add it.
+Only downgrade coverage status, never upgrade. A production file that is wholly NO-TEST-NEEDED is not mapped by tier: leave an existing row unchanged and do not add a missing one. For a mixed file, map by the tier of its test-worthy behaviours. Any other production file not yet in coverage.md is added.
 
 Output: `COVERAGE UPDATE: [N] rows updated ([N] downgraded, [N] confirmed, [N] new)`
 
@@ -641,11 +658,11 @@ Output: `COVERAGE UPDATE: [N] rows updated ([N] downgraded, [N] confirmed, [N] n
 Every finding this audit records goes through `backlog-add`, one call per finding (`backlog-protocol.md` "Filing from a skill"; the bars, the dedupe and the confidence routing are the protocol's and are not restated here). Under `--read-only` this phase does not run: the calling skill records the findings (`test-quality-gate.md`).
 
 **What to record:**
-- **Tier C/D files:** call `backlog-add` for every finding (the protocol's bars decide where each lands), a **Generic write**: `~/.zuvo/backlog-add --repo "$R" --class <C> --conf <N> --source test-audit --file "$F" --line <n> [--anchor "$A"] --title "$T"`. `<C>` is `TEST-GAP` (an untested public method, a missing error-path test), `MUTATION` (a surviving mutant) or `CQ` (a Q-gate or AP finding), and `BUG` only when it names the input and the wrong output (a BUG needs `--anchor "$A"`). A Q-gate failure with no line of its own is a whole-file finding: `--line 1`, a "Whole file: …" title, no `--anchor` ("The location rule"). When the report names the assertion the tests lack for a production line this run changed (the audit ran with `--base`), add it, with `F` and `n` that production file and line: `~/.zuvo/backlog-add --repo "$R" --class TEST-GAP --conf <N> --source test-audit --file "$F" --line <n> --anchor "$A" --missing-assertion "$M" --title "$T"`.
-- **Tier B critical gate failures** (Q7/Q11/Q13/Q15/Q17=0): one call per gate, the gate named in the title.
-- **Auto Tier-D red flags** (AP13/AP14/AP16): always submitted, the same call with `--severity high`.
+- **Tier C/D files:** call `backlog-add` for every finding (the protocol's bars decide where each lands), a **Generic write**: `~/.zuvo/backlog-add --repo "$R" --class <C> --conf <N> --source test-audit --file "$F" --line <n> [--anchor "$A"] --title "$T"`. `<C>` is `TEST-GAP` (an untested behaviour; the title names the defect a test would catch), `MUTATION` (a surviving mutant) or `CQ` (a Q-gate or AP finding; a REMOVE proposal is a `CQ` "Remove: …"), and `BUG` only when it names the input and the wrong output (a BUG needs `--anchor "$A"`). A Q-gate failure with no line of its own is a whole-file finding: `--line 1`, a "Whole file: …" title, no `--anchor` ("The location rule"). When the report names the assertion the tests lack for a production line this run changed (the audit ran with `--base`), add it, with `F` and `n` that production file and line: `~/.zuvo/backlog-add --repo "$R" --class TEST-GAP --conf <N> --source test-audit --file "$F" --line <n> --anchor "$A" --missing-assertion "$M" --title "$T"`.
+- **Critical gate failures** (Q7/Q11/Q13/Q15/Q17=0, a Tier C floor; an AUTO TIER-D file stays D): one call per gate whatever the final tier, the gate named in the title. A Tier B file has none, so it files nothing.
+- **AUTO TIER-D triggers** (the batch prompt's pre-scan): always submitted, the same call with `--severity high`.
 
-Assign `"$R"`, `"$F"` and `"$T"` before each call, `"$A"` only when you pass `--anchor`, and `"$M"` only when you pass `--missing-assertion`, as "Free text goes through a variable" in that section says; an empty value you pass is a bug, and `backlog-add` refuses a missing required field (`REFUSED missing-field:<f>`). Report the B- or F-id each call prints. On a non-zero exit act on the protocol's exit table; a finding still not persisted is listed under `NOT PERSISTED (<reason>)`, never appended by hand.
+Assign `"$R"`, `"$F"` and `"$T"` before each call, `"$A"` only when you pass `--anchor`, and `"$M"` only when you pass `--missing-assertion`, as "Free text goes through a variable" in that section says; an empty value you pass is a bug, and `backlog-add` refuses a missing required field (`REFUSED missing-field:<f>`). Report the B- or F-id each call prints. Where each lands is the protocol's bar table (`backlog-protocol.md`): on a plain audit (no `--base`) only a `BUG` reaches the backlog (a B-id); `CQ`, `MUTATION` and every `TEST-GAP` without `--missing-assertion` print an F-id and stay in the findings ledger (`class-report-only`). That is a recorded finding, not a `NOT PERSISTED` case: list those F-ids in the report. On a non-zero exit act on the protocol's exit table; a finding still not persisted is listed under `NOT PERSISTED (<reason>)`, never appended by hand.
 
 **Resolved entries** (**Closing, not removing**): a finding fixed before Phase 5 gets no call. Phase 5 files before Phase 7 fixes anything, so a finding Phase 5 recorded and Phase 7 then fixes is closed there (Phase 7, Verify), never left open and never removed. An open entry from an earlier audit is closed, never removed, only when this run re-read its cited test lines and found the defect fixed: a Tier A score does not prove any one defect is gone.
 
@@ -666,29 +683,31 @@ If any step is incomplete, go back and finish it before continuing.
 
 After presenting the report, the user may request fixes:
 
-1. **Fix** -- rewrite test files following the quality rules
+1. **Fix** -- rewrite test files following the quality rules, only as the report names: strengthen tests that guard behaviour; add a test only for a listed Untested Behaviour; never for NO-TEST-NEEDED code or to lift a score. Business logic found inside a view is a prerequisite, not a test to add: list its extraction (this workflow edits no production code) and keep any existing test of it, the regression test going on the extracted unit later. REMOVE items are shown as one list and deleted only after the user confirms it (no `--commit` value deletes a test); a test file left empty by that deletion is deleted in the same confirmed removal
 2. **Test** -- run the test suite to confirm all tests pass
 3. **Verify** -- for each fixed file:
    - Only test files modified (no production code changes)
    - Full test suite green
    - All modified test files <= 400 lines
-   - Q1-Q25 self-eval on each fixed file
-   - Tier improvement confirmed (D->C+, C->B+, B->A)
+   - Q1-Q25 self-eval on each fixed file that still has tests
+   - Tier improvement confirmed (D->C+, C->B+, B->A); a confirmed REMOVE needs no tier
 4. **Commit** -- behavior per `--commit` flag (ask/auto/off). After the code commit, each B-id Phase 5 printed for a finding the fix resolved is closed with that commit's `<sha7>`, as `backlog-protocol.md` "Filing from a skill", **Closing, not removing**, says (an F-id is a ledger record with no entry to close). With no code commit (a declined `ask`, `--commit=off`) there is no `<sha7>`: the entry stays open and the summary names it as fixed and not yet committed
 5. **Re-audit** -- optionally re-run on fixed files to verify improvement
 
 ## Closing Commit for backlog-add's Writes
 
-The closing commit is the last action of whichever comes last. With no fix workflow it is made when the run ends after the report is presented. Phase 7 starts only when the user asks for fixes after the report, so if they do, Phase 7 ends with its own closing commit, for the paths it wrote and any the first one left uncommitted. Each follows `backlog-protocol.md` "Filing from a skill", **Committing what backlog-add wrote**, against the snapshot Phase 0.0 printed (none found: stage nothing and list the `wrote=` paths). `--commit` governs the one question the run asks, the code commit of Phase 7 step 4, and the closing commit follows its answer: `--commit=auto` makes it; `--commit=ask` makes it when the code commit was approved; a declined `ask`, `--commit=off`, and an `ask` that was never asked (no fix workflow) make no commit and list the `wrote=` paths. It is never a second pause. Under `--read-only` run directly there are no `backlog-add` calls, so no snapshot and no commit: `Backlog commit: none: nothing to stage` (read-only). When another skill runs this audit, make no commit and print one line in the report, `Backlog writes: <path>, …` (or `Backlog writes: none`): that skill's closing commit carries them. Print the result as `closing commit: <hash>`, `none: nothing to stage`, or `not committed (<reason>): <paths>`, only after the commit step has run, in the final summary and never inside the report presented earlier.
+The closing commit is the last action of whichever comes last. With no fix workflow it is made when the run ends after the report is presented. Phase 7 starts only when the user asks for fixes after the report, so if they do, Phase 7 ends with its own closing commit, for the paths it wrote and any the first one left uncommitted. Each follows `backlog-protocol.md` "Filing from a skill", **Committing what backlog-add wrote**, against the snapshot Phase 0.0 printed (none found: stage nothing and list the `wrote=` paths). `--commit` governs the commit question of Phase 7 step 4 (the REMOVE confirmation is separate and never skipped), and the closing commit follows its answer: `--commit=auto` makes it; `--commit=ask` makes it when the code commit was approved; a declined `ask`, `--commit=off`, and an `ask` that was never asked (no fix workflow) make no commit and list the `wrote=` paths. It is never a second pause. Under `--read-only` run directly there are no `backlog-add` calls, so no snapshot and no commit: `Backlog commit: none: nothing to stage` (read-only). When another skill runs this audit, make no commit and print one line in the report, `Backlog writes: <path>, …` (or `Backlog writes: none`): that skill's closing commit carries them. Print the result as `closing commit: <hash>`, `none: nothing to stage`, or `not committed (<reason>): <paths>`, only after the commit step has run, in the final summary and never inside the report presented earlier.
 
 ## Next-Action Routing
 
 | Finding | Action | Command |
 |---------|--------|---------|
-| Tier D files (any AUTO TIER-D red flag, or a critical Q gate = 0) | Rewrite tests | `zuvo:write-tests [path]` |
+| Tier D file with AP31 only (committed `.only`/`fit`) | Remove the focus marker, re-run the suite, re-audit: not a rewrite | the file itself |
+| Tier D file (AP13/AP16 trigger) or Tier C file (critical Q gate = 0, or < 53%) | Rewrite the tests that guard behaviour; the REMOVE list goes to the user, deleted only on confirmation (Phase 7) | `zuvo:write-tests [path]` |
+| REMOVE file (every test REMOVE) | Removal proposal only, deleted on confirmation (Phase 7) | none |
 | Same AP across 10+ files | Batch fix | `zuvo:fix-tests --pattern [AP-ID]` |
-| Tier B-C with Q7=0 | Add error tests | `zuvo:write-tests [path]` |
-| Coverage gaps (methods untested) | Write missing tests | `zuvo:write-tests [path]` |
+| Q7=0 (a contract negative case untested) | Add that negative-case test | `zuvo:write-tests [path]` |
+| Untested behaviour (named defect) | Write that test only | `zuvo:write-tests [path]` |
 | Test infra issues (runner config) | Optimize runner | `zuvo:tests-performance` |
 
 ## Completion Gate Check
@@ -699,17 +718,24 @@ Before printing the final output block, verify every item. Unfinished items = pi
 COMPLETION GATE CHECK
 [ ] Red flag pre-scan ran on every batch
 [ ] Phantom mock detection ran: unused mocks listed
-[ ] Untested public methods listed per file
+[ ] Untested behaviours (with the defect), Removals and No-test-needed listed per file
 [ ] Adversarial review ran on audit report
-[ ] Coverage registry updated: memory/coverage.md rows written
+[ ] Coverage registry updated: memory/coverage.md rows written, or N/A under --read-only
 [ ] Findings recorded through backlog-add (Phase 5), each B- or F-id reported or named under NOT PERSISTED (<reason>), or N/A under --read-only; the closing commit made, or none: nothing to stage, or not committed with the paths listed, or the `Backlog writes:` line printed (run by another skill)
 [ ] Report saved to zuvo/audits/
+[ ] Final summary prints the commit line: `closing commit: …`, or under --read-only `Backlog commit: none: nothing to stage (read-only)`
 [ ] Run: line printed and appended to log
 ```
 
 ## TEST AUDIT COMPLETE
 
-### Validity Gate (REQUIRED — print BEFORE Run line, AFTER retro append + append-runlog)
+### Retrospective (REQUIRED)
+
+Follow the retrospective protocol from `retrospective.md`.
+Gate check → structured questions → TSV emit → markdown append.
+If gate check skips: print "RETRO: skipped (trivial session)" and proceed.
+
+### Validity Gate (REQUIRED — print after the retrospective, before the Run line)
 
 ```
 VALIDITY GATE
@@ -729,27 +755,25 @@ VALIDITY GATE
   gate_status: [PASS | FAIL — <which gates missing>]
 ```
 
-If `gate_status = FAIL` → VERDICT = INCOMPLETE.
+`gate_status = FAIL` → `../../shared/includes/audit-postamble.md` §1 (a `FAIL` already reached stays `FAIL`, otherwise row 3 `INCOMPLETE`); append `[VALIDITY GATE FAIL]` to NOTES and, if the VERDICT changed, rewrite it in the report header and JSON.
 
-Append the Run line via the retro-gated wrapper (NOT direct `>> runs.log`):
+### Run line — VERDICT per `../../shared/includes/audit-postamble.md` §1, closing order §2
+
+A file with Q7, Q11, Q13, Q15 or Q17 = 0 trips that critical gate (§1 row 1), and `<N-critical>` counts those failures. A per-file `Tier: INCOMPLETE` is not a run verdict.
+
+Append via the retro-gated wrapper, never `>> runs.log`:
 
 ```bash
 printf '%b\n' "$RUN_LINE" | ~/.zuvo/append-runlog
 ```
 
-Run: <ISO-8601-Z>\ttest-audit\t<project>\t<N-critical>\t<N-total>\t<VERDICT>\t-\t<N>-dimensions\t<NOTES>\t<BRANCH>\t<SHA7>\t<INCLUDES>\t<TIER>
+The 13 TAB fields are `run-logger.md` "Format"; test-audit writes them in ONE form (never bare numbers, never a file count in field 8):
 
+```
+Run: 2026-11-22T15:32:55Z\ttest-audit\tshop-core\t2-critical\t7-total\tFAIL\t-\t25-dimensions\t<NOTES>\tmain\ta3f7b2c\tAUTO\tQUICK
+```
 
-### Retrospective (REQUIRED)
-
-Follow the retrospective protocol from `retrospective.md`.
-Gate check → structured questions → TSV emit → markdown append.
-If gate check skips: print "RETRO: skipped (trivial session)" and proceed.
-
-After printing this block, append the `Run:` line value (without the `Run: ` prefix) to the log file path resolved per `run-logger.md`.
-
-VERDICT: PASS (0 critical findings), WARN (1-3 critical), FAIL (4+ critical).
-
+Field 4 = `<N>-critical` (tripped critical gates, per Run line rule above), 5 = `<N>-total` (all findings), 8 = always `25-dimensions` (the Q1-Q25 count), 12 = `AUTO` (the wrapper fills INCLUDES), 13 = `MODE` upper-cased (`QUICK`, `STANDARD` or `DEEP`).
 ---
 
 ## Execution Notes
@@ -759,7 +783,4 @@ VERDICT: PASS (0 critical findings), WARN (1-3 critical), FAIL (4+ critical).
   a failed batch falls back to an in-harness Agent labelled `in-family-fallback (degraded)` (Phase 1b)
 - Cursor and Antigravity process in-harness batches sequentially; Kimi dispatches its sub-agents (Phase 1c)
 - Run the project's test suite first to confirm baseline passes. Auto-detect runner from config files.
-- Estimated durations, 50 files: in-harness (1c) QUICK ~2 min, DEEP ~10 min. On the `model-run` route
-  (1a) 50 files are 10 batches = 5 groups at the default `P=2`; one measured batch took 40-72 s, so
-  ~4-6 min typical, and the ceiling is 5 groups × (560 + 25) s = 2925 s ≈ 49 min: a group call lasts at
-  most its `BOUND` plus the `GRACE` before the KILL, not one 480 s client budget
+- Duration, 50 files: in-harness (1c) QUICK ~2 min, DEEP ~10 min; `model-run` route (1a) 10 batches = 5 groups at `P=2`, ~4-6 min typical, ceiling 5 groups × (560 + 25) s = 2925 s ≈ 49 min (a group lasts at most `BOUND` + `GRACE`).
