@@ -236,11 +236,11 @@ live_case() {
 
 echo "=== opus branch: another vendor's host (Codex) — Opus reviews, whatever the Sonnet override says ==="
 # CODEX_SHELL=1 is a Codex host signal (zms_is_codex_host); CODEX_MODEL names the host model, so the
-# driver resolves HOST_PROVIDER=codex-5.4 without a NOTE. ZUVO_CLAUDE_REVIEWER_MODEL is a DECOY: it
+# driver resolves HOST_PROVIDER="codex gpt-luna" without a NOTE. ZUVO_CLAUDE_REVIEWER_MODEL is a DECOY: it
 # only feeds the Sonnet branch, so seeing it in argv would mean the opus branch was not taken.
-live_case "Codex host" "Host detected: codex-5.4" claude-opus-5-5 high \
+live_case "Codex host" "Host detected: codex gpt-luna" claude-opus-5-5 high \
   CODEX_SHELL=1 CODEX_MODEL=gpt-6-luna ZUVO_CLAUDE_REVIEWER_MODEL=claude-sonnet-decoy
-live_case "Codex host + ZUVO_MODEL_CLAUDE_REVIEWER_OPUS" "Host detected: codex-5.4" claude-opus-override-x high \
+live_case "Codex host + ZUVO_MODEL_CLAUDE_REVIEWER_OPUS" "Host detected: codex gpt-luna" claude-opus-override-x high \
   CODEX_SHELL=1 CODEX_MODEL=gpt-6-luna ZUVO_MODEL_CLAUDE_REVIEWER_OPUS=claude-opus-override-x
 
 echo "=== opus branch: a Sonnet / Haiku author on a Claude host ==="

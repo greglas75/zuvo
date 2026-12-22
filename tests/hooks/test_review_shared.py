@@ -111,7 +111,7 @@ class LedgerTests(ReviewTestCase):
         self.write_ledger([finding("2026-10-01T10:00:00Z", "r1", "a:1:x", "a:1", "/x/proj")])
         rows = list(led.read_rows())
         self.assertEqual({}, led.latest_verdicts(rows))
-        self.assertEqual(("r1", "codex-5.3", "proj", "a:1"),
+        self.assertEqual(("r1", "gpt-terra", "proj", "a:1"),
                          (rows[0].run_id, rows[0].provider, rows[0].project_key, rows[0].file))
 
     def test_header_comments_and_short_rows_are_skipped(self) -> None:

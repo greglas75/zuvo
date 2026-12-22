@@ -21,7 +21,7 @@ Artifact counters describe recognized records. If `count_status=partial`, inspec
 **The orchestrator owns this ledger — providers never write it.** A provider only reports findings in its own words; the orchestrator normalizes each into one ledger row. That single rule dissolves the identity/duplicate problems: providers never mint fingerprints, so there is exactly ONE identity per finding. The file is a JSON **array** of rows like the one below; an *identity* is all rows sharing a `fingerprint`, and its state is that group's latest row.
 
 ```json
-{ "fingerprint": "file|rule-id|signature", "provider": "codex-5.3", "severity": "CRITICAL|WARNING|INFO",
+{ "fingerprint": "file|rule-id|signature", "provider": "gemini", "severity": "CRITICAL|WARNING|INFO",
   "evidence": "one line",
   "disposition": "reported|fixed|false-positive|preserved-verbatim|out-of-fence|decision-deferred|baseline-debt|reopened|reaffirmed",
   "reaffirms": "<the terminal disposition this row re-asserts; only for disposition=reaffirmed, else dash>",

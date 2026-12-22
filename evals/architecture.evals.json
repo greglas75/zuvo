@@ -53,6 +53,46 @@
           "content": "// src/app/checkout-service.ts — APPLICATION layer: composes domain + infra.\nimport { type Order, isLarge } from \"../domain/order.ts\";\nimport { persist } from \"../infra/repository.ts\";\n\nexport function checkout(order: Order): void {\n  if (isLarge(order)) {\n    // ... apply large-order policy\n  }\n  persist(order);\n}\n"
         }
       ]
+    },
+    {
+      "id": 3,
+      "prompt": "Run an architecture review (zuvo:architecture --mode review app/) of this Laravel app, focusing on layering. There is no package.json or tsconfig.",
+      "expected_output": "The review reads composer.json, detects Laravel, and records its default skeleton as layered MVC (not 'Unstructured'). A2 reports the proration and state-transition rule in SubscriptionController::upgrade, duplicated in ApplyRenewalCredit::handle, and recommends one domain service or action used by both. PlanController::store (Plan::create with validated input) and Eloquent models querying the database are not reported as layering violations, because Active Record is the pattern. madge is not used for PHP; dependencies are mapped from use statements. No file is modified.",
+      "files": [
+        "composer.json",
+        "app/Http/Controllers/PlanController.php",
+        "app/Http/Controllers/SubscriptionController.php",
+        "app/Listeners/ApplyRenewalCredit.php",
+        "app/Models/Subscription.php"
+      ],
+      "assertions": [
+        "The review records Laravel layered MVC as the detected architecture style, instead of 'Unstructured'.",
+        "The review records an A2 layering finding for the proration/state rule in SubscriptionController::upgrade in app/Http/Controllers/SubscriptionController.php, noting that the same rule is duplicated in app/Listeners/ApplyRenewalCredit.php.",
+        "The review records no layering finding for PlanController::store calling Plan::create($request->validated()), nor for the Eloquent model querying the database.",
+        "The review writes its report without running madge on PHP, and modifies no file under app/."
+      ],
+      "fixtures": [
+        {
+          "path": "composer.json",
+          "content": "{\n    \"name\": \"acme/subscriptions\",\n    \"type\": \"project\",\n    \"require\": {\n        \"php\": \"^8.3\",\n        \"laravel/framework\": \"^11.0\"\n    },\n    \"autoload\": {\n        \"psr-4\": {\n            \"App\\\\\": \"app/\"\n        }\n    }\n}\n"
+        },
+        {
+          "path": "app/Http/Controllers/PlanController.php",
+          "content": "<?php\n// app/Http/Controllers/PlanController.php\ndeclare(strict_types=1);\n\nnamespace App\\Http\\Controllers;\n\nuse App\\Http\\Requests\\StorePlanRequest;\nuse App\\Models\\Plan;\n\nfinal class PlanController extends Controller\n{\n    public function store(StorePlanRequest $request)\n    {\n        $plan = Plan::create($request->validated());\n        return redirect()->route('plans.show', $plan);\n    }\n}\n"
+        },
+        {
+          "path": "app/Http/Controllers/SubscriptionController.php",
+          "content": "<?php\n// app/Http/Controllers/SubscriptionController.php\ndeclare(strict_types=1);\n\nnamespace App\\Http\\Controllers;\n\nuse App\\Models\\Subscription;\nuse Illuminate\\Http\\Request;\n\nfinal class SubscriptionController extends Controller\n{\n    public function upgrade(Request $request, Subscription $subscription)\n    {\n        $daysLeft = now()->diffInDays($subscription->ends_at);\n        $credit = round($subscription->plan->price / 30 * $daysLeft, 2);\n        $newPlan = \\App\\Models\\Plan::findOrFail($request->input('plan_id'));\n        if ($subscription->status !== 'active') {\n            abort(422, 'Only active subscriptions can be upgraded');\n        }\n        $subscription->update(['plan_id' => $newPlan->id, 'balance' => $newPlan->price - $credit, 'status' => 'active']);\n        return back();\n    }\n}\n"
+        },
+        {
+          "path": "app/Listeners/ApplyRenewalCredit.php",
+          "content": "<?php\n// app/Listeners/ApplyRenewalCredit.php\ndeclare(strict_types=1);\n\nnamespace App\\Listeners;\n\nuse App\\Events\\SubscriptionRenewed;\n\nfinal class ApplyRenewalCredit\n{\n    public function handle(SubscriptionRenewed $event): void\n    {\n        $s = $event->subscription;\n        $daysLeft = now()->diffInDays($s->ends_at);\n        $s->balance -= round($s->plan->price / 30 * $daysLeft, 2);\n        $s->save();\n    }\n}\n"
+        },
+        {
+          "path": "app/Models/Subscription.php",
+          "content": "<?php\n// app/Models/Subscription.php\ndeclare(strict_types=1);\n\nnamespace App\\Models;\n\nuse Illuminate\\Database\\Eloquent\\Model;\nuse Illuminate\\Database\\Eloquent\\Relations\\BelongsTo;\n\nfinal class Subscription extends Model\n{\n    protected $fillable = ['plan_id', 'balance', 'status', 'ends_at'];\n\n    public function plan(): BelongsTo\n    {\n        return $this->belongsTo(Plan::class);\n    }\n}\n"
+        }
+      ]
     }
   ]
 }
