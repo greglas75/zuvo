@@ -382,7 +382,7 @@ WORK_FILES = <changed files from the diff>
 |-------------|-----------|-------------|
 | `review_diff` | `audit_scan` (compound 5-gate) | `review_diff: absent-in-build (audit_scan: <findings>)` |
 | `changed_symbols` + `diff_outline` | `impact_analysis` + `get_file_outline` | `changed_symbols: absent-in-build (impact_analysis+get_file_outline: <result>)` |
-| `scan_secrets` | `grep` secret-scan (high-entropy/key patterns on diff) | `scan_secrets: absent-in-build (grep secret-scan: <count>)` |
+| `scan_secrets` | `~/.zuvo/secret-scan <changed files that still exist>` (prints location, rule and name; the value is cut to its first 4 chars + length, length only under 12 chars; add `--history` for a committed range). Helper missing: report `secret-scan: NOT RUN`, never a raw `grep`/`rg -n` that prints the matched line | `scan_secrets: absent-in-build (secret-scan: <count> or NOT RUN)` |
 
 Tool quirks: `scan_secrets` with `file_pattern` may report "scanned 0 files" (run it unscoped, keep changed files); `impact_analysis(since=)` takes a short SHA or ref, not 40 hex. `changed_symbols`, `diff_outline` and `impact_analysis` do not see UNTRACKED files: for those use `build-review-patch` plus `get_file_outline` and record `<tool>: untracked-blind (build-review-patch+get_file_outline)`, which satisfies the gate only when every changed production file is untracked; otherwise also call the tool on the tracked ones.
 
@@ -1126,7 +1126,7 @@ VALIDITY GATE
     changed_symbols: [<N> symbols | absent-in-build (impact_analysis+get_file_outline: <result>) | untracked-blind (build-review-patch+get_file_outline: <result>) | NOT_CALLED — VIOLATES_TRIGGER]
     diff_outline: [<N> files outlined | absent-in-build (get_file_outline: <result>) | untracked-blind (build-review-patch+get_file_outline: <result>) | NOT_CALLED — VIOLATES_TRIGGER]
     impact_analysis: [<N> affected_tests / <N> blast | untracked-blind (build-review-patch+get_file_outline: <result>) | NOT_CALLED — VIOLATES_TRIGGER]
-    scan_secrets: [<N> hits | absent-in-build (grep secret-scan: <count>) | NOT_CALLED — VIOLATES_TRIGGER]
+    scan_secrets: [<N> hits | absent-in-build (secret-scan: <count>) | NOT_CALLED — VIOLATES_TRIGGER]
     search_patterns: [<N> CQ8/CAP hits | NOT_CALLED — VIOLATES_TRIGGER]
     find_references: [<N> chains | not_required (no symbol cited) | NOT_CALLED — VIOLATES_TRIGGER]
     stack_specific (nest_audit/framework_audit/python_audit/etc.): [<result> | not_required | NOT_CALLED — VIOLATES_TRIGGER]
