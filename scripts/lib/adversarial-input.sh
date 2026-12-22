@@ -563,7 +563,8 @@ _ar_write_skip_record() {
   # (kept as evidence, but no longer at the path the gate reads) and the skip record starts a fresh artifact. A skip
   # record never appends: it is the whole artifact of a run that reviewed nothing, so --append-artifact is ignored.
   # The old proof is never deleted: when it cannot be moved it is copied aside and truncated in place, and when even
-  # that fails the warning says the stale proof STILL STANDS (the skip record then cannot be written over it either).
+  # that fails the warning says the stale proof may STILL STAND: the skip record write that follows replaces the file in
+  # place when the file itself is writable, and when it is not, the old lines remain and must not be cited for this run.
   APPEND_ARTIFACT=false
   if [[ -s "$ARTIFACT_PATH" ]] && LC_ALL=C grep -q 'REVIEW BY:' "$ARTIFACT_PATH" 2>/dev/null; then
     local _ar_old="${ARTIFACT_PATH}.superseded-$(date -u +%Y%m%dT%H%M%SZ).$$.${RANDOM}"
@@ -572,7 +573,7 @@ _ar_write_skip_record() {
     elif cp -p -- "$ARTIFACT_PATH" "$_ar_old" 2>/dev/null && : > "$ARTIFACT_PATH" 2>/dev/null; then
       echo "  NOTE: the earlier proof at $ARTIFACT_PATH was copied to $_ar_old and the path truncated (a skipped run must not leave its REVIEW BY: lines valid for new content)" >&2
     else
-      echo "  WARN: could not move the earlier proof at $ARTIFACT_PATH aside; its REVIEW BY: lines STILL STAND at that path and must not be cited for this run" >&2
+      echo "  WARN: could not move the earlier proof at $ARTIFACT_PATH aside (a copy may exist at $_ar_old); if the skip record below cannot overwrite it, its REVIEW BY: lines STILL STAND at that path and must not be cited for this run" >&2
     fi
   fi
   REVIEW_SKIPPED="$2"; FINAL_STATUS=no_material
