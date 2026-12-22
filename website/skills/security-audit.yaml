@@ -49,14 +49,14 @@ how_it_works:
   - step: "Phase 8 — Live Probing (optional)"
     description: "With --live-url on a staging or localhost target, probes security headers, CORS config, error disclosure, and unprotected endpoints. Refuses to run against production. Rate-capped at 2 req/s."
   - step: "Phase 9-10 — Reconciliation, Attack Paths & Report"
-    description: "Reconciles all findings against exclusion lists and framework mitigations, constructs top 3 attack paths, computes dual scores (static posture + runtime exploitability), and writes the full report to audits/."
+    description: "Reconciles all findings against exclusion lists and framework mitigations, constructs top 3 attack paths, computes one security score plus a display-only runtime exploitability view, and writes the full report to audits/."
 
 output:
   artifact: "audits/security-audit-YYYY-MM-DD.md"
   format: "Markdown report with executive summary, S1-S14 dimension scores, auth coverage matrix, top 3 attack paths, all findings (CRITICAL → HIGH → MEDIUM → Needs Verification), and a remediation roadmap."
   sections:
     - "Metadata and threat model"
-    - "Executive summary with dual scores"
+    - "Executive summary with the security score and the runtime exploitability view"
     - "S1-S14 dimension scores"
     - "Auth coverage matrix"
     - "Top 3 attack paths"
@@ -249,4 +249,4 @@ comparison_table:
     - ["Confidence filtering", "Reviewer judgment", "No tiers", "3-tier: HIGH/MEDIUM/LOW"]
     - ["Attack path construction", "Not produced", "Not produced", "Top 3 attack chains per run"]
     - ["Live header verification", "curl manually", "Not possible", "Phase 8 with --live-url flag"]
-    - ["Dual scores (static + runtime)", "Not produced", "Not produced", "Both scores in executive summary"]
+    - ["Security score + runtime view", "Not produced", "Not produced", "Both lines in executive summary"]
