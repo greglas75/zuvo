@@ -138,9 +138,8 @@ Edge cases (C7) cover input validation. Failure modes (C7b) cover system resilie
 
 ### C11: Rollback Strategy
 
-- Does the spec describe how to disable the feature without rolling back the entire deployment?
-- Is there a kill switch mechanism (env var, feature flag, config toggle)?
-- Is fallback behavior specified (what happens when feature is disabled)?
+- Does the spec say how the change is undone: a plain revert of the commit, an existing config switch, or a new flag that the request or a real risk justifies? A plain revert is a valid answer for a requested feature; do not flag the absence of a new runtime kill switch.
+- If the spec adds a runtime toggle, is the disabled-state behaviour specified? (No toggle is fine: a plain revert is a valid rollback.)
 - Is data preservation addressed (are artifacts kept, deleted, or ignored during rollback)?
 - N/A if the feature is purely additive with no state changes.
 
