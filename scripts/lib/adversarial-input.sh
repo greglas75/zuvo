@@ -392,7 +392,7 @@ _ar_phys_path() {
     t="$(readlink -- "$p")" || return 1
     case "$t" in /*) p="$t" ;; *) p="$(_ar_dir_of "$p")/$t" ;; esac
   done
-  d="$(CDPATH= cd -P -- "$(_ar_dir_of "$p")" 2>/dev/null && pwd -P)" || return 1
+  d="$(CDPATH='' cd -P -- "$(_ar_dir_of "$p")" 2>/dev/null && pwd -P)" || return 1
   printf '%s/%s' "${d%/}" "${p##*/}"
 }
 
@@ -409,7 +409,7 @@ local added=0 outside=0 escaped=0 over=0 skipped=0 prefix
 prefix=$'\n\n'"=== CONTEXT FILES CITED BY THE REPORT — reference material for checking its claims; the report above is what is under review ==="$'\n'
 # The git top level only: ar_repo_root falls back to the current directory outside a repository, which would make
 # `$HOME` the "repository" whose files may be sent to the providers.
-root="$(git rev-parse --show-toplevel 2>/dev/null)" && root="$(CDPATH= cd -P -- "$root" 2>/dev/null && pwd -P)" || root=""
+root="$(git rev-parse --show-toplevel 2>/dev/null)" && root="$(CDPATH='' cd -P -- "$root" 2>/dev/null && pwd -P)" || root=""
 if [[ -z "$root" ]]; then echo "  NOTE: --with-cited-files: not inside a git repository — nothing was appended" >&2; return 0; fi
 if [[ "$INPUT_MODE" == files ]]; then
   while IFS= read -r f; do
