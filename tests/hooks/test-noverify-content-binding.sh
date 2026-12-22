@@ -30,7 +30,7 @@ gate_rc(){ ( cd "$1" && printf '%s' "$JSON" | CLAUDECODE=1 timeout 30 bash "$GAT
 mkrepo(){ # -> repo path with an in-progress execute session on task 3
   local r="$TMP/$1"; mkdir -p "$r"; ( cd "$r" || exit 1
     git init -q; git config user.email t@t; git config user.name t
-    echo base > f.txt; echo base > g.txt; git add .; git commit -qm init
+    echo base > f.txt; echo base > g.txt; git add f.txt g.txt; git commit -qm init
     mkdir -p zuvo/context
     printf '<!-- status: in-progress -->\nnext-task: 3\n' > zuvo/context/execution-state.md )
   printf '%s' "$r"
@@ -49,6 +49,18 @@ R="$(mkrepo ok)"
 ( cd "$R" && echo REVIEWED > f.txt && git add f.txt
   write_proof "$(git hash-object f.txt)" )
 [ "$(gate_rc "$R")" = "0" ] && t_ok "staging exactly the reviewed blob passes" || t_no "gate blocked reviewed content"
+
+# A Git read error must not look like an empty index.
+mkdir "$TMP/broken" || exit 1
+export REAL_GIT
+REAL_GIT="$(command -v git)"
+cat > "$TMP/broken/git" <<'SH'
+#!/usr/bin/env bash
+case "$*" in *"diff --cached --raw"*) exit 128 ;; esac
+exec "$REAL_GIT" "$@"
+SH
+chmod +x "$TMP/broken/git" || exit 1
+[ "$(PATH="$TMP/broken:$PATH" gate_rc "$R")" = 1 ] && t_ok "a failed index read blocks a commit" || t_no "failed index read bypassed coverage"
 
 A="$R/zuvo/context/adversarial-task-3.txt"
 oid="$(git -C "$R" hash-object f.txt)"
@@ -185,9 +197,9 @@ record_patch() {
 }
 record_patch full && grep -qx "reviewed_blob=$(git -C "$R" hash-object f.txt)" "$ART" \
   && t_ok "both hunks prove the whole post-image" || t_no "complete patch lost credit"
-record_patch cropped && ! grep -q '^reviewed_blob=' "$ART" \
+record_patch cropped && grep -qx "status=ok" "$ART" && ! grep -q '^reviewed_blob=' "$ART" \
   && t_ok "the first hunk alone does not prove both edits" || t_no "cropped patch got credit"
-record_patch header && ! grep -q '^reviewed_blob=' "$ART" \
+record_patch header && grep -qx "status=ok" "$ART" && ! grep -q '^reviewed_blob=' "$ART" \
   && t_ok "headers cannot prove a file" || t_no "header patch got credit"
 MOCK_FAIL=1 record_patch full; rc=$?
 [ "$rc" = 2 ] && grep -q '^status=error$' "$ART" && ! grep -q '^reviewed_blob=' "$ART" \

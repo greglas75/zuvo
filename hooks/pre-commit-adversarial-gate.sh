@@ -252,12 +252,19 @@ EOF
     return 1
   fi
   if [[ -n "$reviewed_blobs" ]]; then
-    while IFS= read -r staged_oid; do
-      [[ -n "$staged_oid" ]] || continue
-      case "$staged_oid" in *[!0-9a-f]*|"") continue ;; esac
+    local staged_raw old_mode
+    if ! staged_raw="$(git diff --cached --raw --no-abbrev --diff-filter=ACMR 2>/dev/null)"; then
+      echo "BLOCKED: could not read the staged objects for task ${task_id}." >&2
+      return 1
+    fi
+    while read -r old_mode _ _ staged_oid _; do
+      [[ -n "$old_mode" ]] || continue
+      if [[ ! "$staged_oid" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]; then
+        echo "BLOCKED: invalid object in the staged diff." >&2
+        return 1
+      fi
       grep -qxF "$staged_oid" <<< "$reviewed_blobs" || unreviewed=$((unreviewed + 1))
-      # Compare full SHA-1 object names instead of Git's abbreviated default.
-    done < <(git diff --cached --raw --abbrev=40 --diff-filter=ACMR 2>/dev/null | awk '{print $4}')
+    done <<< "$staged_raw"
     if [[ "$unreviewed" -gt 0 ]]; then
       echo "BLOCKED: $unreviewed staged blob(s) for task ${task_id} were never adversarially reviewed." >&2
       echo "  The artifact is newer than the files on disk, but the CONTENT being committed is not" >&2
