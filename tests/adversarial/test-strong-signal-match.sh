@@ -23,7 +23,7 @@ _call(){ ( cd "$G" && ZUVO_HOME="$1" bash -c 'printf "%b\n" "'"$RUN"'" | "'"$ADV
 # shellcheck disable=SC2069  # deliberate: stderr is duplicated to the caller's stdout FIRST,
 # then the command's own stdout is dropped. That is the "capture stderr, discard stdout" idiom
 # this helper exists for; the order shellcheck suggests would return the wrong stream.
-_call_err(){ ( cd "$G" && ZUVO_HOME="$1" bash -c 'printf "%b\n" "'"$RUN"'" | "'"$ADV"'"' 2>&1 >/dev/null ); }
+_call_err(){ ( cd "$G" && ZUVO_HOME="$1" bash -c 'printf "%b\n" "'"$RUN"'" | "'"$ADV"'"' 3>&1 >/dev/null 2>&3 3>&- ); }
 
 start_test "T4.0 the helper parses at all (exit 2 below must mean REFUSED, not SYNTAX ERROR)"
 bash -n "$ADV" 2>/dev/null; assert_exit_code 0 "$?" "bash -n append-runlog"
@@ -97,7 +97,7 @@ H2=$(git -C "$G2" rev-parse --short HEAD)
 _ago(){ date -u -d "@$(( $(date +%s) - $1 ))" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$(( $(date +%s) - $1 ))" +%Y-%m-%dT%H:%M:%SZ; }
 RUN2="$(_ago 0)"'\tplan\tdemo\t-\t-\tPASS\t3\t3-phase\tx\tmain\t'"$H2"'\t-\tdefault'
 _call2(){ ( cd "$G2" && ZUVO_HOME="$1" bash -c 'printf "%b\n" "'"$RUN2"'" | "'"$ADV"'"' >/dev/null 2>&1 ); }
-_call2_err(){ ( cd "$G2" && ZUVO_HOME="$1" bash -c 'printf "%b\n" "'"$RUN2"'" | "'"$ADV"'"' 2>&1 >/dev/null ); }
+_call2_err(){ ( cd "$G2" && ZUVO_HOME="$1" bash -c 'printf "%b\n" "'"$RUN2"'" | "'"$ADV"'"' 3>&1 >/dev/null 2>&3 3>&- ); }
 
 start_test "T4.l a retro written for an ANCESTOR of HEAD shortly before the HEAD commit satisfies the run"
 Z=$(_z)

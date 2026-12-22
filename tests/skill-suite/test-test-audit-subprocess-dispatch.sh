@@ -1506,8 +1506,12 @@ exec /bin/mkdir "$@"
   rm -f "$B/.lock"
   SETUP_DEEP="$(printf '%s\n' "$SETUP_SH" | awk 'match($0, /^[ \t]*MODE=/) { print substr($0, 1, RLENGTH) "deep"; next } { print }')"
   run_block "$SETUP_DEEP" 2 1 560 15; rc=$?
-  { [ "$rc" = 0 ] && [ "$(grep -c '^Audit mode: deep$' "$B/batch-1.prompt")" = 1 ] && [ "$(grep -c '^Audit mode: deep$' "$B/batch-2.prompt")" = 1 ]; }
-  hres "setup with MODE=deep writes 'Audit mode: deep' into every batch prompt (D3)" $?
+  deep_rc=1
+  if [ "$rc" = 0 ] && [ "$(grep -c '^Audit mode: deep$' "$B/batch-1.prompt")" = 1 ] &&
+    [ "$(grep -c '^Audit mode: deep$' "$B/batch-2.prompt")" = 1 ]; then
+    deep_rc=0
+  fi
+  hres "setup with MODE=deep writes 'Audit mode: deep' into every batch prompt (D3)" "$deep_rc"
   rm -f "$B/.lock"
   SETUP_BAD="$(printf '%s\n' "$SETUP_SH" | awk 'match($0, /^[ \t]*MODE=/) { print substr($0, 1, RLENGTH) "bogus"; next } { print }')"
   run_block "$SETUP_BAD" 2 1 560 15; rc=$?
