@@ -5,37 +5,74 @@
 USAGE = """
 ~/.zuvo/semgrep-scrub: filter between `semgrep --json` and the file written to disk. It removes every field
 in which semgrep copies MATCHED SOURCE TEXT, so a secret on a matched line never reaches the artifact, the
-report or the transcript. What is kept: rule id (check_id), path, start/end positions, severity, metadata and
-the metavariable positions. The rule `message` is kept too (semgrep may interpolate a metavariable into it, so
-a report quotes the rule id and file:line, never the message text of a secrets rule).
+report or the transcript. What is kept: rule id (check_id), path, start/end positions, severity, rule metadata
+and the metavariable positions.
 
-Usage:  semgrep --config auto --json . | ~/.zuvo/semgrep-scrub > zuvo/audits/artifacts/security/semgrep.json
+Usage:  semgrep --config auto --json . | ~/.zuvo/semgrep-scrub > semgrep.json.tmp && mv semgrep.json.tmp semgrep.json
 
-Dropped under results[].extra, at any depth:
+Under results[].extra, outside `metadata` (the rule author's own data), at any depth, these keys are dropped:
   lines                          the matched source lines
   fixed_lines, fix, fix_regex    autofix text built from the matched source
   dataflow_trace                 taint trace: every node carries source content
   abstract_content               extra.metavars[$X].abstract_content, the text a metavariable bound to
-  svalue_abstract_content        extra.metavars[$X].propagated_value, the propagated constant
-  propagated_value               (the whole object: it holds svalue_abstract_content)
-Everything outside results[].extra is passed through unchanged.
+  propagated_value               extra.metavars[$X].propagated_value (holds svalue_abstract_content)
+Every value a metavariable bound to is also cut out of `extra.message`, where semgrep interpolates it
+(replaced by [redacted]). Top-level errors[] keep type, level, code and path only: their message, long_msg and
+spans quote source. Everything else is passed through unchanged.
 
-Exit codes: 0 scrubbed JSON on stdout; 1 stdin is not a semgrep JSON object (NOTHING is printed: fail closed,
-an unparsed document may hold a secret); 2 usage error.
+Exit codes: 0 scrubbed JSON on stdout; 1 stdin is not a semgrep result document with a `results` list, or has a
+shape the scrub cannot handle (NOTHING is written to stdout: fail closed, a document that was not scrubbed may
+hold a secret); 2 usage error.
 """
 import json
 import sys
 
 DROP = frozenset(("lines", "fixed_lines", "fix", "fix_regex", "dataflow_trace",
                   "abstract_content", "svalue_abstract_content", "propagated_value"))
+ERROR_KEEP = frozenset(("type", "level", "code", "path"))
+
+
+class Unscrubbable(Exception):
+    pass
 
 
 def scrub(node):
     if isinstance(node, dict):
-        return {k: scrub(v) for k, v in node.items() if k not in DROP}
+        return {k: (v if k == "metadata" else scrub(v)) for k, v in node.items() if k not in DROP}
     if isinstance(node, list):
         return [scrub(v) for v in node]
     return node
+
+
+def bound_values(extra):
+    """Every text a metavariable bound to (abstract_content, propagated constant), longest first."""
+    found = set()
+
+    def walk(n):
+        if isinstance(n, dict):
+            for k, v in n.items():
+                if k in ("abstract_content", "svalue_abstract_content") and isinstance(v, str) and v:
+                    found.add(v)
+                else:
+                    walk(v)
+        elif isinstance(n, list):
+            for v in n:
+                walk(v)
+
+    walk(extra.get("metavars"))
+    return sorted(found, key=len, reverse=True)
+
+
+def scrub_result(r):
+    if not isinstance(r, dict) or not isinstance(r.get("extra"), dict):
+        raise Unscrubbable("a result without an extra object")
+    extra = r["extra"]
+    values = bound_values(extra)
+    clean = scrub(extra)
+    if isinstance(clean.get("message"), str):
+        for v in values:
+            clean["message"] = clean["message"].replace(v, "[redacted]")
+    r["extra"] = clean
 
 
 def main(argv):
@@ -44,17 +81,18 @@ def main(argv):
         return 2
     try:
         doc = json.load(sys.stdin)
-    except ValueError:
-        sys.stderr.write("semgrep-scrub: stdin is not JSON; nothing written\n")
+        if not isinstance(doc, dict) or not isinstance(doc.get("results"), list):
+            raise Unscrubbable("no results list")
+        for r in doc["results"]:
+            scrub_result(r)
+        if isinstance(doc.get("errors"), list):
+            doc["errors"] = [{k: v for k, v in e.items() if k in ERROR_KEEP} if isinstance(e, dict) else None
+                             for e in doc["errors"]]
+        out = json.dumps(doc)
+    except Exception:  # not JSON, an unexpected shape, recursion or memory limits: nothing is written
+        sys.stderr.write("semgrep-scrub: input is not a scrubbable semgrep result document; nothing written to stdout\n")
         return 1
-    if not isinstance(doc, dict) or not isinstance(doc.get("results", []), list):
-        sys.stderr.write("semgrep-scrub: stdin is not a semgrep result object; nothing written\n")
-        return 1
-    for r in doc.get("results", []):
-        if isinstance(r, dict) and isinstance(r.get("extra"), dict):
-            r["extra"] = scrub(r["extra"])
-    json.dump(doc, sys.stdout)
-    sys.stdout.write("\n")
+    sys.stdout.write(out + "\n")
     return 0
 
 

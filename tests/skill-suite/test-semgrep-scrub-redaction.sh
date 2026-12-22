@@ -25,11 +25,11 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
 cat > "$TMP/semgrep.json" <<EOF
-{"version": "1.0.0", "errors": [], "results": [{
+{"version": "1.0.0", "errors": [{"type": "PartialParsing", "level": "warn", "code": 3, "path": "src/cfg.tpl", "message": "Syntax error near $FAKE2", "spans": [{"file": "src/cfg.tpl", "context": "key=$FAKE2"}]}], "results": [{
   "check_id": "generic.secrets.hardcoded-credential", "path": "src/app.js",
   "start": {"line": 3, "col": 1, "offset": 40}, "end": {"line": 3, "col": 40, "offset": 79},
   "extra": {
-    "message": "Hardcoded credential", "severity": "ERROR", "metadata": {"cwe": ["CWE-798"]},
+    "message": "Hardcoded credential $FAKE in \$KEY", "severity": "ERROR", "metadata": {"cwe": ["CWE-798"], "fix": "rotate the key and use a vault"},
     "lines": "const STRIPE = \"$FAKE\";",
     "fixed_lines": ["const STRIPE = \"$FAKE\"; // moved"],
     "fix": "const STRIPE = process.env.X || \"$FAKE\";",
@@ -43,13 +43,13 @@ cat > "$TMP/semgrep.json" <<EOF
 EOF
 
 OUT="$TMP/out.json"
-if "$SCRUB" < "$TMP/semgrep.json" > "$OUT"; then pass "scrub exits 0 on a semgrep result"; else bad "scrub failed on a valid result"; fi
+if "$SCRUB" < "$TMP/semgrep.json" > "$OUT" && [ -s "$OUT" ]; then pass "scrub exits 0 on a semgrep result"; else bad "scrub failed or wrote nothing on a valid result"; exit 1; fi
 
 for secret in "$FAKE" "$FAKE2"; do
   # report the length of the planted value, never the value
   if grep -qF -- "$secret" "$OUT"; then bad "a planted secret survived the scrub (value length ${#secret})"; else pass "planted secret (length ${#secret}) is gone"; fi
 done
-for field in lines fixed_lines abstract_content svalue_abstract_content dataflow_trace; do
+for field in lines fixed_lines fix_regex abstract_content svalue_abstract_content propagated_value dataflow_trace spans; do
   if grep -q "\"$field\"" "$OUT"; then bad "field '$field' is still in the output"; else pass "field '$field' dropped"; fi
 done
 if python3 - "$OUT" <<'PY'
@@ -58,11 +58,14 @@ r = json.load(open(sys.argv[1]))["results"][0]
 assert r["check_id"] == "generic.secrets.hardcoded-credential" and r["path"] == "src/app.js"
 assert r["start"]["line"] == 3 and r["extra"]["severity"] == "ERROR"
 assert r["extra"]["metavars"]["$KEY"]["start"]["offset"] == 46
+assert r["extra"]["metadata"]["fix"] == "rotate the key and use a vault"   # rule metadata is not match text
+assert r["extra"]["message"].startswith("Hardcoded credential [redacted] in")  # a bound value is cut out of the message
+assert "fix" not in r["extra"]
 PY
 then pass "rule id, path, positions and metavar offsets are kept"; else bad "the scrub dropped more than the match text"; fi
 
 # fail closed: not JSON, and JSON that is not a semgrep object
-for input in 'not json {"lines": "x"}' '[1, 2]'; do
+for input in 'not json {"lines": "x"}' '[1, 2]' '{"errors": [{"message": "quotes source"}]}' '{"results": [{"extra": "a string"}]}' '{"results": null}'; do
   rc=0; printf '%s' "$input" | "$SCRUB" > "$TMP/closed.json" 2>/dev/null || rc=$?
   if [ "$rc" -eq 1 ] && [ ! -s "$TMP/closed.json" ]; then pass "fails closed on unparseable input (exit 1, no output)"; else bad "did not fail closed (exit $rc)"; fi
 done
