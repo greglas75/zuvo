@@ -790,8 +790,15 @@ if _ck_should_chunk; then
     local j=$_ck_next p="${_ck_pids[$_ck_next]:-}" crc=0
     _ck_next=$((_ck_next + 1))
     [[ -n "$p" ]] || return 0   # not started (deadline): already counted
-    wait "$p" || crc=$?
+    # Bash can forget a completed job during dispatch. Reap it if possible, then read its own status.
+    wait "$p" 2>/dev/null || crc=$?
     _ck_pids[$j]=""
+    if [[ -f "$_ck_dir/rc-${j}" ]]; then
+      IFS= read -r crc < "$_ck_dir/rc-${j}" || crc=2
+    elif [[ "$crc" -ne 130 && "$crc" -ne 143 ]]; then
+      echo "  [chunk ${j}/${_ck_n}] no exit status recorded (wait exit ${crc})" >&2
+      crc=2
+    fi
     sed "s|^|  [chunk ${j}/${_ck_n}] |" "$_ck_dir/err-${j}" >&2 || true
     if [[ "$crc" -eq 130 || "$crc" -eq 143 ]]; then
       echo "CHUNKED: interrupted at chunk ${j}/${_ck_n}" >&2
@@ -815,7 +822,7 @@ if _ck_should_chunk; then
     fi
     if [[ "$OUTPUT_FORMAT" != "json" ]]; then
       printf '=== ADVERSARIAL CHUNK %d/%d ===\n' "$j" "$_ck_n"
-      cat "$_ck_dir/out-${j}"
+      [[ ! -f "$_ck_dir/out-${j}" ]] || cat "$_ck_dir/out-${j}"
       printf '\n'
     fi
   }
@@ -852,8 +859,16 @@ if _ck_should_chunk; then
     # The omissions in THIS part (ar_omit_oversized_content), for its proof — always set, so a caller's own
     # ZUVO_ADV_INPUT_OMITTED never reaches a part.
     _ck_env+=("ZUVO_ADV_INPUT_OMITTED=$(_ck_part_omissions "$_ck")")
-    env ${_ck_env[@]+"${_ck_env[@]}"} ZUVO_ADV_STRIKE_GROUP="$_ck_strike" ZUVO_ADV_CHUNK="${_ck_i}/${_ck_n}" "$0" "${_ck_args[@]}" \
-      < "$_ck" > "$_ck_dir/out-${_ck_i}" 2> "$_ck_dir/err-${_ck_i}" &
+    (
+      # The parent stops this wrapper. Forward TERM to the review so it can stop its lanes.
+      trap '_ck_stop; exit 143' TERM
+      env ${_ck_env[@]+"${_ck_env[@]}"} ZUVO_ADV_STRIKE_GROUP="$_ck_strike" ZUVO_ADV_CHUNK="${_ck_i}/${_ck_n}" "$0" "${_ck_args[@]}" \
+        < "$_ck" > "$_ck_dir/out-${_ck_i}" 2> "$_ck_dir/err-${_ck_i}" &
+      _ck_part_rc=0
+      wait "$!" || _ck_part_rc=$?
+      printf '%s\n' "$_ck_part_rc" > "$_ck_dir/rc-${_ck_i}.tmp" &&
+        mv -- "$_ck_dir/rc-${_ck_i}.tmp" "$_ck_dir/rc-${_ck_i}"
+    ) &
     _ck_pids[$_ck_i]=$!
   done
   while [[ "$_ck_next" -le "$_ck_i" ]]; do _ck_collect; done
