@@ -1252,8 +1252,9 @@ This step runs regardless of flags and diff size (fast path included). It does N
 >                                           # (or 1 + an explicit single-provider note)
 >    ```
 >    Re-running `zuvo:review` here reproduces the same unusable artifact. Run
->    `~/.zuvo/review-artifact-sync.sh --check .` — it lints exactly these fields — and repair the
->    header.
+>    `~/.zuvo/review-artifact-sync.sh --check .` — it lints exactly these fields. Regenerate the
+>    artifact with `~/.zuvo/write-review-artifact.sh --base <BASE> --head HEAD --slug <slug> --proof <proof>`
+>    (it rewrites the same file from git and the proof); never repair the header by hand.
 > 5. **The blocked files belong to the BASE branch, not to this work** (you merged the target
 >    branch in, per Phase 0 step 4). Those files were reviewed in their own PRs, in other
 >    checkouts, whose artifacts are local there. Re-reviewing them means reviewing other people's

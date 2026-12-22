@@ -90,7 +90,9 @@ A refactor that completed its in-skill review layer (CQ post-audit + blind audit
 has ALREADY reviewed the production files it changed. Record that so the pipeline-entry gates
 do not demand a redundant standalone review: write `memory/reviews/<base7>..<head7>-<slug>.md`
 with the `range:`/`files:` header per `../../../shared/includes/review-artifact.md`, listing the
-production files this refactor touched (range head = the refactor/fix commit). Coverage is
+production files this refactor touched (range head = the refactor/fix commit). Write it by RUNNING
+`~/.zuvo/write-review-artifact.sh --base <BASE> --head HEAD --slug <slug> --proof <adversarial proof>`; never hand-write it
+(the script derives the range and `files:` and refuses without a real two-provider driver proof). Coverage is
 content-keyed (by blob), so this only vouches for the exact reviewed content. Skip in no-commit
 mode (nothing committed to vouch for).
 

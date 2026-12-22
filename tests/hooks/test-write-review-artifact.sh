@@ -1,0 +1,191 @@
+#!/usr/bin/env bash
+# test-write-review-artifact.sh — scripts/write-review-artifact.sh is the only way a skill writes the
+# push-gate artifact. Bug classes caught here:
+#   (1) a skill that "persists" the artifact has no executable way to do it, so agents hand-write it
+#       (PR #441, #442): the script must write one the REAL gate accepts, from a REAL driver proof;
+#   (2) the script writes for a missing proof, a one-provider proof, a hand-forged proof (REVIEW BY
+#       lines typed into a file, in the body or with a faked header), a proof the driver did not stamp
+#       with reviewed_head=, or a proof older than the head's content — each is refused, nothing written;
+#   (3) the written artifact names the wrong range / files, or lacks the generator stamp.
+# Standalone dialect (pass()/bad(), final ALL PASS). bash 3.2-safe.
+set -u
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+WRA="$ROOT/scripts/write-review-artifact.sh"
+ADV="$ROOT/scripts/adversarial-review.sh"
+RAS="$ROOT/scripts/review-artifact-sync.sh"
+PUF="$ROOT/scripts/zuvo-home/pg-uncovered-files"
+fail=0
+pass() { printf 'PASS: %s\n' "$1"; }
+bad()  { printf 'FAIL: %s\n' "$1"; fail=1; }
+die()  { printf 'FAIL: setup: %s\n' "$1"; echo "SOME FAILED"; exit 1; }
+
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT INT TERM
+export GIT_CONFIG_GLOBAL=/dev/null HOME="$TMP/home" ZUVO_HOME="$TMP/home/.zuvo"
+mkdir -p "$ZUVO_HOME"
+unset ZUVO_ADV_CHUNK PG_REPO_ROOT PG_PROOF_OPTIONAL PG_REVIEW_PROOF_CUTOFF ZUVO_OUTPUT_DIR ZUVO_ALLOW_ADHOC
+
+# Two mock review lanes: each reads the prompt and answers with no findings.
+BIN="$TMP/bin"; mkdir -p "$BIN"
+printf '#!/usr/bin/env bash\ncat >/dev/null\necho '"'"'{"findings":[]}'"'"'\n' > "$BIN/mock-a" || die "mock lane"
+cp "$BIN/mock-a" "$BIN/mock-b" && chmod +x "$BIN/mock-a" "$BIN/mock-b" || die "mock lane b"
+
+# A repo with a base commit on main and a feature commit that adds a file and edits another.
+R="$TMP/repo"
+mkdir -p "$R" || die "mkdir"
+(
+  cd "$R" || exit 1
+  git init -q -b main 2>/dev/null || { git init -q && git symbolic-ref HEAD refs/heads/main; } || exit 1
+  git config user.email t@t.t && git config user.name t && git config commit.gpgsign false || exit 1
+  printf 'zuvo/\nmemory/reviews/\n' > .gitignore
+  echo base > a.txt
+  git add -A && git commit -qm base || exit 1
+  git checkout -q -b feat || exit 1
+  for i in $(seq 1 40); do echo "line $i of the new module with enough words to be reviewable by a provider"; done > mod.sh
+  echo changed >> a.txt
+  git add -A && git commit -qm feat || exit 1
+) >/dev/null 2>&1 || die "fixture repo"
+BASE="$(git -C "$R" rev-parse main)"; HEAD_SHA="$(git -C "$R" rev-parse HEAD)"
+mkdir -p "$R/zuvo/proofs" || die "proofs dir"
+
+# driver <out> [lanes] [extra args] — a real driver run over main..HEAD, as the review skill runs it.
+driver() {
+  local out="$1" lanes="${2:-mock-a mock-b}"; shift 2
+  ( cd "$R" && PATH="$BIN:$PATH" ZUVO_ADVERSARIAL_TEST_HARNESS=1 ZUVO_REVIEW_TEST_PROVIDERS="$lanes" \
+      bash "$ADV" --mode code --diff main --artifact "$out" "$@" >/dev/null 2>"$TMP/adv.err" )
+}
+driver zuvo/proofs/good.txt "mock-a mock-b" --multi || die "driver run failed: $(tail -3 "$TMP/adv.err" | tr '\n' '|')"
+driver zuvo/proofs/one.txt "mock-a" --single || die "single-provider driver run failed: $(tail -3 "$TMP/adv.err" | tr '\n' '|')"
+
+# wra <args...> — the script from inside the fixture repo; sets OUT and RC.
+wra() { OUT="$(cd "$R" && bash "$WRA" --base main --head HEAD "$@" 2>&1)"; RC=$?; }
+REVIEWS="$R/memory/reviews"
+count_arts() { ls "$REVIEWS"/*.md 2>/dev/null | awk 'END { print NR + 0 }'; }
+
+# (1) Bug: no executable way to persist the artifact, or one the gate does not accept.
+wra --slug fixture --proof zuvo/proofs/good.txt --verdict PASS
+ART="$REVIEWS/$(printf '%.7s' "$BASE")..$(printf '%.7s' "$HEAD_SHA")-fixture.md"
+if [ "$RC" = 0 ] && [ -f "$ART" ]; then
+  pass "(1a) a real two-provider driver proof writes the artifact (rc 0)"
+else
+  bad "(1a) rc=$RC, artifact present=$([ -f "$ART" ] && echo yes || echo no), output: $(printf '%s' "$OUT" | tr '\n' '|')"
+fi
+CHK="$(cd "$R" && bash "$RAS" --check . --slug fixture 2>&1)"; CHK_RC=$?
+if [ "$CHK_RC" = 0 ] && printf '%s\n' "$CHK" | grep -q '^OK '; then
+  pass "(1b) review-artifact-sync.sh --check, the gate's own verdict, accepts it"
+else
+  bad "(1b) --check rc=$CHK_RC: $(printf '%s' "$CHK" | tr '\n' '|')"
+fi
+UNC="$(cd "$R" && bash "$PUF" "main..HEAD" 2>&1)"; UNC_RC=$?
+if [ "$UNC_RC" = 0 ] && [ -z "$UNC" ]; then
+  pass "(1c) pg-uncovered-files reports every production file of main..HEAD covered"
+else
+  bad "(1c) pg-uncovered-files rc=$UNC_RC, uncovered: $(printf '%s' "$UNC" | tr '\n' '|')"
+fi
+
+# (3) Bug: wrong range, wrong file set, no generator stamp.
+if [ -f "$ART" ] \
+   && [ "$(sed -n 1p "$ART")" = "<!-- zuvo-review -->" ] \
+   && grep -qx "range: $BASE..$HEAD_SHA" "$ART" \
+   && grep -qx 'files: a.txt, mod.sh' "$ART" \
+   && grep -qx 'adversarial: zuvo/proofs/good.txt' "$ART" \
+   && grep -qx 'verdict: PASS' "$ART" \
+   && grep -q '^generator: write-review-artifact.sh [0-9]' "$ART"; then
+  pass "(3) header: marker first, full range, files from git diff, proof path, verdict, generator stamp"
+else
+  bad "(3) header wrong: $(sed -n 1,7p "$ART" 2>/dev/null | tr '\n' '|')"
+fi
+
+# (2) Bug: the script writes although no real review stands behind the range.
+rm -f "$REVIEWS"/*.md   # case 1 is done: from here on a refusal must leave NO artifact behind
+refused_none() { # same as refused, but nothing may exist
+  if [ "$RC" = 1 ] && [ "$(count_arts)" = 0 ] && printf '%s' "$OUT" | grep -qF -- "$2"; then
+    pass "$1"
+  else
+    bad "$1 — rc=$RC (want 1), artifacts=$(count_arts) (want 0), want reason containing [$2], got: $(printf '%s' "$OUT" | tr '\n' '|')"
+  fi
+}
+
+wra --slug fixture --proof zuvo/proofs/absent.txt
+refused_none "(2a) a missing proof is refused" "does not exist"
+
+wra --slug fixture --proof zuvo/proofs/one.txt
+refused_none "(2b) a one-provider proof is refused" "distinct provider"
+
+wra --slug fixture --proof zuvo/proofs/one.txt --allow-single-provider
+if [ "$RC" = 0 ] && [ "$(count_arts)" = 1 ]; then
+  pass "(2c) --allow-single-provider accepts a one-provider proof that carries the driver's own single_provider_note"
+else
+  bad "(2c) rc=$RC artifacts=$(count_arts): $(printf '%s' "$OUT" | tr '\n' '|')"
+fi
+rm -f "$REVIEWS"/*.md
+
+# Forged proofs: REVIEW BY lines typed into a file, never produced by the driver.
+printf 'REVIEW BY: CODEX\nREVIEW BY: GEMINI\nlooked fine to me\n' > "$R/zuvo/proofs/forged-bare.txt"
+wra --slug fixture --proof zuvo/proofs/forged-bare.txt
+refused_none "(2d) a hand-typed proof without the driver's record is refused" "not driver output"
+
+# The driver's header, copied by hand, but the REVIEW BY lines only in the body: the gate's raw line count
+# would accept this; the script reads the header only.
+{ printf 'artifact_kind=adversarial-review\ncreated_at=2026-12-22T06:00:00Z\nstatus=ok\nmode=code\n'
+  printf 'providers_used=codex, gemini\nprovider_count=2\ninput_truncated=false\ncount_method=severity-records\n---\n'
+  printf 'REVIEW BY: CODEX\nREVIEW BY: GEMINI\n'; } > "$R/zuvo/proofs/forged-body.txt"
+wra --slug fixture --proof zuvo/proofs/forged-body.txt
+refused_none "(2e) REVIEW BY lines in a proof's body, not its header, are refused" "provider_count=2 but the record holds 0"
+
+# A faked full header with real-looking REVIEW BY lines but no reviewed_head= / reviewed_blob=: the marker
+# the current driver stamps. Nothing ties it to this head.
+{ printf 'artifact_kind=adversarial-review\ncreated_at=2026-12-22T06:00:00Z\nstatus=ok\nmode=code\n'
+  printf 'providers_used=codex, gemini\nprovider_count=2\nREVIEW BY: CODEX\nREVIEW BY: GEMINI\n'
+  printf 'input_truncated=false\ncount_method=severity-records\n---\nlooks fine\n'; } > "$R/zuvo/proofs/forged-header.txt"
+wra --slug fixture --proof zuvo/proofs/forged-header.txt
+refused_none "(2f) a faked driver header without the reviewed_head= stamp is refused" "reviewed_head="
+
+# Truncated and blind-audit records are not reviews (the gate refuses them too).
+sed 's/^input_truncated=false$/input_truncated=true/' "$R/zuvo/proofs/good.txt" > "$R/zuvo/proofs/trunc.txt"
+wra --slug fixture --proof zuvo/proofs/trunc.txt
+refused_none "(2g) a truncated review is refused" "input_truncated=true"
+
+# A proof outside the repo (path escape) is refused before it is read.
+wra --slug fixture --proof ../good.txt
+refused_none "(2h) a proof path with a .. segment is refused" "escapes the repo"
+
+# A failed run's verdict never becomes an artifact.
+wra --slug fixture --proof zuvo/proofs/good.txt --verdict INCOMPLETE
+refused_none "(2i) a non-success verdict is refused" "not a success verdict"
+
+# (2j) Bug: a proof older than the head's content — a file edited after the review — still stands behind it.
+git -C "$R" checkout -q -b later || die "branch"
+echo "an edit after the review" >> "$R/mod.sh"
+git -C "$R" commit -qam "edit after review" || die "commit"
+wra --slug fixture --proof zuvo/proofs/good.txt
+refused_none "(2j) a proof older than a file's content at head is refused, naming the file" "mod.sh"
+
+# ...and a fresh review of the new head is accepted again.
+driver zuvo/proofs/fresh.txt "mock-a mock-b" --multi || die "fresh driver run failed"
+wra --slug fixture --proof zuvo/proofs/fresh.txt
+HEAD2="$(git -C "$R" rev-parse HEAD)"
+if [ "$RC" = 0 ] && [ -f "$REVIEWS/$(printf '%.7s' "$BASE")..$(printf '%.7s' "$HEAD2")-fixture.md" ]; then
+  pass "(2k) a proof of the new head is accepted"
+else
+  bad "(2k) rc=$RC: $(printf '%s' "$OUT" | tr '\n' '|')"
+fi
+
+# (4) Bug: the generator stamp is invisible, so a hand-written artifact cannot be told from a written one.
+WARN="$(cd "$R" && bash "$RAS" --check . --slug fixture 2>&1)"
+if printf '%s\n' "$WARN" | grep -q '^WARN'; then
+  bad "(4a) an artifact WITH the generator stamp drew a warning: $WARN"
+else
+  pass "(4a) an artifact written by the script draws no generator warning"
+fi
+sed '/^generator:/d' "$REVIEWS/$(printf '%.7s' "$BASE")..$(printf '%.7s' "$HEAD2")-fixture.md" > "$REVIEWS/hand-written.md"
+HW="$(cd "$R" && bash "$RAS" --check . --slug hand-written 2>&1)"; HW_RC=$?
+if printf '%s\n' "$HW" | grep -q '^WARN .*generator' && [ "$HW_RC" = 0 ]; then
+  pass "(4b) --check warns, without failing on that alone, about an artifact that has no generator stamp"
+else
+  bad "(4b) rc=$HW_RC output: $(printf '%s' "$HW" | tr '\n' '|')"
+fi
+
+if [ "$fail" = 0 ]; then echo "ALL PASS"; exit 0; fi
+echo "SOME FAILED"; exit 1

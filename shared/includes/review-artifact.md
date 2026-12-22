@@ -1,6 +1,6 @@
 # Content-Keyed Review Artifact (pipeline-entry signal)
 
-**Written by `zuvo:review`, `zuvo:build`, and `zuvo:execute` on SUCCESSFUL completion only.**
+**Written by `zuvo:review`, `zuvo:build`, and `zuvo:execute` on SUCCESSFUL completion only, by running `~/.zuvo/write-review-artifact.sh` — never by hand (see "Writing the artifact").**
 A crashed / aborted / early-exit run writes **nothing** — a failed run must never grant
 pipeline coverage (crash-safe by construction).
 
@@ -27,28 +27,48 @@ tgm-survey-platform's rules require) writes into the MAIN checkout's `memory/rev
 own `memory/reviews/` when that exists, else the main checkout's (`pg_reviews_dir`). The proof file
 stays in the worktree's own `zuvo/proofs/`, where the gate resolves it.
 
-Compute the range worktree-safe (ALWAYS pass `-C "$repo_root"` so it resolves identically
-from any checkout of the repo):
+## Writing the artifact (REQUIRED — run the script, NEVER write the file by hand)
 
 ```bash
-repo_root=$(git rev-parse --show-toplevel)
-default_branch=$(git -C "$repo_root" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's@^origin/@@' || echo main)
-base=$(git -C "$repo_root" merge-base HEAD "$default_branch" 2>/dev/null || git -C "$repo_root" rev-parse HEAD)
-head=$(git -C "$repo_root" rev-parse HEAD)
-base7=$(git -C "$repo_root" rev-parse --short "$base"); head7=$(git -C "$repo_root" rev-parse --short "$head")
-reviews="$repo_root/memory/reviews"
-if [ ! -d "$repo_root/memory" ]; then   # a linked worktree with no memory/: the main checkout's
-  main=$(git -C "$repo_root" worktree list --porcelain | sed -n '1s/^worktree //p')
-  [ -d "$main/memory" ] && reviews="$main/memory/reviews"
-fi
-mkdir -p "$reviews"
-art="$reviews/${base7}..${head7}-<slug>.md"
+~/.zuvo/write-review-artifact.sh --base <BASE> --head HEAD --slug <slug> \
+    --proof zuvo/proofs/<slug>-adversarial.txt --verdict PASS      # --proof may repeat
 ```
+
+The script is the only writer. It computes everything the gate reads: the range
+(`merge-base(<BASE>, <head>)..<head>`, full SHAs in `range:`, the 7-char forms in the file name),
+`files:` (`git diff --name-only` over the range, comma-separated), the `adversarial:` header and a
+`generator: write-review-artifact.sh <n>` stamp. It lands in the checkout's `memory/reviews/`, or the main
+checkout's when a linked worktree has no `memory/` (never create `memory/` in such a worktree — the script
+follows the gate's `pg_reviews_dir`), then lints itself with `review-artifact-sync.sh --check` and archives the pair.
+
+**It refuses (exit 1, nothing written) unless** every cited proof:
+- is repo-relative, exists, and is a record `adversarial-review.sh` wrote — the full header (`artifact_kind`,
+  `created_at`, `status`, `mode`, `providers_used`, `provider_count`, `input_truncated=false`, `count_method`) closed
+  by `---`; a `REVIEW BY:` line in a review's body, or in a hand-typed file, counts for nothing;
+- holds `REVIEW BY:` lines from at least 2 distinct providers, each named in that record's `providers_used`
+  (`--allow-single-provider` accepts one provider only when the driver itself wrote a `single_provider_note=`);
+- is not a blind-audit record and is not truncated (the gate refuses both too);
+- is not older than the head's content: every file of the range has, at head, the content the proof reviewed —
+  the commit in its `reviewed_head=` line, or one of its `reviewed_blob=` ids. A file edited after the review makes
+  the proof stale: re-run `adversarial-review.sh --artifact <proof>` on the current head (the review that
+  produced the proof must be of committed work).
+
+`--verdict` takes success values only (`APPROVE|CONDITIONAL|CHANGES|MUST-FIX-FOUND|RECOMMENDED-FOUND|PASS`); a failed,
+BLOCKED or INCOMPLETE run writes no artifact at all.
+
+**Hand-writing the file is forbidden** — Write/Edit tool, heredoc, `printf >`, `cp` of another artifact. A typed
+artifact looks exactly like a real one, which is the failure the script exists to close (PR #441 and #442: sub-agents
+wrote the file themselves). `review-artifact-sync.sh --check` prints a WARN for an artifact that has no `generator:`
+stamp (older artifacts still grant coverage; the stamp is not a gate). When the script refuses, fix the cause it names
+and run it again; do not edit the output, the proof or the script's checks to get past it. `ZUVO_ALLOW_ADHOC=1` and `--no-verify` are no way around a refusal either: each needs the owner's explicit consent for that one push.
+
+The same header, field by field, is described next so a reader can verify the output; it is not a template to type.
 
 ## Machine-readable header (the FIRST lines of the file)
 
 ```
 <!-- zuvo-review -->
+generator: write-review-artifact.sh 1   # stamped by the script; --check warns when it is absent
 range: <base_sha>..<head_sha>
 files: path/one.ts, path/two.ts        # union of reviewed production files (or `*` = whole range)
 adversarial: zuvo/proofs/<slug>-adversarial.txt   # REQUIRED (see Proof-of-work) — real cross-model run
@@ -68,7 +88,7 @@ On Claude Code this is handled for you: the PostToolUse hook `zuvo-archive-revie
 fires on the write itself and copies the pair to `${ZUVO_HOME:-~/.zuvo}/review-archive/<repo>/`, outside every
 checkout. Each proof is stored under `proofs/<artifact-stem>/<repo-relative path>`, so two proofs
 that share a basename do not collide, and `adv-proof:` and comma-listed proofs are archived too.
-**On any host without that hook — and after writing an artifact by hand — run it:**
+**On any host without that hook run it (`write-review-artifact.sh` already does, because a script run from Bash never triggers the hook):**
 
 ```bash
 ~/.zuvo/review-artifact-sync.sh --archive . --slug "<artifact filename without .md>"
