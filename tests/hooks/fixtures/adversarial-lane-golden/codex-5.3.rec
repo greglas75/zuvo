@@ -1,5 +1,5 @@
 # adversarial-lane golden: what the codex client saw for `adversarial-review.sh --mode code --provider codex-5.3`
-# driver-blob: 67025d3fead6f2af1d44ebaa256806c80da739bd (git rev-parse HEAD:scripts/adversarial-review.sh at recording)
+# driver-blob: 6547ac495d6809f39a169e5cd50e367b4d999990 (git rev-parse HEAD:scripts/adversarial-review.sh at recording)
 # host: CLAUDECODE=1 CLAUDE_MODEL=opus, every other signal absent (env -i); clients: tests/hooks/fixtures/model-subprocess/spy-cli
 # written by: ZUVO_GOLDEN_RECORD=1 tests/hooks/test-adversarial-lane-golden.sh — never edit by hand
 arg=exec
@@ -13,10 +13,10 @@ tmpdir=<T>/tmp
 CODEX_HOME=<RUN_TMP>/<isolated CODEX_HOME>
 codex_home_ls=auth.json config.toml 
 auth_sha=64a411fe303f87efb07df8a5a0bbdf05a4bb763fd3d887558c3114743bd7b91d
-config=model = "gpt-6.1-terra"
+config=model = "gpt-6.2-sol"
 config=sandbox_mode = "danger-full-access"
 config=approval_policy = "never"
-config=model_reasoning_effort = "low"
+config=model_reasoning_effort = "medium"
 OPENAI_API_KEY_set=
 stdin_bytes=4629
 stdin_sha=f0e4a01e61d42df6feb6e67603666a7ef082ff5617e8a4a94e9f7a038bb932f0

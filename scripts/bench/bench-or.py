@@ -11,6 +11,7 @@ SPEC   model-id                       label = the id
        label=model-id@effort          adds {"reasoning": {"effort": effort}}
 
 Env:   BENCH_HOME   data dir (default ~/.zuvo/bench): sel.json, judge2/, or/, shim/
+       BENCH_OR_PROVIDER  optional comma list of OpenRouter endpoint tags to pin, no fallbacks
        ADV          REQUIRED — a FROZEN copy of adversarial-review.sh (runbook pitfall 1: a parallel
                     agent editing the live driver corrupts a running bash script). The live repo
                     driver and ~/.zuvo/adversarial-review are refused.
@@ -32,6 +33,9 @@ import time
 import urllib.error
 import urllib.request
 
+# The frozen driver may predate the lane rename. The old name is an alias that old and new drivers both accept
+# (the new name gemini would fail on a frozen copy that does not know it).
+PROMPT_LANE_ALIAS = "agy"  # alias of the gemini lane
 BENCH = os.path.expanduser(os.environ.get("BENCH_HOME", "~/.zuvo/bench"))
 OUT = os.path.join(BENCH, "or", "results.tsv")
 SUM = os.path.join(BENCH, "or", "summary.tsv")
@@ -54,6 +58,11 @@ def parse_spec(text):
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._@~+/-]*", label) or ".." in label or label.endswith("/"):
         raise ValueError(f"bad label {label!r}")
     extra = {"reasoning": {"effort": effort}} if effort else {}
+    # BENCH_OR_PROVIDER pins the host (comma list of endpoint tags, e.g. amazon-bedrock/global): the
+    # same model id is served at different quantizations, and a benchmark must name what it measured.
+    pin = [t.strip() for t in os.environ.get("BENCH_OR_PROVIDER", "").split(",") if t.strip()]
+    if pin:
+        extra["provider"] = {"order": pin, "allow_fallbacks": False}
     return label, model, extra
 
 
@@ -84,7 +93,7 @@ def frozen_driver():
         tail = res.stderr.decode(errors="ignore").strip().splitlines()[-3:]
         raise SystemExit(f"bench-or.py: ADV={adv} cannot run — freeze it together with its lib/ "
                          f"(docs/runbook/model-benchmark.md, \"Running it\"):\n  " + "\n  ".join(tail))
-    shim = os.path.join(BENCH, "shim", "agy")
+    shim = os.path.join(BENCH, "shim", "agy")      # stands in for the agy binary, which prompt_for's lane calls
     if not os.access(shim, os.X_OK):
         raise SystemExit(f"bench-or.py: {shim} missing or not executable — it captures the driver's prompt")
     return real
@@ -131,10 +140,15 @@ def done_keys():
 
 def prompt_for(diff, adv):
     sink = os.path.join(BENCH, "or", f".prompt-{os.getpid()}-{threading.get_ident()}.txt")
-    env = dict(os.environ, AGY_PROMPT_SINK=sink,
+    # A private ZUVO_HOME: the shim only captures the prompt, so the production gemini quota
+    # cooldown, health ledger and pass counter must not decide whether the driver calls it
+    # (2026-12-05: every gemini model cooling down -> "no prompt" for the whole corpus).
+    home = os.path.join(BENCH, "or", ".zuvo-home")
+    os.makedirs(home, exist_ok=True)
+    env = dict(os.environ, AGY_PROMPT_SINK=sink, ZUVO_HOME=home,
                PATH=os.path.join(BENCH, "shim") + os.pathsep + os.environ["PATH"])
     with open(diff, "rb") as fh:
-        res = subprocess.run(["bash", adv, "--provider", "agy", "--mode", "code"], stdin=fh,
+        res = subprocess.run(["bash", adv, "--provider", PROMPT_LANE_ALIAS, "--mode", "code"], stdin=fh,
                              stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=env, check=False)
     try:
         with open(sink, encoding="utf-8", errors="ignore") as fh:
