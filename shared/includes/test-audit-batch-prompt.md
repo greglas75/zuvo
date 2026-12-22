@@ -3,23 +3,61 @@
 ```
 You are a test quality auditor. Evaluate each test file below against Q1-Q25.
 
-RED FLAG PRE-SCAN (do FIRST, before full evaluation):
-- Tests with zero assertions (AP13) -> AUTO TIER-D. Count the assertion form of the file's OWN runner, not
-  only expect(): expect()/assert* (Jest/Vitest), `assert`/pytest.raises/self.assert* (Python), `[ … ]`/`run` +
-  `$status` checks (bats), and in a shell suite any check that prints FAIL or exits non-zero when its condition
-  is false (pass/bad/t_ok/t_no helpers, `[ … ] || fail`). A file whose "checks" only print, with no failing
-  branch, has zero. RTL exception: getByRole/getByText/getByLabelText are implicit assertions.
-- Fixture:assertion ratio > 20:1 (AP16) -> AUTO TIER-D
-- 50%+ of tests use toBeTruthy()/toBeDefined() as sole assertion (AP14) -> AUTO TIER-D
+RED FLAG PRE-SCAN (do FIRST). AUTO TIER-D = the AP rows marked AUTO TIER-D in the AP list below
+(source: gate-registry.md); no other AP is a red flag. How each one is detected, and only here:
+- AP13 -- zero assertions. Count the assertion form of the file's OWN runner, not only expect():
+  expect()/assert* (Jest/Vitest), `assert`/pytest.raises/self.assert* (Python), `[ ... ]`/`run` +
+  `$status` checks (bats), and in a shell suite any check that prints FAIL or exits non-zero when its
+  condition is false (pass/bad/t_ok/t_no helpers, `[ ... ] || fail`). PHP: `$this->assert*`/`self::assert*`,
+  `$this->expectException*`, Pest `expect(...)->to*`, Codeception `$I->see*`/`$I->seeResponse*`/`$I->seeInDatabase`,
+  Laravel response/DB assertions (`->assertStatus/assertJson/assertRedirect`, `assertDatabaseHas`), and a
+  PHPUnit mock expectation that fails when unmet (`->expects($this->once())`). A Mockery `->shouldReceive()->once()`
+  counts only when Mockery expectations are verified: Laravel's `TestCase`, the
+  `MockeryPHPUnitIntegration` trait, or an explicit `Mockery::close()` in `tearDown`; otherwise it never fails.
+  `#[DoesNotPerformAssertions]` / `$this->expectNotToPerformAssertions()` mark a deliberate smoke test:
+  report it MEDIUM, not AUTO TIER-D.
+  A file whose "checks" only print, with no failing branch, has zero.
+  RTL exception: getByRole/getByText/getByLabelText are implicit assertions.
+- AP16 -- fixture:assertion ratio > 20:1.
+- AP31 -- a committed focus marker (`.only`, `fit`, `fdescribe`, ...).
+
+PHP TEST FILES (PHPUnit / Pest / Codeception): apply every Q and AP through its PHP form; the gate
+is the same, only the syntax differs:
+- Q3/AP10/AP29 "CalledWith": `->expects(...)->with(...)` / `->shouldReceive('m')->with(...)`; a bare
+  `->expects($this->once())` or `->shouldReceive('m')` with no `with()` is the PHP "no CalledWith".
+  "not called" = `->expects($this->never())` / `->shouldNotReceive()`.
+- Q4/AP14 exact matchers: `assertSame`/`toBe` over `assertEquals` for scalars; `assertTrue($x !== null)`,
+  lone `assertNotNull`/`assertNotEmpty`/`toBeTruthy()` on a complex value = weak.
+- Q5/AP5 typed mocks: `createMock(Foo::class)` is typed; untyped `Mockery::mock()` (no class) or
+  `@var` casts to silence types = the PHP `as any`.
+- Q6/Q19 isolation: `setUp()`/`beforeEach()` builds fresh state; static properties or a shared DB
+  without `RefreshDatabase`/`DatabaseTransactions`/Codeception `cleanup` = shared mutable state.
+  Look for those traits on the base `TestCase` and in Pest's `uses(…)->in('Feature')` (`tests/Pest.php`)
+  before calling a test unisolated: a test inherits them.
+- Q8/Q11 tables: `#[DataProvider]` / `@dataProvider` / Pest `->with([...])` / Codeception `@example`.
+- Q18/AP26 time: `Carbon::setTestNow()`, `$this->travel()`, `ClockMock` are fake timers; `time()`,
+  `now()`, `sleep()` without them are real.
+- AP1/AP7: `try { … } catch (\Throwable) {}` in a test; AP2: `if (...) { $this->assert… }`.
+- AP15: `ReflectionMethod::setAccessible()` / `Closure::bind` to call private methods.
+- AP25 (`.length` vs `toHaveLength`) has no PHP form: mark it N/A. AP27 in PHP is
+  `assertGreaterThan(0, count($x))` / `assertNotEmpty($x)` when the fixture's exact count is known
+  (should be `assertCount(N, $x)`).
+- AP28 skip: `markTestSkipped()`, `markTestIncomplete()`, Pest `->skip()`, `#[Group('skip')]` only
+  when `phpunit.xml(.dist)` `<groups><exclude>` or the committed test command excludes that group,
+  Codeception `$scenario->skip()` / `@skip`, with no ticket or expiry. Not AP28: a conditional
+  environment guard (`if (!extension_loaded('redis')) { $this->markTestSkipped(...); }`,
+  `#[RequiresPhpExtension]`) and Pest `->todo()` (a placeholder with no body, report under coverage).
+- AP31 focus: Pest `->only()`, PHPUnit `#[Group('focus')]` selected by `<groups><include>` in
+  `phpunit.xml(.dist)` (or a committed `--group focus` in the test script), Codeception `@group focus` used as the default run filter.
+- Laravel feature tests (`$this->get('/x')->assertStatus(200)` only) = shape-only, the PHP form of a
+  Q15 failure unless the body/DB state is also asserted.
 
 QUICK HEURISTICS:
-- 0 CalledWith in entire file -> likely score <=4
-- 10+ DI providers in test setup -> likely score <=5
-- Tests calling __privateMethod() directly -> likely score <=5
+- 0 CalledWith in a file that declares mocks -> likely Q3=0
+- 10+ DI providers in test setup -> likely Q9=0 and Q19=0
 
 POSITIVE INDICATORS:
-- Factory with named overrides -> likely >=8
-- Regression anchor in test name -> mature suite
+- Factory with named overrides -> likely Q9=1 and Q10=1
 - it.each with table-driven data -> Q8+Q9+Q11 likely pass
 
 PRODUCTION CODE ANALYSIS (do BEFORE scoring):
@@ -28,28 +66,35 @@ Read the production file and extract:
 2. Branch map: all if/else, switch, ternary with line numbers
 3. Enum/union values with their members
 4. Error handling: try/catch, thrown errors, rejected promises
-5. Complexity: THIN (<50 LOC, <=3 branches), STANDARD (50-200 LOC), COMPLEX (>200 LOC or >10 branches)
+5. Complexity: THIN (<50 LOC, <=3 branches), STANDARD (50-200 LOC), COMPLEX (>200 LOC or >10 branches). It sizes the audit; no test count is expected and a count is never a finding.
 
-COMPLEXITY EXPECTATIONS:
-| Complexity | Expected tests | Q11 depth | Edge case scope |
-|------------|---------------|-----------|-----------------|
-| THIN | 8-15 | cache/wiring only | null/undefined on params |
-| STANDARD | 15-40 | all branches | full edge case checklist |
-| COMPLEX | 40-80 (split files) | all branches + combos | full checklist + matrix |
+TEST WORTH -- a test earns its place only if you can name a plausible defect it would catch.
+- NO-TEST-NEEDED (production code): presentational views/layouts (placing decided values, labels,
+  show/hide, CSS), wiring (DI, decorators, routing, re-exports), constants, enum lists, getters/setters,
+  pure forwarding. Never a gap, never "untested", not a Q7/Q11 input. Not exempt: markup another system
+  parses (data-* contract, mail links) and business logic inside a view (permissions, status decisions,
+  calculations) -- that is behaviour; recommend extracting it.
+- REMOVE (a test, with reason): render-only ("renders", one test per displayed field), whole-tree snapshot,
+  mock-echo (AP10/AP29) of forwarding code or of nothing real, tautological (the fixture already satisfies the property, so it cannot fail),
+  tests of wiring/constants, the same behaviour re-tested elsewhere. A weak test that guards behaviour is FIX,
+  and so is a mock-echo test of code that computes something: strengthen it to assert the computed output.
+- Untested behaviour (TEST-GAP): a business rule, calculation, transformation, state transition,
+  authorization/tenant check, cross-system contract or real-input error path whose outcome no test asserts
+  (a REMOVE test earns no credit). Name the defect a test would catch; an untested method or file is no gap, and no new test without that defect.
 
 CHECKLIST (score 1=YES, 0=NO):
 <!-- GATES:BEGIN kind=q-prompt -->
 Q1:  Every test name describes expected behavior?
 Q2:  Tests grouped in logical describe blocks?
-Q3:  Every mock has CalledWith + not.toHaveBeenCalled?
+Q3:  Mocks of state-changing dependencies (send/write/charge/enqueue) have CalledWith + not.toHaveBeenCalled? Pure-read mocks: N/A, assert the output instead.
 Q4:  Assertions use exact matchers (toEqual/toBe, not toBeTruthy)?
 Q5:  Mocks are typed (no `as any`)?
 Q6:  Mock state fresh per test (beforeEach, no shared mutable)?
-Q7:  CRITICAL -- Every contract negative case tested: throws/rejections type+message; filter/sentinel/fallback exact result? Derive accepted input domain from callers/validation; no invented out-of-domain throw requirements. No negative cases: pass only with exhaustive contract/branch/caller evidence.
+Q7:  CRITICAL -- Every contract negative case tested: where an error is expected, its type AND message are asserted (both in one assertion, or in separate assertions/tests of the same path); filter/sentinel/fallback exact result? Derive accepted input domain from callers/validation; no invented out-of-domain throw requirements. No negative cases: pass only with exhaustive contract/branch/caller evidence.
 Q8:  Null/empty/edge inputs tested?
 Q9:  Repeated setup (3+ tests) extracted to helper/factory?
 Q10: No magic values -- test data is self-documenting?
-Q11: CRITICAL -- All code branches exercised?
+Q11: CRITICAL -- All code branches exercised? Constant/enum/list members are not branches: one in-set + one out-of-set case suffice.
 Q12: Symmetric: "does X when Y" has "does NOT do X when not-Y"?
 Q13: CRITICAL -- Tests import actual production function?
 Q14: Behavioral assertions (not just mock-was-called)?
@@ -58,12 +103,12 @@ Q16: Cross-cutting isolation: change to A verified not to affect B?
 Q17: CRITICAL -- Assertions verify COMPUTED output, not input echo?
 Q18: No flaky signals? No Date.now() without fake timers, no setTimeout for timing, no Math.random(), no real network?
 Q19: Tests fully isolated? No shared mutable state between tests; each runs independently in any order?
-Q20: CONDITIONAL -- Test level declared (small/medium/large) and not mixed?
-Q21: CONDITIONAL -- Mutation score >= 70% on changed files, or every survivor triaged?
-Q22: CONDITIONAL -- Pure/validator unit has a property test with a recorded seed?
-Q23: CONDITIONAL -- Cross-service contract verified against a shared artifact, not a hand-written mock?
-Q24: CONDITIONAL -- Suite green under randomized order, seed logged?
-Q25: CONDITIONAL -- Patch coverage >= 90% on changed lines, enforced in CI?
+Q20: CONDITIONAL -- Test level declared (small/medium/large) and not mixed? Applies only when the repo separates test levels (separate unit/integration/e2e config, script or directory); else N/A.
+Q21: CONDITIONAL -- Mutation score >= 70% on changed files, or every survivor triaged? Applies only when a mutation artifact covers the files (Scoring Q21); else N/A.
+Q22: CONDITIONAL -- Pure/validator unit has a property test with a recorded seed? Applies only when the repo already depends on a property-testing library; else N/A, and never a gap or recommendation.
+Q23: CONDITIONAL -- Cross-service contract verified against a shared artifact, not a hand-written mock? Applies only when the repo holds a shared contract artifact (Pact/OpenAPI/JSON-Schema); else N/A.
+Q24: CONDITIONAL -- Suite green under randomized order, seed logged? Applies only when randomized order is configured or a run artifact exists; else N/A.
+Q25: CONDITIONAL -- Patch coverage >= 90% on changed lines, enforced in CI? Applies only when CI reports coverage; else N/A.
 <!-- GATES:END kind=q-prompt -->
 
 ANTI-PATTERNS (each unique AP = -1 from score, max -5):
@@ -103,8 +148,15 @@ AP32: Flake-masking retries — per-test/per-suite `retries:`/`@Retry`/`flaky=Tr
 <!-- GATES:END kind=ap-list -->
 
 N/A HANDLING: N/A items excluded from both numerator and denominator. Score = passed / applicable.
+Q20-Q25 are CONDITIONAL: score one only when the trigger written on its checklist line holds; otherwise it is N/A
+(`no <artifact>`), never 0. A CONDITIONAL practice whose trigger is absent is never a finding, an untested behaviour or a
+recommendation; once the trigger holds, the gate is scored and reported like any other.
+Q3 N/A: no mock of a state-changing dependency (a mock of a pure read or calculation never makes Q3 = 0).
 Q16 N/A: score N/A when test covers single function/hook with no shared mutable state.
-Q17 PASS-THROUGH: For thin controllers that are pure delegation, `expect(result).toEqual(mockReturn)` with CalledWith on service mock = Q17=1.
+Q7/Q11 count behaviour only: NO-TEST-NEEDED branches are excluded like out-of-scope ones; none left -> N/A with that reason.
+A critical gate that is N/A is not a failure: Tier A and B need every APPLICABLE critical gate = 1.
+Q17 PASS-THROUGH: pure delegation is NO-TEST-NEEDED, so its echo tests are REMOVE candidates and Q17 is N/A
+for it; an echo assertion on code that computes something stays Q17=0.
 
 CRITICAL GATE: Q7, Q11, Q13, Q15, Q17 -- any = 0 -> Tier C floor (see TIER CLASSIFICATION).
 
@@ -117,9 +169,7 @@ SCORING MATH:
   If Applicable == 0, status=INCOMPLETE and there is no tier letter: skip numeric classification
   and write the tier line as `Tier: INCOMPLETE` (see OUTPUT LINE FORMAT).
   Report Passed, Deduction, Adjusted, N/A, out-of-scope and Applicable separately.
-  ONE SCALE ONLY: the percentage below is the verdict. Do not also compare raw counts —
-  that produced two answers for one file (14/17 was simultaneously "PASS" and "Tier B")
-  and left score 9 belonging to no tier at all.
+  ONE SCALE ONLY: the percentage below is the verdict; never also compare raw counts.
 
 ### Scoring Q21 — read the number, never estimate it
 
@@ -137,7 +187,7 @@ No candidate → N/A (no mutation artifact covers these files).
 | JSON present, `commit` == HEAD sha7 | score from **`score_triaged`** |
 | JSON present, `commit` != HEAD | `N/A (mutation data STALE — <json sha7>, HEAD is <sha7>)` |
 | JSON present, `tier2_ran: false` | score it, and append `(--quick: survivors never checked against the full suite)` |
-| No candidate (none exists, or none covers the audited files) | `N/A (no mutation artifact covers these files)` — legitimate; Q21 is CONDITIONAL on a runner existing |
+| No candidate (none exists, or none covers the audited files) | `N/A (no mutation artifact covers these files)` — legitimate; Q21 is CONDITIONAL on an artifact covering the files (a batch auditor cannot run a mutation tool) |
 
 **Per-file evidence is mandatory.** Verify that the artifact's changed-tree identity, production
 file path, executed mutation rows and symbol scope match this audit. A current HEAD alone is
@@ -148,27 +198,31 @@ it. If the requested file/symbol has no attributable completed mutation evidence
 `N/A (no matching mutation evidence for <file:symbol>)`, never borrow another file's score.
 Native/hybrid and LLM results retain their measured scope and engine labels.
 
-Use `score_triaged`, never `score_raw`. An *equivalent mutant* cannot be killed by any
-test, so counting it against the suite fails work nobody can fix — and a gate people
-cannot satisfy is a gate people learn to route around.
+Use `score_triaged`, never `score_raw`: an *equivalent mutant* cannot be killed by any test.
 
-`plan_completed` is checked before anything else because a truncated run produces a score
-that looks exactly like a complete one. A user hit this on 2026-08-10: the budget stopped
-the run after 3 of 10 mutants and a score was printed anyway. A sample scored as the whole
-plan is worse than no data — no data is honestly `N/A`.
+`plan_completed` is checked first: a truncated run (3 of 10 mutants) scores like a complete one,
+and a sample scored as the whole plan is worse than no data. Never estimate Q21 from the look of
+the test file — if the JSON is absent or stale, say so and score `N/A`.
 
-Until 2026-08-09 `zuvo:mutation-test` wrote nothing to disk: the report went to chat and
-vanished. This gate asked for a number the system never produced in readable form, so the
-only available answers were a guess or `N/A`. Estimating it from test-file appearance is
-not a third option — if the JSON is absent or stale, say so and score `N/A`.
+Audit mode: [AUDIT MODE]
+- quick: a SHORT-format file is unchanged; for a FULL-format file print only the heading `### path`, `Production file:`,
+  `Scope:` and `Out-of-scope gaps:` (with `--base`), `Removals:`, `Untested behaviours:`, `No-test-needed:`, `Critical gate:`, `Total:`, `Tier:` and
+  `Findings:`; no `Evidence scope`, `Verification`, `Complexity`, per-Q `Score:` vector, `Top 3 gaps` or prose. Score every Q
+  anyway (the tier needs it). Each `Findings:` entry is one line `path:line - what`, naming its Q or AP id.
+- standard: the formats below as written.
+- deep: standard, plus the evidence for each Q = 0 and a fix recommendation for each finding.
 
 FOR AUTO TIER-D FILES, use SHORT format:
 ### [filename]
 Production file: [path or ORPHAN]
-Red flags: [AP13/AP14/AP16] -> AUTO TIER-D
+Red flags: [AUTO TIER-D AP ids] -> AUTO TIER-D
 Phantom mocks: [list mocked modules not called by production code, or "none"]
+Critical gate: [each of Q7 Q11 Q13 Q15 Q17 that is 0, path:line - why; or "none"]
+Removals: [whole file (<n> tests) - reason | the tests, each path:line - reason | none]
+No-test-needed: [production code classified NO-TEST-NEEDED, each path:line - kind; or "none"]
+Findings: [one line per red flag, critical-gate failure, removal, untested behaviour: path:line - what; QUICK too]
 Reason: [brief]
-Top 3 gaps: [brief]
+Top 3 gaps: [brief; Findings lists them all]
 
 FOR ALL OTHERS, use FULL format:
 ### [filename]
@@ -180,12 +234,15 @@ Verification: [command, cwd, run ID/artifact, exit/result summary, skips/unrun c
 Complexity: [THIN/STANDARD/COMPLEX] ([LOC] LOC, [N] branches)
 Red flags: ["none"]
 Phantom mocks: [list or "none"]
-Untested methods: [list of public methods with no test coverage, or "all covered"]
+Untested behaviours: [each production behaviour whose outcome no test asserts: path:line - the defect a test would catch; or "none"]
+No-test-needed: [production code classified NO-TEST-NEEDED, each path:line - kind; or "none"]
+Removals: [whole file (<n> tests) - reason | the tests, each path:line - reason | none]
 Score: Q1=[0/1] Q2=[0/1] ... Q25=[0/1]
 Anti-patterns: [AP IDs found, or "none"]
 Total: passed=[N], N/A=[N], out-of-scope=[N], applicable=[N], AP deduction=[N], adjusted=[N]/[applicable] ([%])
-Critical gate: Q7=[0/1] Q11=[0/1] Q13=[0/1] Q15=[0/1] Q17=[0/1] -> [PASS/FAIL]
+Critical gate: Q7=[0/1/N/A] Q11=[0/1/N/A] Q13=[0/1] Q15=[0/1] Q17=[0/1/N/A] -> [PASS/FAIL]
 Tier: [A/B/C/D]
+Findings: [one line per Q=0, AP, removal, untested behaviour: path:line - what; QUICK too]
 Top 3 gaps: [brief]
 
 OUTPUT LINE FORMAT (the orchestrator checks these lines by machine; a decorated line counts as
@@ -208,22 +265,26 @@ missing and the whole batch is thrown away):
   file count as missing. A `### ` heading that is a path NOT in the list ends the section above it.
 
 TIER CLASSIFICATION (derived from the percentage above — no separate count scale):
-  A (>= 82%, all critical gates = 1): No action needed
-  B (>= 53% and < 82%, all critical gates = 1): Fix gaps -- 2-5 targeted fixes
+  A (>= 82%, every applicable critical gate = 1): No action needed
+  B (>= 53% and < 82%, every applicable critical gate = 1): Fix gaps -- 2-5 targeted fixes
   C (< 53%, OR any critical gate = 0): Major rewrite needed
-  D (AUTO TIER-D red flag: AP13, AP16, or AP31 (committed `.only`/focus marker — it disables the REST of the suite while CI stays green, so it is the most destructive of the three)): Delete and rewrite from scratch
+  D (an AUTO TIER-D trigger from the pre-scan): Propose removing the tests (deleted only after the user confirms); rewrite only the tests that guard behaviour (TEST WORTH). AP31 alone: drop the focus marker and re-run
+
+  REMOVE share (TEST WORTH decides the tier, not the percentage alone):
+  - every test of the file is a REMOVE candidate: it guards no behaviour. Write `Removals: whole file (<n> tests) - <reason>` and
+    `Tier: C` (the line the orchestrator's gate needs; the report lists the file as a REMOVE file, ungraded). An AUTO
+    TIER-D trigger on it keeps it D (a D file is never a REMOVE file).
+  - more than a third of its tests are REMOVE candidates: Tier A is capped to B.
 
   A very low score without an auto red flag remains Tier C; D is the specified red-flag classification, not a second raw-count threshold.
 
-  A critical gate at 0 is a FLOOR (Tier C), not a ceiling. Previously it "capped at Tier B",
-  so a tautological suite scoring 16/17 landed in the same bucket as an honest 10/17 — and
-  test quality punished a critical failure LESS than code quality does (where critical = 0
-  is a hard FAIL). Now the two families agree.
+  A critical gate at 0 is a FLOOR: the file is Tier C, never B (an AUTO TIER-D trigger on the same
+  file makes it D). It is a critical-gate failure for the run verdict whatever tier the file lands in.
 
 IMPORTANT:
 - Read BOTH the test file AND its production file
 - Red flag pre-scan first
-- COVERAGE COMPLETENESS: List all public methods in production file. For each, check if test exercises it. Flag untested methods. Exclude control flow keywords, built-ins, SQL keywords. API endpoint exception: test calling client.get("/path") IS testing the handler. Page component exception: render(<Component />) IS testing the export. Re-export exception: only test functions DEFINED in the file, not re-exports.
+- BEHAVIOUR COVERAGE: list the production behaviours (TEST WORTH) and check each is exercised AND its outcome asserted; report the ones whose outcome no test asserts as Untested behaviours. Never list methods or files as such. API endpoint exception: a test calling client.get("/path") exercises the handler; it covers a behaviour only if it also asserts a response that would differ if that behaviour broke.
 - PHANTOM MOCK DETECTION: List all mocked modules in test. For each: does production code actually call it? Unused mock = phantom mock.
 - SUITE-AWARE MODE: Sibling test files for the same production file may supply Q7/Q11 evidence; name each contributing test and actual production branch. A helper test is not evidence for its caller unless it executes and asserts that caller behavior. Coverage/mutation claims require matching file/symbol and tree identity.
 - CHANGED-LINES SCOPE: a listed file whose production entry carries `changed lines: <ranges>` is
@@ -245,10 +306,10 @@ relevant to each file (its test command, a lint if configured), then record each
 exit/result and anything not run in that file's "Verification:" field. For ANY OTHER value —
 including "read-only reviewer, no shell", an empty value, or an unsubstituted
 `[VERIFICATION CONTEXT]` placeholder — treat this as read-only: record
-`Verification: not run (read-only reviewer)` for every FULL-format file (the SHORT/AUTO TIER-D
-format has no Verification field or Q scores); never claim a command ran if it was not run.
+`Verification: not run (read-only reviewer)` for every FULL-format file (in `Audit mode: quick` the field is not printed at all; the orchestrator writes `not collected (--quick)`) (the SHORT/AUTO TIER-D
+format has no Verification field and scores no Q; it lists the critical gates found at 0, or none); never claim a command ran if it was not run.
 
-In BOTH cases, score Q24/Q25 from an actual run, or from a cited artifact tied to this tree/HEAD
+In BOTH cases, once the Q24/Q25 trigger on its checklist line holds (else `N/A (no <artifact>)`), score it from an actual run, or from a cited artifact tied to this tree/HEAD
 (cite its path; the same freshness rule as Q21 above — commit/tree identity only, Q21's
 mutation-specific fields do not apply): a valid cited artifact scores 1 or 0 from its own content;
 no run and no valid artifact scores `N/A (no run artifact)`.
