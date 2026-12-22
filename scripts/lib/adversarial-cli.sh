@@ -252,8 +252,9 @@ Input:
                    The artifact records `context_files=` and each `context_file=`.
   --artifact PATH  Save review output + metadata to PATH for downstream gates. A run that exits 5
                    (no reviewable material) writes `REVIEW SKIPPED: <why>` there too, e.g.
-                   `REVIEW SKIPPED: below-min-words words=<n> min=<m>` (appended when the file already holds a pass, i.e. a `REVIEW BY:` line; not on --dry-run);
-                   it has no `REVIEW BY:` line
+                   `REVIEW SKIPPED: below-min-words words=<n> min=<m>` (not on --dry-run). It has no `REVIEW BY:` line and
+                   it starts a FRESH artifact: a file at PATH that already holds a pass (a `REVIEW BY:` line) is moved to
+                   `PATH.superseded-<utc>.<pid>` first, so the old reviewers are never proof for the new content
   --append-artifact [PATH]
                    Append this pass to an existing artifact instead of overwriting it
                    (use for sequential --rotate passes so pass 1 is not lost). Canonical
