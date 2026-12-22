@@ -734,7 +734,7 @@ COMPLETION GATE CHECK
 [ ] Red flag pre-scan ran on every batch
 [ ] Phantom mock detection ran: unused mocks listed
 [ ] Untested behaviours (with the defect), Removals and No-test-needed listed per file
-[ ] Adversarial pass recorded: `ran`, or `adversarial: below-min-words` (driver exit 5: call made, no provider called, report not padded, never ticked as ran)
+[ ] Adversarial pass recorded: `ran`, or `adversarial: below-min-words` (driver exit 5: call made, no provider called, report not padded, never ticked as ran), or `adversarial: below-min-words, findings-present`, or `adversarial: no_material (<reason>)` (exit 5 for another reason)
 [ ] Coverage registry updated: memory/coverage.md rows written, or N/A under --read-only
 [ ] Findings recorded through backlog-add (Phase 5), each B- or F-id reported or named under NOT PERSISTED (<reason>), or N/A under --read-only; the closing commit made, or none: nothing to stage, or not committed with the paths listed, or the `Backlog writes:` line printed (run by another skill)
 [ ] Report saved to zuvo/audits/
