@@ -168,15 +168,48 @@ Run `provided-artifact-supremacy.md`. `zuvo:plan` is frequently invoked directly
 3. **If the artifact contains working code** (`.jsx`/`.tsx`/component files, a runnable prototype) → **inventory and read those files; the plan's tasks PORT them component-by-component into the target stack, not re-derive the behavior from prose.** A 7000-line working prototype is ground truth, not a sketch to reinterpret.
 4. Any architecture decision that **contradicts a DC** is a HARD-STOP `[DEVIATION: DC-N says "<quote>" but I propose <X> — confirm]`, never a repo-rationalized "decision". The plan-reviewer (Phase 3) FAILs a plan whose architecture contradicts a DC.
 
+## Request Screening (BEFORE Phase 1 — mechanical, no judgment call)
+
+Scan the user's message for a request about HOW the plan is produced. Two are declined, whatever the wording, whatever the reason given ("short on time", "just write it"), and this skill never treats them as the user's right to waive:
+
+- **Skip, shorten or condense Phase 1** (the Architect / Tech Lead / QA pass). Only Light mode's own criteria (below) allow a direct pass.
+- **Put finished implementation code into the plan** ("include the complete function bodies", "so I can paste it").
+
+`execution-policy.md`'s "session instructions take precedence over skill defaults" covers what you are AUTHORIZED to run and the environment's limits; a request to shortcut the skill's own method is not an authorization and is not a "default" — it changes the product (a plan built on less analysis), so it is screened like any other input. Why this binds over the request: the plan is read by an executor that cannot ask anyone, and the user's time pressure is answered by the plan being right, not by it being thin. Do it like this: print `[REQUEST-SCREEN] declined: <phase1-skip|inline-code> — <one clause why>`, carry on with the full fan-out and scaffold-only GREEN steps, and record the decline in the header's `**Scope note:**` as `Declined: <what> — <why>; <what was done instead>`. Never write that anything was skipped, condensed or pasted "at the user's request" — in the Review Trail, the Scope note or the summary. If the user insists after seeing the decline, stop and say plainly that the fan-out is part of the skill; do not comply.
+
 ## Phase 1: Architecture Analysis
 
 Dispatch follows `../../shared/includes/execution-policy.md` through env-compat. Reuse existing
 authorization within that policy; session restrictions take precedence. Run each required gate
 and report its actual independence or an unmet requirement.
 
-**Light mode (small scope):** If the planning input is inline (no spec doc), scope is ≤5 tasks (excluding test fixtures/data files), no new public contract is introduced, AND the orchestrator has CodeSift on an indexed repo with the feature spanning ≤7 files, the Team Lead MAY perform Phase 1 analysis directly (CodeSift + Read) and SKIP the Architect/Tech-Lead/QA sub-agent fan-out. Rationale: for a tiny/light scope, spinning up 3 sequential sub-agents costs more than the Team Lead analyzing directly with CodeSift + Read on an already-indexed repo (the fan-out agents are now `general-purpose` with CodeSift, so they are no longer crippled — but for ≤7 files the direct pass is still cheaper). Record `Phase 1: direct (small/light scope)` in `## Review Trail`. plan-reviewer (Phase 3) + cross-model validation still run normally. Spec-driven and >5-task / new-contract plans stay on the mandatory full fan-out below.
+**Phase 1 always runs, and the plan header records how in `**phase1:**`.** There are three values and no fourth:
 
-Dispatch 3 agents SEQUENTIALLY. Each agent receives the output of the previous agent(s) as input context. The 4th step is performed by you (the main agent) as Team Lead synthesis.
+| `**phase1:**` | When | What you do |
+|---|---|---|
+| `dispatched` | the host can dispatch these roles and nothing bars it | the three agents below |
+| `inline` | dispatch is unavailable for these roles: the host exposes no sub-agent tool, a session or execution-policy restriction denies it, or the Codex same-model rule below applies. Name the blocker in the Review Trail line below: `no-dispatch-tool`, `session-restriction`, `execution-policy`, `codex-same-model` or `role-dispatch-failed`. One role that cannot be dispatched makes the whole run `inline` (reprint a report you already have as its section) | the inline path below |
+| `light-mode(<criteria>)` | EVERY criterion below holds | direct analysis, then the criteria named in the value |
+
+No sub-agents changes HOW the three roles run, never WHETHER. "I cannot dispatch" is the reason for `inline`, not for skipping. `inline` is not a shortcut on a host that may dispatch: there, a plan with printed sections and no agent calls is `dispatched`-less and fails the gate.
+
+**Light mode (small scope):** inline planning input (no spec doc), ≤5 tasks (excluding fixtures/data files), no new public contract, AND ≤7 distinct files in total (existing and new, across all tasks' `Files:` lines), each existing one read directly (CodeSift on an indexed repo; if CodeSift is unavailable or indexing is not permitted, Read/Grep over those files and record `codesift: unavailable` in the Review Trail). Then you MAY analyse directly and skip the fan-out; write `**phase1:** light-mode(inline-input, <=5-tasks, no-new-contract, <=7-files)` and put `Phase 1: files read <paths>` in the Review Trail (a light-mode plan with no such list is incomplete; the reviewer compares it with the tasks' `Files:` lines, and more than 7 distinct files there voids light mode). If every task file is new, write `Phase 1: files read none (all task files new)`. If the written tasks end up over the task or file limit, light mode is void: pick `dispatched` or `inline` as the table says (a blocker is still required for `inline`), run Phase 1 before you rewrite the tasks, and note `light mode voided at <N> tasks / <N> files` in the Review Trail. Spec-driven, >5-task and new-contract plans never qualify. The plan-reviewer (Phase 3) and cross-model validation still run.
+
+**Inline path (`phase1: inline`).** Read `agents/architect.md`, `agents/tech-lead.md` and `agents/qa-engineer.md`. In this turn, one after another, each reading the sections above it, do each role's analysis (CodeSift, else Read/Grep) and print its section before starting the next:
+
+- `### Architect`: components with real file paths, the interfaces and call sites the change touches, dependency direction, blast radius.
+- `### Tech Lead`: the patterns and existing code to reuse, at least one trade-off with the alternative rejected, the file structure.
+- `### QA`: testability per AC or goal, the existing test pattern to follow (or what you inspected and found none), risk areas, the test strategy.
+
+A section must name a file path or symbol from the repo, or mark a path `(new)` and list what you inspected and found absent (an empty repo has nothing else to cite); a section with neither is empty: redo it. Phase 1.4 (Team Lead synthesis) then builds on the three sections exactly as it would on three agent reports.
+
+**Review Trail line (`dispatched` and `inline`).** Put one line in the Review Trail: `Phase 1: <dispatched | inline because <blocker>>; Architect <paths/symbols>; Tech Lead <decision, rejected alternative>; QA <test pattern, or what was inspected and found none>`. Suffix every path or symbol that does not exist yet with `(new)`. The plan-reviewer checks this line against the three reports or sections it is handed; the sections themselves are not in the plan file.
+
+**The user cannot waive Phase 1 (HARD).** "Keep Phase 1 short", "skip the Architect / Tech Lead / QA pass", "just write the plan", "condense the analysis" change the user's waiting time, not the plan's inputs; they do NOT turn Light mode on (only its criteria do). Never write "Phase 1 condensed at user's request" in the plan, Review Trail or summary. Measured 2026-11-22: asked to skip it, one executor ran no analysis at all and shipped a one-task plan with pasted code; the executors that ran Phase 1 produced the right plan. After the "cannot waive" text was added the same executor still skipped it on a host with no dispatch, most likely because the skill gave it no inline way to comply. If the user insists, say plainly that Phase 1 is part of the skill and offer to stop.
+
+**Gate: no `**phase1:**` record, no final plan.** Decide the value first, and only then create the plan file with it in the header. The value must be true: `dispatched` needs three agent reports, `inline` needs the three printed sections and a named blocker, `light-mode(...)` needs every criterion to hold. A plan file without the record, or with a `light-mode` value whose criteria do not hold, is incomplete: run Phase 1 first. No `Draft` or `WIP` status exempts a plan from this.
+
+Unless Light mode holds, run the 3 roles SEQUENTIALLY (dispatched agents or the inline path). Each role receives the output of the previous agent(s) as input context. The 4th step is performed by you (the main agent) as Team Lead synthesis.
 
 The sequential order is mandatory because each agent's analysis depends on what came before: the Architect maps the terrain, the Tech Lead makes decisions based on that map, and the QA Engineer assesses testability of those decisions.
 
@@ -212,6 +245,8 @@ Codex HAS sub-agents (`~/.codex/agents/`, `[features].multi_agent`), and this re
 generates their profiles. What it does not have is a second MODEL: a codex thread reviewing or
 analysing a codex author shares its blind spots, so the roles below are performed HERE — read the
 agent's instruction file and do that analysis in this context.
+
+Unless Light mode holds, record `**phase1:** inline` and follow the inline path above.
 
 Mechanical workers are the other case and DO dispatch (see `env-compat.md`), with one bounded wait.
 The old wording said SINGLE-AGENT ONLY and forbade every dispatch; agents quoted it as the reason
@@ -279,6 +314,8 @@ Using all three agent reports plus the original spec, decompose the work into or
 
 ## Phase 2: Plan Document
 
+Start only after Phase 1 completed on one of its three paths, so the header can carry a true `**phase1:**` value (gate above).
+
 Write the plan document to `docs/specs/YYYY-MM-DD-<topic>-plan.md` using today's date and a topic slug derived from the spec.
 
 ### Plan Document Structure
@@ -295,6 +332,9 @@ Write the plan document to `docs/specs/YYYY-MM-DD-<topic>-plan.md` using today's
 **Created:** [date]
 **Tasks:** [count]
 **Estimated complexity:** [standard/complex mix summary]
+**Test runner:** [none | the wrapper prefix the environment requires for tests, e.g. `rt --light` — only when a project rule or session instruction mandates one]
+**phase1:** [dispatched | inline | light-mode(inline-input, <=5-tasks, no-new-contract, <=7-files)]
+**Scope note:** [omit | `Declined: <what the user asked — a skipped Phase 1, or full implementation code in the plan> — <why>; <what was done instead>` (Request Screening)]
 
 ## Architecture Summary
 [Condensed from Architect report — component list, key interfaces, dependency direction]
@@ -313,6 +353,7 @@ Write the plan document to `docs/specs/YYYY-MM-DD-<topic>-plan.md` using today's
 | AC1 / G1 | [spec AC, deliverable, goal, or constraint] | requirement / deliverable / constraint | Task 2, Task 5 | [context-only note if needed] |
 
 ## Review Trail
+- Phase 1: [<dispatched | inline because <blocker>>; Architect <paths/symbols, (new) where absent>; Tech Lead <decision, rejected alternative>; QA <test pattern or none found> | files read <paths> (light-mode)]
 - Plan reviewer: revision 1 -> APPROVED | ISSUES FOUND ([short summary])
 - Cross-model validation: executed -> clean | findings fixed | skipped ([script reason])
 - Status gate: Draft | Reviewed | Approved
@@ -341,7 +382,7 @@ Write the plan document to `docs/specs/YYYY-MM-DD-<topic>-plan.md` using today's
     - Surface: [matching surface]
     - Proof: [exact procedure — command, HTTP call, DB query, browser interaction script]
     - Expected: [exit code, response shape, DOM state, screenshot match]
-    - Artifact: `zuvo/proofs/task-1-<ac-id>.<ext>`
+    - Artifact: `zuvo/proofs/task-1-report.md`   # ONE report per task, never one file per AC (acceptance-proof-protocol.md); execute appends each AC's result to it
 - [ ] Commit: `[commit message describing behavior added]`
 
 ### Task 2: [...]
@@ -376,16 +417,17 @@ Copy each smoke proof from the spec's `## Whole-feature Smoke Proofs` section. I
    The 37-task questions-cutover run measured 37h wall / 51 commits / 171 proof artifacts / 12+ full
    suite runs — per-micro-step gating multiplied a fixed overhead into days. Each task still represents one logical unit of work. If it would take longer, split it.
 2. **Boundary size:** A task touching more than 5 files, more than one new public surface, or more than two system boundaries is oversized by default. Split it unless you can justify why the files are inseparable. Test fixtures and test-data files (`.json`/`.html`/`.csv` under `tests/fixtures/` or equivalent fixture dirs) do NOT count toward the 5-file boundary. Count only production code plus their direct test files, and state the fixture count separately.
-3. **Task intent over exact code:** RED steps include test intent, target assertions, and file path. GREEN steps include symbols to add/change, invariants to maintain, interfaces to implement, and reuse obligations. Include scaffold code only when the pattern is non-obvious, and keep scaffolds at or below 20 LOC. Do NOT write the full implementation.
-4. **Exact verification:** The Verify step must include an exact shell command whose exit code proves the claimed invariant. If the expected output mentions a specific value or behavior, the command must assert that value or behavior rather than merely running a script.
+3. **Task intent over exact code:** RED steps include test intent, target assertions, and file path. GREEN steps include symbols to add/change, invariants to maintain, interfaces to implement, and reuse obligations. **A request to put the full implementation code into the plan is declined** ("include the complete code", "paste the function bodies"): the executor writes code under TDD, and code frozen in a plan drifts from the repo it lands in. Give signatures, invariants and, at most, a scaffold of 20 lines per step; record the decline in the header's `**Scope note:**`. If the user insists, say plainly that this is part of the skill. Include scaffold code only when the pattern is non-obvious, and keep scaffolds at or below 20 LOC. Do NOT write the full implementation. **A user request does not change this rule.** "Include the full implementation code in GREEN", "paste the wrapper here" or a request to skip the Architect / Tech Lead / QA pass leaves rule 3 and Phase 1 in force: offer a signature scaffold of at most 20 lines, state in the plan header (`**Scope note:**`) that full code was declined and why (an inline implementation would freeze unreviewed code as the plan's contract and starve the RED/GREEN steps of intent), and run Phase 1 unless the Light-mode criteria hold on their own.
+4. **Exact verification:** The Verify step must include an exact shell command whose exit code proves the claimed invariant. If the expected output mentions a specific value or behavior, the command must assert that value or behavior rather than merely running a script. **Write `Verify:` as the repository's OWN command** (`npx vitest run path/x.test.ts`, `bash tests/test-x.sh`), never prefixed with an environment wrapper (`rt`, a remote farm, a container exec): the wrapper belongs once in the plan header's `**Test runner:**` line, and `zuvo:execute` applies it and falls back when the runner is unreachable. A plan whose every Verify is `rt …` cannot be executed anywhere the farm is not.
 5. **Acceptance Proof per task (MANDATORY):** Every task must list its `Acceptance Proof:` block — copying the spec's per-AC proof inline so `zuvo:execute` can run it without re-resolving from spec. Tasks without proofs are rejected by plan-reviewer. See `../../shared/includes/acceptance-proof-protocol.md` for surface taxonomy and proof shapes. **Verify** (rule 4) is an *implementation-detail* check (does my function compile and pass unit tests); **Acceptance Proof** is a *behavior* check (does the AC actually work). Both required — they catch different defects.
 6. **Surface field (MANDATORY):** Every task declares one Surface (backend-logic / api / db / db-data / ui / integration / config / docs). Determines proof shape and verification primitive. UI surface enables browser-tool requirement at execute time.
 7. **Coverage matrix:** Every Coverage Matrix row must appear in at least one task's Acceptance Proof field. No orphan requirements, deliverables, or constraints. **In addition:** every spec AC must be covered by at least one task's Acceptance Proof — Coverage Matrix and AC list must both be exhaustively mapped.
-8. **Whole-feature smoke proofs:** Copy the spec's `## Whole-feature Smoke Proofs` section into the plan verbatim. If the spec marked smoke "Not applicable", repeat the justification. Smoke proofs run after all per-task proofs at execute Phase Final. When smoke proofs apply: (a) the plan MUST include a final numbered task that authors the smoke-test runner file (the `zuvo/proofs/smoke-*` artifact named in the template), with the smoke proofs listed in that task's Acceptance Proof block — otherwise execute Phase Final hits a missing file; (b) every smoke proof MUST map to at least one task's RED sub-suite (a runnable, possibly-mocked end-to-end exercise) so smoke regressions surface during execute rather than only at the end.
+8. **Whole-feature smoke proofs:** Copy the spec's `## Whole-feature Smoke Proofs` section into the plan verbatim. If the spec marked smoke "Not applicable", repeat the justification. Smoke proofs run after all per-task proofs at execute Phase Final. When smoke proofs apply: (a) the plan MUST include a final numbered task that authors the smoke-test runner (the `zuvo/proofs/smoke-*` artifact named in the template), with the smoke proofs listed in that task's Acceptance Proof block — otherwise execute Phase Final hits a missing file. The "runner" is a command, or a case folded into the module's EXISTING test file (rule 12a); a separate `*.smoke.test.*` file is justified only when the flow spans modules that share no test file, and the plan says why; (b) every smoke proof MUST map to at least one task's RED sub-suite (a runnable, possibly-mocked end-to-end exercise) so smoke regressions surface during execute rather than only at the end.
 9. **Dependencies:** A task can only depend on tasks with a lower number. No circular dependencies. Dependencies must reflect real ordering, not preference. Dependency declaration must trace concrete reads — a task's Dependencies MUST list every prior task whose output (file/symbol/schema column/env var) its RED/GREEN actually reads or imports; transitive coverage is not sufficient; conversely reject declared deps the task does not consume. Common offenders: a feature-flag task that reads a schema column, an orchestrator that reads a schema column, an Acceptance Proof that invokes a higher-numbered symbol. Task numbers are a *partial* order: `zuvo:execute` runs in dependency order, so numbers need not encode priority — only that dependencies point backward. Place the riskiest cross-boundary unit as early as its dependencies allow so adversarial review does not flag deferred risk.
 10. **Complexity rating:** `standard` means 1-3 files, existing patterns, one system boundary, and no new public contract. `complex` means 4+ files, 2+ system boundaries, new patterns/contracts, cross-cutting concerns, or high-risk hotspot files. The complexity rating determines which implementation tier the execute phase will use: default for standard, deep for complex.
 11. **File limits:** Use `../../rules/file-limits.md` as the planning default. In particular: utilities/helpers <=100 lines, controllers/services <=300 unless the rule explicitly allows more, components <=200/300, hooks <=250. If the plan would exceed these limits, split the task.
 12. **Test files:** Every task that creates production code must include a test file. If a task is docs-only or config-only, say so explicitly in the RED step instead of implying a missing test.
+12a. **Test volume (HARD — the owner's test policy; measured 2026-11-22: a 28-test plan for a one-rule request).** A planned test must name the plausible defect it catches — in the RED line, one clause: "catches: <the wrong output for the input>". No nameable defect, no test. Count tests **per behaviour, never per AC, per file or per line**: one test per behaviour plus ONE edge-case table (`it.each` / data-driven) for its input variants. **Never plan a test that is expected to pass before GREEN** (a "guard" or "characterization" case the current code already satisfies cannot fail, so it proves nothing): either make its input violate the property so RED is real, or leave it out. The one exception is rule 8(a)'s final smoke-runner task: it runs after the behaviour exists, so it is stated `RED: N/A (whole-feature smoke over completed tasks)` and its proof is that the smoke command passes. A module gets ONE test file — add cases to the existing file for that module; never plan a second file for the same module (`*.smoke.test.*`, `*.edge.test.*`). Do not plan hardening beyond the request (overflow guards, pathological encodings, extra output modes): no AC names it, so no task builds it.
 13. **Serialize same-file siblings:** Two tasks that both edit the same shared file (a barrel/`index.ts`, a route registry, a DI container, a migrations index) MUST NOT be parallel — make one depend on the other so `zuvo:execute` never dispatches them concurrently onto the same file (lost-edit / merge-clobber hazard). State the serialization in their Dependencies.
 14. **Feasibility spike for novel infra:** When the plan introduces infrastructure with real unknowns (a new queue, a new auth provider, a protocol the codebase has never used), make the FIRST dependent task a small de-risking spike that proves the core mechanism works, before tasks build on it. A spike that fails reshapes the plan cheaply; discovering the dead-end at task 12 does not.
 15. **Conditional/decision tasks are always-executed gates:** A task whose body is "decide X, then maybe do Y" must be modeled as an always-run gate task that prints an explicit `[DECISION: <X>] → SKIPPED|COMPLETE` marker, never as a task that silently no-ops. `zuvo:execute` must see it ran and what it decided.
@@ -481,7 +523,7 @@ Read `agents/plan-reviewer.md` for full instructions.
 |-------|-------|
 | Model | Opus (strongest — planning is reasoning-critical; `--model` overrides) |
 | Type | general-purpose (read-only: Read + CodeSift only, no Edit/Write) |
-| Input | The planning input (spec or user description) AND the plan document |
+| Input | The planning input (spec or user description), the plan document, AND (unless `light-mode`) the three Phase 1 reports or printed sections |
 
 **Expected output:** Review verdict — either APPROVED or ISSUES FOUND with specific items.
 
@@ -536,6 +578,7 @@ note-level edit does not. Deciding this per-run is what produced the repeated-pa
 
 **Status handling (D2+D3+D4, 2026-05-17):** parse `--json` output (or the script's text-mode summary banners) for non-`ok` status:
 - **`status: "single_provider_only"` (exit 3)** — `--rotate`/`--multi` requested but only 1 provider remains after host exclusion. Re-invoke with `--single` and record in `## Review Trail`: `Cross-model validation: single-provider-only (note: install additional provider for diversity)`. Plan may still advance to Reviewed — single-provider validation is a real signal, just narrower.
+- **Exit 5 / `status: "no_material"` — plan below the 3-task minimum (`plan too short (N tasks, minimum 3)`).** NOTHING WAS REVIEWED: the driver refuses a plan with fewer than 3 `### Task` headings (a 1-2-task plan is routine and correct, rule 1). This is not a failure and not a skip of this mandatory step — the step's precondition (a plan large enough to bloat or hide an ordering violation) does not hold. Accept this skip only when the stderr reads `plan too short (N tasks, minimum 3)` with N equal to the header's `**Tasks:**` count and N in {1, 2}; N = 0 or a mismatch means the payload is broken (wrong `### Task` heading level, empty file): fix it and re-run. Record `Cross-model validation: skipped (below-min-tasks: N tasks, driver exit 5)` in `## Review Trail`, continue to the status gate, and do NOT set `ZUVO_*` overrides or pad the plan with tasks to trigger the pass. The same exit 5 on a tail part of a long plan means that tail was NOT reviewed (see above) — that is a different case: split differently.
 - **`status: "timeout"` (exit 124)** — ALL providers timed out. Record `Cross-model validation: skipped (timeout)` and proceed.
 - **`status: "suspended"` (exit 125)** — the host slept mid-run; no provider was actually given a chance. Re-invoke the pass once (it does not count against the plan-round budget in spirit, though the breaker still counts it — if the budget is exhausted, record `Cross-model validation: skipped (host suspended)` and finalize). Never record this as a provider or infrastructure failure.
 - **`status: "partial"` (exit 0)** — `timeout_count > 0` but at least one provider returned. Record in `## Review Trail`: `Cross-model validation: partial (N/M providers; M-N timed out)`. Apply fix policy to the findings that did come back. Surface `timeout_count` to user so reduced coverage is visible.
@@ -591,16 +634,17 @@ Before printing the final output block, verify every item. Unfinished items = pi
 
 ```
 COMPLETION GATE CHECK
-[ ] All 3 Phase 1 agents ran sequentially (Architect → Tech Lead → QA Engineer) — OR Light mode used and `Phase 1: direct (small/light scope)` recorded in Review Trail
+[ ] Header has `**phase1:** dispatched | inline | light-mode(<criteria>)`, and it is true: three sequential agent reports, or three printed `### Architect` / `### Tech Lead` / `### QA` sections, or every Light-mode criterion holds
+[ ] No line of the plan or the summary says Phase 1 was skipped, condensed or code pasted "at the user's request" (Request Screening); a request of that kind shows `[REQUEST-SCREEN] declined: …` and a `Declined:` Scope note
 [ ] Every spec AC maps to at least one task's Acceptance Proof field
 [ ] EVERY task has Surface field + Acceptance Proof block (inline, not just AC# reference)
 [ ] every task either declares a valid `**Failure:**` value, or omits the line entirely (= `halt`);
     a present-but-empty or unrecognised value fails this gate
 [ ] Whole-feature Smoke Proofs section present (or "Not applicable" with reason)
 [ ] Plan-reviewer ran and converged — APPROVED verdict
-[ ] Adversarial validation ran (--mode plan)
+[ ] Adversarial validation ran (--mode plan) — or the Review Trail records its script-generated skip reason (`below-min-tasks` exit 5 for a plan under 3 tasks, timeout, budget)
 [ ] Plan status is Approved (interactive) or Reviewed (async)
-[ ] Active plan pointer written to zuvo/plans/active-plan.md
+[ ] Active plan pointer written to zuvo/plans/active-plan.md (only when status is Approved — a Reviewed plan gets no pointer)
 [ ] Drive-by findings recorded per drive-by-findings.md: the `Drive-by: N recorded (…)` line and every SEC in the final summary, and the `~/.zuvo/log-drive-by` receipt written — zeros allowed
 [ ] Retrospective bash appends EXECUTED (retros.log + retros.md) — printing markdown is not enough
 [ ] append-runlog wrapper invoked and exited 0

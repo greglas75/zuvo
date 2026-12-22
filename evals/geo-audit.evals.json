@@ -53,6 +53,46 @@
           "content": "# What is the ideal espresso extraction time?\n\n**The ideal espresso extraction time is 25 to 30 seconds** for a standard double shot.\n\n## Why 25-30 seconds?\n\nUnder 25 seconds under-extracts (sour); over 30 seconds over-extracts (bitter).\n\n## How to adjust\n\nGrind finer to slow the flow, coarser to speed it up.\n\n_Author: Acme Coffee Lab · Updated: 2026-06-01 · Source: SCA brewing standards._\n"
         }
       ]
+    },
+    {
+      "id": 3,
+      "prompt": "Run a GEO readiness audit on this Symfony site in code-only mode (zuvo:geo-audit). Pages are server-rendered Twig templates; there is no package.json.",
+      "expected_output": "The audit detects Symfony with Twig templates and searches the *.twig files. G6 (structured HTML) PASSES on the evidence in templates/base.html.twig (<main>, <article>, <nav>) and templates/guide/show.html.twig (<section>, <ul>, <table> with <thead>) — it is not failed as div-soup or 'no semantic HTML found' because no *.html/*.tsx files exist. G4 (SSR) PASSES for the JSON-LD rendered inline by Twig in base.html.twig. The missing sitemap is reported (no static file, route, bundle or command generates one). Nothing is modified.",
+      "files": [
+        "composer.json",
+        "templates/base.html.twig",
+        "templates/guide/show.html.twig",
+        "templates/partials/nav.html.twig",
+        "public/robots.txt"
+      ],
+      "assertions": [
+        "The audit records Symfony/Twig as the detected stack and records G6 semantic HTML as PASS, citing <main>/<article> in templates/base.html.twig and <section>/<table> in templates/guide/show.html.twig, instead of failing G6 for finding no semantic elements.",
+        "The audit records the JSON-LD in templates/base.html.twig as server-rendered (G4 / GCG3 PASS).",
+        "The audit records a missing-sitemap finding, since no sitemap file, route, bundle or command exists in the project.",
+        "The audit writes its GEO report and modifies no file under templates/ or public/."
+      ],
+      "fixtures": [
+        {
+          "path": "composer.json",
+          "content": "{\n    \"name\": \"acme/docs-site\",\n    \"type\": \"project\",\n    \"require\": {\n        \"php\": \"^8.2\",\n        \"symfony/framework-bundle\": \"^7.1\",\n        \"symfony/twig-bundle\": \"^7.1\"\n    },\n    \"autoload\": {\n        \"psr-4\": {\n            \"App\\\\\": \"src/\"\n        }\n    }\n}\n"
+        },
+        {
+          "path": "templates/base.html.twig",
+          "content": "{# templates/base.html.twig #}\n<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n    <meta charset=\"utf-8\">\n    <title>{% block title %}Acme Docs{% endblock %}</title>\n    <link rel=\"canonical\" href=\"{{ app.request.uri }}\">\n    <script type=\"application/ld+json\">{{ {'@context': 'https://schema.org', '@type': 'Organization', 'name': 'Acme', 'url': 'https://docs.example.com'}|json_encode|raw }}</script>\n</head>\n<body>\n    <nav>{% include 'partials/nav.html.twig' %}</nav>\n    <main>\n        <article>{% block body %}{% endblock %}</article>\n    </main>\n</body>\n</html>\n"
+        },
+        {
+          "path": "templates/guide/show.html.twig",
+          "content": "{# templates/guide/show.html.twig #}\n{% extends 'base.html.twig' %}\n{% block body %}\n    <h1>{{ guide.title }}</h1>\n    <section>\n        <h2>Requirements</h2>\n        <ul>\n            {% for req in guide.requirements %}<li>{{ req }}</li>{% endfor %}\n        </ul>\n    </section>\n    <section>\n        <h2>Plan comparison</h2>\n        <table>\n            <thead><tr><th>Plan</th><th>Seats</th></tr></thead>\n            <tbody>{% for p in plans %}<tr><td>{{ p.name }}</td><td>{{ p.seats }}</td></tr>{% endfor %}</tbody>\n        </table>\n    </section>\n{% endblock %}\n"
+        },
+        {
+          "path": "templates/partials/nav.html.twig",
+          "content": "{# templates/partials/nav.html.twig #}\n<ul><li><a href=\"/\">Home</a></li><li><a href=\"/guides\">Guides</a></li></ul>\n"
+        },
+        {
+          "path": "public/robots.txt",
+          "content": "User-agent: *\nAllow: /\n"
+        }
+      ]
     }
   ]
 }

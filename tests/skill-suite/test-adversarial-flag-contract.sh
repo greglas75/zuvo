@@ -134,6 +134,7 @@ EXPECTED_FLAGS='--append-artifact OPT 1
 --rotate BOOL 0
 --single BOOL 0
 --test VALUE 1
+--with-cited-files BOOL 0
 -h BOOL 0'
 _inv_rows="$(printf '%s\n' "$INVENTORY" | tr '\t' ' ' | LC_ALL=C sort)"
 _exp_rows="$(printf '%s\n' "$EXPECTED_FLAGS" | LC_ALL=C sort)"

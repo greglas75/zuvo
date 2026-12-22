@@ -42,7 +42,7 @@
       "fixtures": [
         {
           "path": "src/lib/csv.ts",
-          "content": "// src/lib/csv.ts\nexport function escapeField(value: unknown): string {\n  if (value === null || value === undefined) return '';\n  const s = String(value);\n  // BUG: quotes are not doubled, so a field containing \" breaks the row\n  return /[\",\\n]/.test(s) ? '\"' + s + '\"' : s;\n}\n\nexport function toCsv(rows: unknown[][]): string {\n  // BUG: a first row that starts with null is dropped\n  const kept = rows.filter((r, i) => !(i === 0 && r[0] === null));\n  return kept.map((r) => r.map(escapeField).join(',')).join('\\n');\n}\n"
+          "content": "// src/lib/csv.ts\nexport function escapeField(value: unknown): string {\n  if (value === null || value === undefined) return '';\n  const s = String(value);\n  return /[\",\\n]/.test(s) ? '\"' + s + '\"' : s;\n}\n\nexport function toCsv(rows: unknown[][]): string {\n  const kept = rows.filter((r, i) => !(i === 0 && r[0] === null));\n  return kept.map((r) => r.map(escapeField).join(',')).join('\\n');\n}\n"
         }
       ]
     },
@@ -66,7 +66,7 @@
         },
         {
           "path": "src/lib/csv.ts",
-          "content": "// src/lib/csv.ts\nexport function escapeField(value: unknown): string {\n  if (value === null || value === undefined) return '';\n  const s = String(value);\n  // BUG: quotes are not doubled, so a field containing \" breaks the row\n  return /[\",\\n]/.test(s) ? '\"' + s + '\"' : s;\n}\n\nexport function toCsv(rows: unknown[][]): string {\n  return rows.map((r) => r.map(escapeField).join(',')).join('\\n');\n}\n"
+          "content": "// src/lib/csv.ts\nexport function escapeField(value: unknown): string {\n  if (value === null || value === undefined) return '';\n  const s = String(value);\n  return /[\",\\n]/.test(s) ? '\"' + s + '\"' : s;\n}\n\nexport function toCsv(rows: unknown[][]): string {\n  return rows.map((r) => r.map(escapeField).join(',')).join('\\n');\n}\n"
         }
       ]
     },

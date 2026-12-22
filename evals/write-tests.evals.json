@@ -16,7 +16,7 @@
       "fixtures": [
         {
           "path": "src/utils/pagination.ts",
-          "content": "// src/utils/pagination.ts\nexport interface PageBounds {\n  start: number;\n  end: number;\n}\n\n// Callers pass 1-indexed page numbers (page 1 is the first page).\n// BUG: start = page * pageSize makes page 1 -> start 10 (with pageSize 10),\n// silently dropping the first page of results in production.\nexport function getPageBounds(page: number, pageSize: number): PageBounds {\n  const start = page * pageSize;\n  const end = start + pageSize;\n  return { start, end };\n}\n\nexport function paginate<T>(items: T[], page: number, pageSize: number): T[] {\n  const { start, end } = getPageBounds(page, pageSize);\n  return items.slice(start, end);\n}\n"
+          "content": "// src/utils/pagination.ts\nexport interface PageBounds {\n  start: number;\n  end: number;\n}\n\n// Callers pass 1-indexed page numbers (page 1 is the first page).\nexport function getPageBounds(page: number, pageSize: number): PageBounds {\n  const start = page * pageSize;\n  const end = start + pageSize;\n  return { start, end };\n}\n\nexport function paginate<T>(items: T[], page: number, pageSize: number): T[] {\n  const { start, end } = getPageBounds(page, pageSize);\n  return items.slice(start, end);\n}\n"
         }
       ]
     },

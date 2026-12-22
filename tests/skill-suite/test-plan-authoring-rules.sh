@@ -445,6 +445,47 @@ else
   fi
 fi
 
+# ══ Phase 1 record on single-agent hosts (D5) ═══════════════════════════════
+# Regression: Codex Sol skipped the Architect / Tech Lead / QA pass ("condensed at the
+# user's request") because a host without dispatch had no concrete inline path. The skill
+# must (1) name the three allowed `**phase1:**` values, (2) carry the field in the plan
+# header template, (3) check it in the completion gate, (4) give the inline path its three
+# labelled sections, and (5) forbid writing a plan without the record.
+echo "---- phase1 record (D5) ----"
+P1_PHASE="$(awk '/^## Phase 1: Architecture Analysis/{f=1;next} f && /^## /{exit} f{print}' "$FILE")"
+P1_TMPL="$(awk '/^### Plan Document Structure/{s=1} s && /^```markdown/{f=1;next} f && (/^## Architecture Summary/ || /^```$/){exit} f{print}' "$FILE")"
+for tok in '`dispatched`' '`inline`' '`light-mode(<criteria>)`' '`### Architect`' '`### Tech Lead`' '`### QA`' 'no `**phase1:**` record, no final plan' 'Phase 1: files read'; do
+  if printf '%s\n' "$P1_PHASE" | grep -qF -- "$tok"; then
+    pass "(P1-a) Phase 1 section carries [$tok]"
+  else
+    bad "(P1-a) Phase 1 section is missing [$tok] — a host without dispatch has no inline path"
+  fi
+done
+if printf '%s\n' "$P1_TMPL" | grep -q '^\*\*phase1:\*\* \['; then
+  pass "(P1-b) plan header template has a **phase1:** line"
+else
+  bad "(P1-b) plan header template has no **phase1:** line"
+fi
+if printf '%s\n' "$GATE" | grep -qF '`**phase1:** dispatched | inline | light-mode(<criteria>)`'; then
+  pass "(P1-c) Completion Gate Check requires the **phase1:** record"
+else
+  bad "(P1-c) Completion Gate Check does not require the **phase1:** record"
+fi
+
+if grep -qF 'a missing record is a FAIL (Phase 1 was skipped)' "$ROOT/skills/plan/agents/plan-reviewer.md"; then
+  pass "(P1-d) plan-reviewer fails a plan with no **phase1:** record"
+else
+  bad "(P1-d) plan-reviewer has no **phase1:** check — a skipped Phase 1 reaches Reviewed unchallenged"
+fi
+
+# Regression: a voided light mode was routed to `inline` unconditionally, which the reviewer
+# fails on a host that may dispatch and which has no legal blocker.
+if printf '%s\n' "$P1_PHASE" | grep -qF 'light mode is void: pick `dispatched` or `inline` as the table says'; then
+  pass "(P1-e) a voided light mode returns to the normal Phase 1 choice, not straight to inline"
+else
+  bad "(P1-e) voided light mode has no route back to dispatched/inline-with-blocker"
+fi
+
 echo "----"
 if [ "$fail" -eq 0 ]; then
   echo "ALL PASSED"

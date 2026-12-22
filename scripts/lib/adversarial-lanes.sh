@@ -153,7 +153,8 @@ codex_cli_guard() {
 # MARGINAL coverage — defects no other model in the set finds — not raw finding counts:
 #
 #   gpt-6-sol  / none    93% precision, 38 REAL, 5 NEW, 33s, $0.042 per new defect  <- primary until 2026-10-29
-#   (codex-5.3 now runs gpt-6.1-terra / low: 97%, +4, ~14 s — see model-registry.sh)
+#   (codex-5.3 / gpt-terra ran gpt-6.1-terra / low 2026-10-29..12-05: 97%, +4, ~14 s; now gpt-6.2-sol / medium:
+#    99%, +18, ~37 s on the 2026-11-30 bench, where sol62/low gave +14 — see model-registry.sh)
 #   gpt-6-luna / medium  82% precision, 14 REAL, 2 NEW, 32s, $0.008 per new defect  <- alt
 #   gpt-5.6-sol (the previous primary) costs $4/$20 per 1M — twice gpt-6-sol, for less.
 #
@@ -164,14 +165,14 @@ codex_cli_guard() {
 # runner_ready FIRST, before the model is chosen: without the runner nothing below can run, and the
 # lane's failure must be the named no-runner error, not whatever choosing a model says first.
 run_codex_54() {
-  runner_ready "codex-5.4" || return 2
-  run_codex "$(codex_cli_guard "$(lane_model codex-5.4)" ZUVO_MODEL_CODEX_ALT)" \
-            "codex-5.4" "${ZUVO_CODEX_EFFORT_ALT:-${ZUVO_CODEX_EFFORT:-medium}}"
+  runner_ready "gpt-luna" || return 2
+  run_codex "$(codex_cli_guard "$(lane_model gpt-luna)" ZUVO_MODEL_CODEX_ALT)" \
+            "gpt-luna" "${ZUVO_CODEX_EFFORT_ALT:-${ZUVO_CODEX_EFFORT:-medium}}"
 }
 run_codex_53() {
-  runner_ready "codex-5.3" || return 2
-  run_codex "$(codex_cli_guard "$(lane_model codex-5.3)" ZUVO_MODEL_CODEX_53)" \
-            "codex-5.3" "${ZUVO_CODEX_EFFORT_PRIMARY:-${ZUVO_CODEX_EFFORT:-low}}"
+  runner_ready "gpt-terra" || return 2
+  run_codex "$(codex_cli_guard "$(lane_model gpt-terra)" ZUVO_MODEL_CODEX_53)" \
+            "gpt-terra" "${ZUVO_CODEX_EFFORT_PRIMARY:-${ZUVO_CODEX_EFFORT:-medium}}"
 }
 
 # claude_lane_note — the claude lane reviews with Sonnet by DEFAULT, not by proof (CLAUDE_MODEL unset, or an
@@ -324,7 +325,7 @@ _agy_on_cooldown() {   # 0 = still cooling down
   # Another account than the one that hit the quota (or a stop written before stops named one): not ours.
   now_who="$(_agy_account)"
   if [[ -n "$now_who" && "$now_who" != "${who:-}" ]]; then
-    echo "  NOTE: agy: the quota stop for '$1' belongs to ${who:-an earlier login}, not $now_who — ignored" >&2
+    echo "  NOTE: gemini: the quota stop for '$1' belongs to ${who:-an earlier login}, not $now_who — ignored" >&2
     return 1
   fi
   return 0
@@ -461,8 +462,8 @@ $result"
 # the body, one line, above the findings.
 _agy_emit() {   # $1 = model used, $2 = primary
   if [[ "$1" != "$2" ]]; then
-    echo "[agy] fallback model: $1 (primary '$2' is out of quota)"
-    echo "  NOTE: agy answered on fallback model '$1'" >&2
+    echo "[gemini] fallback model: $1 (primary '$2' is out of quota)"
+    echo "  NOTE: gemini answered on fallback model '$1'" >&2
   fi
   cat "$_AGY_BODY_FILE"
 }
@@ -486,10 +487,10 @@ _agy_rotate_account() {
   (( cap >= 5 )) || return 1
   before="$(_agy_account)"
   timeout "$cap" bash -c "$cmd" </dev/null >/dev/null 2>&1 \
-    || echo "  NOTE: agy: account rotation ($cmd) did not finish cleanly within ${cap}s" >&2
+    || echo "  NOTE: gemini: account rotation ($cmd) did not finish cleanly within ${cap}s" >&2
   after="$(_agy_account)"
   [[ -n "$after" && "$after" != "$before" ]] || return 1
-  echo "  NOTE: agy: ${before:-the live account} is out of quota — switched to $after (cswap agy)" >&2
+  echo "  NOTE: gemini: ${before:-the live account} is out of quota — switched to $after (cswap agy)" >&2
   return 0
 }
 
@@ -504,20 +505,31 @@ run_agy() {
   local primary fallback m attempted=0 cooled=0 cd t0=$SECONDS left tried_primary=0
   _AGY_CLASS=""
   local _AGY_ROTATED=""   # one account switch per lane call
-  primary="$(lane_model agy)"
+  primary="$(agy_pick_model)"   # the pin, else this run's draw from the pool (agy_model_pool)
   fallback="${ZUVO_AGY_FALLBACK_MODEL-${ZUVO_MODEL_AGY_FALLBACK-}}"
+  # Unpinned and the drawn model is cooling — a stop that started during this run (the draw skips models already
+  # cooling, unless every pool model was): another pool model that is not, before an account switch or the
+  # fallback — the quota stop is per model. The row names the one that ran, so the next run that draws it reads it.
+  if [[ -z "$(agy_pinned_model)" ]] && _agy_on_cooldown "$primary" 2>/dev/null; then
+    while IFS= read -r m; do
+      if [[ "$m" != "$primary" ]] && ! _agy_on_cooldown "$m" 2>/dev/null; then
+        echo "  NOTE: gemini model '$primary' is on quota cooldown — this call runs the pool's '$m'" >&2
+        primary="$m"; break
+      fi
+    done < <(agy_model_pool)
+  fi
   # The primary is spent on the live account: another stored account first, the fallback model only after.
   if [[ -z "${_AGY_ROTATED:-}" ]] && _agy_on_cooldown "$primary" 2>/dev/null; then
     _AGY_ROTATED=1; _agy_rotate_account || true
   fi
   # The effort column describes the model in the row's model column, and only once that model was tried.
-  record_lane_effort agy ""
+  record_lane_effort gemini ""
 
   for m in "$primary" "$fallback"; do
     [[ -n "$m" ]] || continue
     [[ "$attempted" -gt 0 && "$m" == "$primary" ]] && continue
     if _agy_on_cooldown "$m"; then
-      echo "  NOTE: agy model '$m' is on quota cooldown — skipping without spending its timeout" >&2
+      echo "  NOTE: gemini model '$m' is on quota cooldown — skipping without spending its timeout" >&2
       cooled=1
       continue
     fi
@@ -527,17 +539,17 @@ run_agy() {
       left=$(( PROVIDER_TIMEOUT - (SECONDS - t0) ))
       # Nothing left (a stalled ZUVO_HOME, a suspend): a timeout — passed on, `timeout 0` means no limit.
       if [[ "$left" -lt 1 ]]; then
-        echo "  WARN: agy timed out — nothing left of the lane's ${PROVIDER_TIMEOUT}s before '$m' could start" >&2
+        echo "  WARN: gemini timed out — nothing left of the lane's ${PROVIDER_TIMEOUT}s before '$m' could start" >&2
         printf '%s' "$primary" > "$JSON_TMPDIR/agy-effective-model" 2>/dev/null || true
         return 124
       fi
     elif ! left="$(_ar_lane_budget "$t0")"; then
-      echo "  NOTE: agy fallback '$m' not started — $(( PROVIDER_TIMEOUT - (SECONDS - t0) ))s left of the lane's ${PROVIDER_TIMEOUT}s" >&2
+      echo "  NOTE: gemini fallback '$m' not started — $(( PROVIDER_TIMEOUT - (SECONDS - t0) ))s left of the lane's ${PROVIDER_TIMEOUT}s" >&2
       break
     fi
     attempted=$((attempted + 1))
     printf '%s' "$m" > "$JSON_TMPDIR/agy-effective-model" 2>/dev/null || true
-    record_lane_effort agy "$(effort_in_model_name "$m")"
+    record_lane_effort gemini "$(effort_in_model_name "$m")"
     [[ "$m" == "$primary" ]] && tried_primary=1
     if PROVIDER_TIMEOUT="$left" _agy_attempt "$m"; then
       _agy_emit "$m" "$primary"
@@ -546,7 +558,7 @@ run_agy() {
     case "$_AGY_CLASS" in
       transient)
         # Fast-failing infrastructure, not the model. One retry, no timeout window reopened.
-        echo "  NOTE: agy transient error on '$m' — one retry: $(printf '%s' "$_AGY_ERR_TEXT" | _ar_quote_line first -)" >&2
+        echo "  NOTE: gemini transient error on '$m' — one retry: $(printf '%s' "$_AGY_ERR_TEXT" | _ar_quote_line first -)" >&2
         sleep 2
         if left="$(_ar_lane_budget "$t0")"; then
           if PROVIDER_TIMEOUT="$left" _agy_attempt "$m"; then
@@ -554,11 +566,11 @@ run_agy() {
             return 0
           fi
         else
-          echo "  NOTE: agy retry on '$m' not started — too little left of the lane's ${PROVIDER_TIMEOUT}s" >&2
+          echo "  NOTE: gemini retry on '$m' not started — too little left of the lane's ${PROVIDER_TIMEOUT}s" >&2
         fi
         ;;
       timeout)
-        echo "  WARN: agy timed out after ${left}s on '$m'" >&2
+        echo "  WARN: gemini timed out after ${left}s on '$m'" >&2
         printf '%s' "$primary" > "$JSON_TMPDIR/agy-effective-model" 2>/dev/null || true   # see the end
         return 124 ;;
     esac
@@ -568,7 +580,7 @@ run_agy() {
       # to stop every chunk of every run paying ~160s to rediscover the same exhaustion.
       [[ -n "$cd" ]] || cd="$(ar_env_int ZUVO_AGY_SILENT_COOLDOWN 3600)"
       _agy_start_cooldown "$m" "$cd"
-      echo "  WARN: agy model '$m' is out of quota — cooling it down for $((cd / 60)) min" >&2
+      echo "  WARN: gemini model '$m' is out of quota — cooling it down for $((cd / 60)) min" >&2
       if [[ "$m" == "$primary" && -z "${_AGY_ROTATED:-}" ]] && _ar_lane_budget "$t0" >/dev/null; then
         _AGY_ROTATED=1
         if _agy_rotate_account && left="$(_ar_lane_budget "$t0")"; then
@@ -585,17 +597,17 @@ run_agy() {
         fi
       fi
     else
-      echo "  WARN: agy failed on '$m': $(printf '%s' "$_AGY_ERR_TEXT" | _ar_quote_line first -)" >&2
+      echo "  WARN: gemini failed on '$m': $(printf '%s' "$_AGY_ERR_TEXT" | _ar_quote_line first -)" >&2
     fi
   done
 
   [[ "$attempted" -eq 0 && "$cooled" -eq 1 ]] && \
-    echo "  WARN: agy skipped — every configured model is on quota cooldown" >&2
+    echo "  WARN: gemini skipped — every configured model is on quota cooldown" >&2
   # A lane that answered on NO model is recorded under its configured model — the one the bench looks up
   # before the run — so a lane whose models all fail is benched.
   printf '%s' "$primary" > "$JSON_TMPDIR/agy-effective-model" 2>/dev/null || true
-  if [[ "$tried_primary" -eq 1 ]]; then record_lane_effort agy "$(effort_in_model_name "$primary")"
-  else record_lane_effort agy ""; fi
+  if [[ "$tried_primary" -eq 1 ]]; then record_lane_effort gemini "$(effort_in_model_name "$primary")"
+  else record_lane_effort gemini ""; fi
   return 1
 }
 
