@@ -703,7 +703,7 @@ if _ck_should_chunk; then
     if [[ "$_ck_ok" -eq "$_ck_n" && -z "${INPUT_OMITTED:-}" && -s "$_ck_dir/full-scope" ]]; then
       # Only the complete set covers a file split across parts. Put the group
       # evidence in the first header while keeping each part's own input ID.
-      if ! { { head -n 1 "$merged" && cat "$_ck_dir/full-scope" && tail -n +2 "$merged"; } > "$merged.all" &&
+      if ! { { head -n 4 "$merged" && cat "$_ck_dir/full-scope" && tail -n +5 "$merged"; } > "$merged.all" &&
              mv -f "$merged.all" "$merged"; }; then
         _ar_unlock "$ARTIFACT_PATH.lock"; return 1
       fi
@@ -808,11 +808,24 @@ if _ck_should_chunk; then
     _ck_stop
     exit "$2"
   }
+  _ck_check_interrupt() {
+    local at signal
+    if [[ -f "$_ck_dir/interrupted" ]] && read -r at signal < "$_ck_dir/interrupted"; then
+      _ck_interrupted "$at" "$signal"
+    fi
+  }
   # _ck_collect — wait for the oldest uncollected part, print it, count its exit code.
   _ck_collect() {
     local j=$_ck_next p="${_ck_pids[$_ck_next]:-}" crc=0
     _ck_next=$((_ck_next + 1))
     [[ -n "$p" ]] || return 0   # not started (deadline): already counted
+    # A younger part can be interrupted after the final dispatch. Waiting
+    # directly on the oldest PID would leave its provider running to timeout.
+    while [[ "$j" -lt "$_ck_i" && ! -f "$_ck_dir/rc-${j}" ]] && kill -0 "$p" 2>/dev/null; do
+      _ck_check_interrupt
+      sleep 0.1
+    done
+    _ck_check_interrupt
     # Bash can forget a completed job during dispatch. Reap it if possible, then read its own status.
     wait "$p" 2>/dev/null || crc=$?
     _ck_pids[$j]=""
@@ -863,9 +876,7 @@ if _ck_should_chunk; then
     while [[ "$(_ck_running)" -ge "$_ck_par" ]]; do sleep 1; done
     # Output is collected in order, but cancellation cannot wait behind a busy older
     # part. A wrapper publishes its interruption before it gives its slot back.
-    if [[ -f "$_ck_dir/interrupted" ]] && read -r _ck_at _ck_signal < "$_ck_dir/interrupted"; then
-      _ck_interrupted "$_ck_at" "$_ck_signal"
-    fi
+    _ck_check_interrupt
     _ck_pids[$_ck_i]=""
     _ck_env=()
     if [[ -n "$_ck_deadline" ]]; then
@@ -1043,31 +1054,45 @@ for row in sys.stdin.buffer.read().split(b"\0"):
 ' 2>/dev/null || git status --porcelain --untracked-files=all
 )
 
-# A diff may be a subset or come from an older checkout. Bind a post-image
-# only when Git named it in the patch and its OID matches the local bytes
-# before the providers start. Never open a path supplied by the patch.
+# A cropped patch retains Git's "index old..new" line. Rebuild the post-image
+# from the old blob and the submitted hunks before crediting its full OID.
+# Discard all path and mode headers. Git applies only to a private regular file,
+# with no inherited checkout, index, config or hooks.
 _review_patch_blobs() {
-  local top
-  top="$(git rev-parse --show-toplevel)" || return 1
-  # Extract only the post-image IDs of text changes, before the first hunk.
-  # A quoted, space-containing or renamed path retains Git's own spelling.
-  printf '%s\n' "$INPUT" | LC_ALL=C awk '
-    /^diff --git / { header=1; oid=""; next }
-    header && /^index [a-f0-9]+\.\.[a-f0-9]+( |$)/ { oid=$2; sub(/^.*\.\./, "", oid) }
-    header && /^\+\+\+ / && length(oid) >= 7 { path=substr($0, 5); sub(/\t$/, "", path)
-      sub(/^b\//, "", path); sub(/^"b\//, "\"", path); wanted[path]=oid }
-    /^@@ / { header=0 }
-    END { for (p in wanted) print wanted[p] "\t" p }
-  ' | LC_ALL=C awk -F '\t' 'FILENAME == ARGV[1] { need[$2]=$1; next }
-    $0 in need { print need[$0] "\t" $0 }' - \
-    <(git -C "$top" ls-files --cached --others --exclude-standard) |
-  (
-    local matches
-    matches="$(cat)"
-    [[ -n "$matches" ]] || return 0
-    paste <(cut -f1 <<< "$matches") <(cut -f2- <<< "$matches" | git -C "$top" hash-object --stdin-paths) |
-      awk 'length($2) >= 40 && index($2, $1) == 1 { print $2 }'
-  )
+  printf '%s\n' "$INPUT" | python3 -c '
+import os, re, subprocess, sys, tempfile
+from pathlib import Path
+
+def post_image(section, directory):
+    header, sep, hunks = section.partition(b"\n@@ ")
+    ids = re.search(rb"(?m)^index ([0-9a-f]{4,64})\.\.([0-9a-f]{4,64})(?: [0-7]+)?$", header)
+    if not sep or not ids or not re.search(rb"(?m)^--- .+\n\+\+\+ (?!/dev/null$).+", header):
+        return
+    old, new = ids.groups()
+    target = Path(directory, "subject")
+    with target.open("wb") as base:
+        if old.strip(b"0"):
+            subprocess.run(["git", "cat-file", "blob", old], stdout=base, check=True)
+    patch = b"--- a/subject\n+++ b/subject\n@@ " + hunks
+    env = {"PATH": os.environ["PATH"], "HOME": directory, "GIT_CONFIG_NOSYSTEM": "1",
+           "GIT_CEILING_DIRECTORIES": os.path.dirname(directory)}
+    subprocess.run(["git", "apply", "--no-index", "--include=subject", "--whitespace=nowarn",
+                    "--unidiff-zero", "-"], input=patch, cwd=directory, env=env, check=True)
+    if target.is_symlink() or not target.is_file():
+        return
+    with target.open("rb") as result:
+        oid = subprocess.check_output(["git", "hash-object", "--stdin"], stdin=result).strip()
+    if oid.startswith(new):
+        print(oid.decode("ascii"))
+
+for section in re.split(rb"(?m)^diff --git ", sys.stdin.buffer.read())[1:]:
+    try:
+        with tempfile.TemporaryDirectory() as directory:
+            post_image(section, directory)
+    except (OSError, subprocess.CalledProcessError):
+        # Missing base (e.g. a shallow clone), malformed or incomplete patch.
+        continue
+'
 }
 
 _tamper_capture() {

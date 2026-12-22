@@ -2098,15 +2098,15 @@ if [ -n "\${ZUVO_ADV_CHUNK:-}" ]; then
   cat > /dev/null
   # In the two-slot case keep the first slot occupied until cancellation. A broken
   # dispatcher releases it by starting part 3. The timeout bounds a broken harness.
-  case "\$ZUVO_ADV_CHUNK" in
-    1/3)
+  case "\$ZUVO_ADV_CHUNK:\${F54_LATE:-}" in
+    1/3:*|1/2:yes)
       trap 'touch "$T/f54-stopped"; exit 143' TERM
       touch "$T/f54-started"
       while [[ ! -e "$T/f54-third" && \$SECONDS -lt 10 ]]; do sleep .05; done ;;
-    2/3)
+    2/3:*|2/2:yes)
       while [[ ! -e "$T/f54-started" && \$SECONDS -lt 10 ]]; do sleep .05; done
       kill -TERM \$\$ ;;
-    3/3) touch "$T/f54-third" ;;
+    3/3:*) touch "$T/f54-third" ;;
   esac
   case "\$ZUVO_ADV_CHUNK" in 1/2) kill -TERM \$\$ ;; esac
   printf '%s\n' '{"findings": []}'; exit 0
@@ -2129,6 +2129,12 @@ same "F54 …and part 2 is never started" "1/2" "$(tr '\n' ' ' < "$T/f54-parts.l
 rc="$(DRIVE_AR="$F54W" STDIN_FILE="$T/f54-chunks.txt" drive f54p ZUVO_ADV_MAX_CHARS=2000 ZUVO_ADV_CHUNK_PARALLEL=2 -- --single)"
 same "F54 in parallel: part 1's TERM still ends the run with 143" "143" "$rc"
 has "F54 in parallel: …saying where it stopped" "CHUNKED: interrupted at chunk 1/2" "$(err f54p)"
+: > "$T/f54-parts.log"
+rc="$(DRIVE_AR="$F54W" STDIN_FILE="$T/f54-chunks.txt" drive f54late F54_LATE=yes ZUVO_ADV_MAX_CHARS=2000 ZUVO_ADV_CHUNK_PARALLEL=2 -- --single)"
+same "F54 TERM from the last running part exits 143" "143" "$rc"
+has "F54 the last part interrupted collection" "CHUNKED: interrupted at chunk 2/2" "$(err f54late)"
+same "F54 a busy first part is stopped even with no queued work" "yes" "$(test -f "$T/f54-stopped" && echo yes)"
+rm -f "$T/f54-stopped" "$T/f54-started"
 : > "$T/f54-parts.log"
 sed '/^diff --git a\/two/,$d;s/one/three/g' "$T/f54-chunks.txt" > "$T/f54-third.txt"
 cat "$T/f54-third.txt" >> "$T/f54-chunks.txt"

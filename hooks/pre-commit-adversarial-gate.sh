@@ -163,12 +163,6 @@ EOF
     return 1
   fi
 
-  if ! grep -q '^artifact_kind=adversarial-review$' "$artifact_path" 2>/dev/null; then
-    echo "BLOCKED: adversarial artifact for task ${task_id} is malformed." >&2
-    echo "Re-run adversarial review and overwrite $artifact_rel." >&2
-    return 1
-  fi
-
   # GNU first, BSD second, sanitized. `stat -f` on GNU means --file-system, so the BSD probe
   # SUCCEEDS on Linux and this returned a filesystem value instead of an mtime — see the long
   # note on _mtime in hooks/lib/refactor-gate-lib.sh for what that cost.
@@ -213,19 +207,56 @@ EOF
   # Only legacy artifacts can lack both fields. A current review without a
   # verifiable post-image must reject every staged blob, even with fresh mtime.
   local reviewed_blobs staged_oid unreviewed=0
-  reviewed_blobs="$(sed -n 's/^reviewed_blob=//p' "$artifact_path" 2>/dev/null)"
-  if [[ -z "$reviewed_blobs" ]] && grep -q '^review_input_oid=' "$artifact_path"; then
-    reviewed_blobs="no-matching-post-images"
+  # Only a complete header in a successful pass can prove coverage. Entries in
+  # a failed pass or quoted by the provider must not leak into an appended one.
+  if ! reviewed_blobs="$(LC_ALL=C awk '
+    { sub(/\r$/, "") }
+    /^=== APPENDED PASS [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z ===$/ {
+      start=NR+1; header=0; next
+    }
+    NR==1 || NR==start {
+      header=($0=="artifact_kind=adversarial-review")
+      created=status=mode=count=answered=invalid=size=0
+      next
+    }
+    !header { next }
+    /^---$/ {
+      if (created && status && mode && count && answered && !invalid) {
+        valid=1
+        for (i=1; i<=size; i++) print blobs[i]
+      }
+      header=0; next
+    }
+    /^created_at=/ {
+      if (created++ || $0 !~ /^created_at=[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z$/) invalid=1
+      next
+    }
+    /^status=/ { if (status++ || $0 !~ /^status=(ok|partial)$/) invalid=1; next }
+    /^mode=/ { if (mode++ || $0 !~ /^mode=(code|test|tests|migrate|security)$/) invalid=1; next }
+    /^provider_count=/ { if (count++ || $0 !~ /^provider_count=[1-9][0-9]*$/) invalid=1; next }
+    /^REVIEW BY: [^[:space:]]+$/ { answered=1; next }
+    /^input_omitted=|^input_truncated=true$/ { invalid=1; next }
+    /^review_input_oid=|^review_group_oid=/ { modern=1; next }
+    /^reviewed_blob=/ {
+      modern=1; oid=substr($0,length("reviewed_blob=")+1)
+      if (oid ~ /^[0-9a-f]+$/ && (length(oid)==40 || length(oid)==64)) blobs[++size]=oid
+      next
+    }
+    !/^[a-z_][a-z0-9_]*=/ { invalid=1 }
+    END {
+      if (!valid) exit 1
+      if (modern) print "content-bound"
+    }
+  ' "$artifact_path" 2>/dev/null)"; then
+    echo "BLOCKED: adversarial artifact for task ${task_id} has no completed review." >&2
+    return 1
   fi
   if [[ -n "$reviewed_blobs" ]]; then
     while IFS= read -r staged_oid; do
       [[ -n "$staged_oid" ]] || continue
       case "$staged_oid" in *[!0-9a-f]*|"") continue ;; esac
-      printf '%s\n' "$reviewed_blobs" | grep -qxF "$staged_oid" || unreviewed=$((unreviewed + 1))
-      # --abbrev=40 is load-bearing: `git diff --raw` abbreviates OIDs to 7 chars by default,
-      # while `git hash-object` prints 40. Without it EVERY comparison mismatches and the gate
-      # blocks every commit — a false-positive gate, which gets disabled and takes the real
-      # protection with it.
+      grep -qxF "$staged_oid" <<< "$reviewed_blobs" || unreviewed=$((unreviewed + 1))
+      # Compare full SHA-1 object names instead of Git's abbreviated default.
     done < <(git diff --cached --raw --abbrev=40 --diff-filter=ACMR 2>/dev/null | awk '{print $4}')
     if [[ "$unreviewed" -gt 0 ]]; then
       echo "BLOCKED: $unreviewed staged blob(s) for task ${task_id} were never adversarially reviewed." >&2

@@ -83,7 +83,8 @@ write_artifact() {
     local _zar_oid
     _zar_oid="$(printf '%s\n' "$INPUT" | git hash-object --stdin 2>/dev/null)" || _zar_oid=unavailable
     printf 'review_input_oid=%s\n' "$_zar_oid"
-    if [[ "${INPUT_TRUNCATED:-false}" == false && -z "${INPUT_OMITTED:-}" ]]; then
+    if [[ "${FINAL_STATUS:-}" =~ ^(ok|partial)$ && "$PROVIDER_COUNT" -gt 0 && -n "$PROVIDERS_USED" &&
+          "${INPUT_TRUNCATED:-false}" == false && -z "${INPUT_OMITTED:-}" ]]; then
       while IFS= read -r _zar_oid; do
         [[ -n "$_zar_oid" ]] && printf 'reviewed_blob=%s\n' "$_zar_oid"
       done <<< "${COLLECTED_BLOBS:-}"
@@ -104,7 +105,8 @@ write_artifact() {
     printf 'count_status=%s\n' "${COUNT_STATUS:-unavailable}"
     printf 'known_findings_supplied=%s\n' "$(printf '%s' "$KNOWN_FINDINGS" | grep -c . || true)"
     printf -- '---\n'
-    printf '%s\n' "$final_output"
+    # A quoted pass in a provider response must remain in the body.
+    printf '%s\n' "$final_output" | sed 's/^=== APPENDED PASS /> &/'
   } > "$tmp_out"
 
   if [[ "$APPEND_ARTIFACT" == true ]]; then
