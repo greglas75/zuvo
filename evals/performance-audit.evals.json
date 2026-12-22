@@ -64,7 +64,7 @@
       ]
     },
     {
-      "id": 3,
+      "id": 4,
       "prompt": "Run a performance audit on this Laravel app (zuvo:performance-audit --backend). It runs on PHP-FPM behind nginx. There is no package.json.",
       "expected_output": "The audit detects Laravel with Eloquent on PHP-FPM and selects Profile F. D7 reports the N+1 in OrderReportController::index ($order->customer inside the foreach without with('customer')) as a critical hot-path finding, and Order::all() as an unbounded query (fix: with('customer') plus paginate/chunk). OrderReportController::products is not flagged (with('category') + paginate). The absence of a connection pool in config/database.php is not reported as a finding, because PHP-FPM opens one connection per request by design. Nothing is modified.",
       "files": [

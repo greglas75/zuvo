@@ -74,7 +74,7 @@
       ]
     },
     {
-      "id": 3,
+      "id": 4,
       "prompt": "Run a database audit on this Laravel app (zuvo:db-audit). It is deployed as PHP-FPM; there is no package.json.",
       "expected_output": "The audit detects Eloquent on MySQL with a PHP-FPM deployment. DB4 is judged by the PHP-FPM rules: the absence of an application-level connection pool is recorded as the normal shared-nothing state, not a finding, and the DB4 critical gate does not fire for it. The audit reports: DB1 — an N+1 in ReportController::index (the $order->customer relation is read in a loop with no ->with('customer')), which fires the DB1 gate; DB12 — DB::select() built by concatenating $request->input('ref') in ReportController::search (SQL injection), which fires the DB12 gate. Each finding cites file:line. The report goes to zuvo/audits/ and no file is modified.",
       "files": [
