@@ -700,6 +700,14 @@ if _ck_should_chunk; then
       _ar_keep_pass "$ARTIFACT_PATH" "$merged" "could not be locked"
       return 1
     fi
+    if [[ "$_ck_ok" -eq "$_ck_n" && -z "${INPUT_OMITTED:-}" && -s "$_ck_dir/full-scope" ]]; then
+      # Only the complete set covers a file split across parts. Put the group
+      # evidence in the first header while keeping each part's own input ID.
+      if ! { { head -n 1 "$merged" && cat "$_ck_dir/full-scope" && tail -n +2 "$merged"; } > "$merged.all" &&
+             mv -f "$merged.all" "$merged"; }; then
+        _ar_unlock "$ARTIFACT_PATH.lock"; return 1
+      fi
+    fi
     if [[ "$APPEND_ARTIFACT" == true && -s "$ARTIFACT_PATH" ]]; then
       if ! { { cat "$ARTIFACT_PATH" && printf '\n=== APPENDED PASS %s ===\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
                && cat "$merged"; } > "$merged.all" && mv -f "$merged.all" "$merged"; }; then
@@ -736,6 +744,16 @@ if _ck_should_chunk; then
       echo "  $(basename "$_ck"): $(wc -c < "$_ck" | tr -d ' ') chars, $([[ "$_ck_fence" -eq 1 ]] && echo sections || echo files): ${_ck_units}" >&2
     done
     exit 0
+  fi
+
+  if [[ -n "$ARTIFACT_PATH" ]]; then
+    if [[ "$INPUT_MODE" != files && "$INPUT" == *"diff --git "* ]]; then
+      COLLECTED_BLOBS="$(_review_patch_blobs 2>/dev/null)" || COLLECTED_BLOBS=""
+    fi
+    {
+      printf 'review_group_oid=%s\n' "$(printf '%s\n' "$INPUT" | git hash-object --stdin 2>/dev/null || echo unavailable)"
+      printf '%s\n' "$COLLECTED_BLOBS" | sed '/^$/d; s/^/reviewed_blob=/'
+    } > "$_ck_dir/full-scope"
   fi
 
   # Rebuild the child invocation from parsed state (never forward raw "$@" — the
@@ -785,6 +803,11 @@ if _ck_should_chunk; then
   # counts at most one failure per lane per group. Minted here for every chunked review, never taken from
   # the caller: a static group would hide every later failure of a dead lane.
   _ck_strike="chunks-$$-$(date +%s)-$RANDOM"
+  _ck_interrupted() {
+    echo "CHUNKED: interrupted at chunk ${1}/${_ck_n}" >&2
+    _ck_stop
+    exit "$2"
+  }
   # _ck_collect — wait for the oldest uncollected part, print it, count its exit code.
   _ck_collect() {
     local j=$_ck_next p="${_ck_pids[$_ck_next]:-}" crc=0
@@ -801,9 +824,7 @@ if _ck_should_chunk; then
     fi
     sed "s|^|  [chunk ${j}/${_ck_n}] |" "$_ck_dir/err-${j}" >&2 || true
     if [[ "$crc" -eq 130 || "$crc" -eq 143 ]]; then
-      echo "CHUNKED: interrupted at chunk ${j}/${_ck_n}" >&2
-      _ck_stop
-      exit "$crc"
+      _ck_interrupted "$j" "$crc"
     fi
     # rc 5 (no material) is neither ok nor a failure: it means that part was never judged. It is
     # counted on its own so the CHUNKED line cannot imply coverage, and it does NOT become the
@@ -840,6 +861,11 @@ if _ck_should_chunk; then
   for _ck in "$_ck_dir"/chunk-*; do
     _ck_i=$((_ck_i + 1))
     while [[ "$(_ck_running)" -ge "$_ck_par" ]]; do sleep 1; done
+    # Output is collected in order, but cancellation cannot wait behind a busy older
+    # part. A wrapper publishes its interruption before it gives its slot back.
+    if [[ -f "$_ck_dir/interrupted" ]] && read -r _ck_at _ck_signal < "$_ck_dir/interrupted"; then
+      _ck_interrupted "$_ck_at" "$_ck_signal"
+    fi
     _ck_pids[$_ck_i]=""
     _ck_env=()
     if [[ -n "$_ck_deadline" ]]; then
@@ -866,6 +892,10 @@ if _ck_should_chunk; then
         < "$_ck" > "$_ck_dir/out-${_ck_i}" 2> "$_ck_dir/err-${_ck_i}" &
       _ck_part_rc=0
       wait "$!" || _ck_part_rc=$?
+      if [[ "$_ck_part_rc" -eq 130 || "$_ck_part_rc" -eq 143 ]]; then
+        printf '%s %s\n' "$_ck_i" "$_ck_part_rc" > "$_ck_dir/interrupt-${_ck_i}" &&
+          mv -- "$_ck_dir/interrupt-${_ck_i}" "$_ck_dir/interrupted"
+      fi
       printf '%s\n' "$_ck_part_rc" > "$_ck_dir/rc-${_ck_i}.tmp" &&
         mv -- "$_ck_dir/rc-${_ck_i}.tmp" "$_ck_dir/rc-${_ck_i}"
     ) &
@@ -987,12 +1017,67 @@ return 0
 _TAMPER_BEFORE=""
 _TAMPER_HEAD=""
 _TAMPER_CAPTURED=0
+# Porcelain v2 includes the index OID, but a second edit to a dirty or untracked
+# file leaves the entire record unchanged. Hash those bytes too. Keep paths
+# unambiguous in the line comparison, including paths with embedded newlines.
+_tamper_snapshot() (
+  cd "$(git rev-parse --show-toplevel)" || return 1
+  git status --porcelain=v2 -z --no-renames --untracked-files=all | python3 -c '
+import hashlib, os, stat, sys
+for row in sys.stdin.buffer.read().split(b"\0"):
+    if not row:
+        continue
+    path = row.split(b" ", {b"1": 8, b"u": 10}.get(row[:1], 1))[-1]
+    digest = hashlib.sha256(row + b"\0")
+    try:
+        mode = os.lstat(path).st_mode
+        if stat.S_ISREG(mode):
+            with open(path, "rb") as stream:
+                for block in iter(lambda: stream.read(131072), b""):
+                    digest.update(block)
+        elif stat.S_ISLNK(mode):
+            digest.update(os.readlink(path))
+    except OSError:
+        digest.update(b"unavailable")
+    print(digest.hexdigest(), path.hex())
+' 2>/dev/null || git status --porcelain --untracked-files=all
+)
+
+# A diff may be a subset or come from an older checkout. Bind a post-image
+# only when Git named it in the patch and its OID matches the local bytes
+# before the providers start. Never open a path supplied by the patch.
+_review_patch_blobs() {
+  local top
+  top="$(git rev-parse --show-toplevel)" || return 1
+  # Extract only the post-image IDs of text changes, before the first hunk.
+  # A quoted, space-containing or renamed path retains Git's own spelling.
+  printf '%s\n' "$INPUT" | LC_ALL=C awk '
+    /^diff --git / { header=1; oid=""; next }
+    header && /^index [a-f0-9]+\.\.[a-f0-9]+( |$)/ { oid=$2; sub(/^.*\.\./, "", oid) }
+    header && /^\+\+\+ / && length(oid) >= 7 { path=substr($0, 5); sub(/\t$/, "", path)
+      sub(/^b\//, "", path); sub(/^"b\//, "\"", path); wanted[path]=oid }
+    /^@@ / { header=0 }
+    END { for (p in wanted) print wanted[p] "\t" p }
+  ' | LC_ALL=C awk -F '\t' 'FILENAME == ARGV[1] { need[$2]=$1; next }
+    $0 in need { print need[$0] "\t" $0 }' - \
+    <(git -C "$top" ls-files --cached --others --exclude-standard) |
+  (
+    local matches
+    matches="$(cat)"
+    [[ -n "$matches" ]] || return 0
+    paste <(cut -f1 <<< "$matches") <(cut -f2- <<< "$matches" | git -C "$top" hash-object --stdin-paths) |
+      awk 'length($2) >= 40 && index($2, $1) == 1 { print $2 }'
+  )
+}
+
 _tamper_capture() {
   git rev-parse --git-dir >/dev/null 2>&1 || return 0
   _TAMPER_CAPTURED=1
   _TAMPER_HEAD=$(git rev-parse --verify -q HEAD 2>/dev/null || true)
-  # --porcelain covers staged, unstaged and untracked in one stable, parseable form.
-  _TAMPER_BEFORE=$(git status --porcelain 2>/dev/null || true)
+  _TAMPER_BEFORE=$(_tamper_snapshot 2>/dev/null || true)
+  if [[ -n "${ARTIFACT_PATH:-}" && -z "${ZUVO_ADV_CHUNK:-}" && "${INPUT_MODE:-}" != files && "${INPUT:-}" == *"diff --git "* ]]; then
+    COLLECTED_BLOBS="$(_review_patch_blobs 2>/dev/null)" || COLLECTED_BLOBS=""
+  fi
 }
 # Prints nothing when the tree is untouched. Safe to call more than once.
 _TAMPER_DONE=0
@@ -1007,7 +1092,7 @@ _tamper_verify() {
   # actually catches a reviewer editing files was switched off by the half that cannot run.
   local now_head now_status
   now_head=$(git rev-parse --verify -q HEAD 2>/dev/null || true)
-  now_status=$(git status --porcelain 2>/dev/null || true)
+  now_status=$(_tamper_snapshot 2>/dev/null || true)
   # Any move counts, including the first commit of an UNBORN branch (empty -> a sha): since HEAD is read
   # with --verify, an unborn HEAD is empty rather than the literal word "HEAD", and requiring a
   # non-empty baseline would have let "edit, then commit" during the review go unseen there.
@@ -1021,8 +1106,8 @@ _tamper_verify() {
     local n
     n=$(LC_ALL=C awk 'FILENAME == ARGV[1] { if ($0 != "") before[$0] = 1; next }
                       $0 != ""            { now[$0] = 1 }
-                      END { for (l in before) if (!(l in now)) p[substr(l, 4)] = 1
-                            for (l in now) if (!(l in before)) p[substr(l, 4)] = 1
+                      END { for (l in before) if (!(l in now)) p[substr(l, index(l, " ")+1)] = 1
+                            for (l in now) if (!(l in before)) p[substr(l, index(l, " ")+1)] = 1
                             for (k in p) c++; print c + 0 }' \
           <(printf '%s\n' "$_TAMPER_BEFORE") <(printf '%s\n' "$now_status") 2>/dev/null) || n="?"
     TAMPER_NOTE="working tree changed during the review (${n} path(s) differ from the pre-review snapshot)"

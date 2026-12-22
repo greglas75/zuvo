@@ -138,6 +138,34 @@ truncated, blind-audit or weak proof included) and 2 when the gate library canno
 
 ---
 
+### Verify review scope and interruption
+
+Use a throwaway checkout for the fixture. These tests use mock providers, keep the real
+three-pass limit under test and avoid writing to the author's files.
+
+```bash
+rt env ADV_HARDENING_ONLY=F54 bash tests/hooks/test-adversarial-hardening.sh
+rt env ADV_HARDENING_ONLY=F41 bash tests/hooks/test-adversarial-hardening.sh
+rt bash tests/infra-suite/test-infra-agents.sh
+rt bash tests/hooks/test-noverify-content-binding.sh
+rt bash tests/gates/test-verify-review-claims.sh
+rt bash tests/adversarial/run.sh test-pass-cap test-review-access test-input-chunking
+```
+
+An invocation in a transcript only establishes that someone requested a review. For a dynamic
+wrapper, retain `UNKNOWN` unless a literal call can be verified. Check the exit status and proof.
+Each `review_input_oid` identifies the normalized input to one part (trailing newlines replaced
+by one newline). A complete chunked pass also has a `review_group_oid`. Compare the appropriate
+ID with the refused `unreviewed_input_oid` on exit 7. An overlap in paths can exhaust the budget
+even when the bytes differ. Keep later changes separate and record the outstanding scope.
+
+For a live review use `ZUVO_REVIEW_ACCESS=read` for Claude and Codex. Compare the checkout
+before and after the run. The driver's snapshots cover Git-visible files and can detect edits
+to already dirty files. Changes reverted between snapshots are invisible. Investigate any
+`tree_modified_during_review` warning without restoring files automatically.
+
+---
+
 ## 4. Periodic deep audit (quarterly, or after a big feature wave)
 
 The suite verifies STRUCTURE. It cannot verify that a document tells the truth. That is this

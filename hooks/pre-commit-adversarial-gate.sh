@@ -210,10 +210,13 @@ EOF
   #
   # So when the artifact records what it reviewed (`reviewed_blob=<oid>`, written by
   # adversarial-review.sh), every blob this commit is about to stage must be one of them.
-  # Artifacts without those lines predate the field and keep the mtime behaviour — the fallback is
-  # explicit rather than implicit, so "no lines" cannot silently mean "everything approved".
+  # Only legacy artifacts can lack both fields. A current review without a
+  # verifiable post-image must reject every staged blob, even with fresh mtime.
   local reviewed_blobs staged_oid unreviewed=0
   reviewed_blobs="$(sed -n 's/^reviewed_blob=//p' "$artifact_path" 2>/dev/null)"
+  if [[ -z "$reviewed_blobs" ]] && grep -q '^review_input_oid=' "$artifact_path"; then
+    reviewed_blobs="no-matching-post-images"
+  fi
   if [[ -n "$reviewed_blobs" ]]; then
     while IFS= read -r staged_oid; do
       [[ -n "$staged_oid" ]] || continue

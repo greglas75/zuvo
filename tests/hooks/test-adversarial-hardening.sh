@@ -1704,6 +1704,8 @@ f41() {
 F41_W='WARNING: working tree changed during the review'
 same "F41 one tracked file edited in a clean tree: 1 path" "$F41_W (1 path(s) differ from the pre-review snapshot)" "$(f41 ':' 'echo x >> a')"
 same "F41 a staged file edited again (M -> MM): 1 path" "$F41_W (1 path(s) differ from the pre-review snapshot)" "$(f41 'echo y >> a && git add a' 'echo z >> a')"
+same "F41 changing an already modified file still counts (M -> M)" "$F41_W (1 path(s) differ from the pre-review snapshot)" "$(f41 'echo x >> a' 'echo y >> a')"
+same "F41 replacing an untracked file still counts" "$F41_W (1 path(s) differ from the pre-review snapshot)" "$(f41 'echo x > c' 'echo y > c')"
 same "F41 two files edited: 2 paths" "$F41_W (2 path(s) differ from the pre-review snapshot)" "$(f41 ':' 'echo x >> a; echo x >> b')"
 same "F41 a file created beside an existing change: 1 path" "$F41_W (1 path(s) differ from the pre-review snapshot)" "$(f41 'echo y >> a' 'echo n > c')"
 fi
@@ -2092,8 +2094,21 @@ F54W="$T/f54/adversarial-review.sh"; mkdir -p "$T/f54"; : > "$T/f54-parts.log"
 cat > "$F54W" <<EOF
 #!/usr/bin/env bash
 if [ -n "\${ZUVO_ADV_CHUNK:-}" ]; then
-  cat > /dev/null; echo "\$ZUVO_ADV_CHUNK" >> "$T/f54-parts.log"
-  case "\$ZUVO_ADV_CHUNK" in 1/*) kill -TERM \$\$ ;; esac
+  echo "\$ZUVO_ADV_CHUNK" >> "$T/f54-parts.log"
+  cat > /dev/null
+  # In the two-slot case keep the first slot occupied until cancellation. A broken
+  # dispatcher releases it by starting part 3. The timeout bounds a broken harness.
+  case "\$ZUVO_ADV_CHUNK" in
+    1/3)
+      trap 'touch "$T/f54-stopped"; exit 143' TERM
+      touch "$T/f54-started"
+      while [[ ! -e "$T/f54-third" && \$SECONDS -lt 10 ]]; do sleep .05; done ;;
+    2/3)
+      while [[ ! -e "$T/f54-started" && \$SECONDS -lt 10 ]]; do sleep .05; done
+      kill -TERM \$\$ ;;
+    3/3) touch "$T/f54-third" ;;
+  esac
+  case "\$ZUVO_ADV_CHUNK" in 1/2) kill -TERM \$\$ ;; esac
   printf '%s\n' '{"findings": []}'; exit 0
 fi
 . "$AR" "\$@"
@@ -2111,9 +2126,17 @@ has "F54 …saying where it stopped" "CHUNKED: interrupted at chunk 1/2" "$(err 
 same "F54 …and part 2 is never started" "1/2" "$(tr '\n' ' ' < "$T/f54-parts.log" | sed 's/ $//')"
 # Parallel (the default): both parts start together; part 1's TERM still ends the run with 143, said.
 : > "$T/f54-parts.log"
-rc="$(DRIVE_AR="$F54W" STDIN_FILE="$T/f54-chunks.txt" drive f54p ZUVO_ADV_MAX_CHARS=2000 -- --single)"
+rc="$(DRIVE_AR="$F54W" STDIN_FILE="$T/f54-chunks.txt" drive f54p ZUVO_ADV_MAX_CHARS=2000 ZUVO_ADV_CHUNK_PARALLEL=2 -- --single)"
 same "F54 in parallel: part 1's TERM still ends the run with 143" "143" "$rc"
 has "F54 in parallel: …saying where it stopped" "CHUNKED: interrupted at chunk 1/2" "$(err f54p)"
+: > "$T/f54-parts.log"
+sed '/^diff --git a\/two/,$d;s/one/three/g' "$T/f54-chunks.txt" > "$T/f54-third.txt"
+cat "$T/f54-third.txt" >> "$T/f54-chunks.txt"
+rc="$(DRIVE_AR="$F54W" STDIN_FILE="$T/f54-chunks.txt" drive f54q ZUVO_ADV_MAX_CHARS=2000 ZUVO_ADV_CHUNK_PARALLEL=2 -- --single)"
+same "F54 a later part interrupts a busy earlier part" "143" "$rc"
+has "F54 the interruption identifies the out-of-order child" "CHUNKED: interrupted at chunk 2/3" "$(err f54q)"
+same "F54 a free slot after TERM cannot start part 3" "1/3 2/3" "$(sort "$T/f54-parts.log" | paste -sd ' ' -)"
+same "F54 the remaining busy child was stopped" "yes" "$(test -f "$T/f54-stopped" && echo yes)"
 fi
 
 if only F55; then

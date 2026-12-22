@@ -179,6 +179,11 @@ commands = [
     'timeout "${TO:-1500}" adversarial-review --multi < d',
     'timeout "$((60*25))" adversarial-review --multi < d',
     'env -u FOO adversarial-review --multi < d',
+    'bash "$ZUVO_BASE/scripts/adversarial-review.sh" --multi < d',
+    '/bin/bash -- ./scripts/adversarial-review.sh --multi < d',
+    'bash -n ./scripts/adversarial-review.sh --multi',
+    'echo bash ./scripts/adversarial-review.sh --multi',
+    'bash ./scripts/adversarial-review.sh --help --multi',
     'env -i PATH=/bin adversarial-review --multi < d',
     'stdbuf -o L adversarial-review --multi < d',
     'stdbuf -oL adversarial-review --multi < d',
@@ -197,9 +202,9 @@ with open(sys.argv[1], "w") as f:
             {"type": "tool_use", "name": "Bash", "input": {"command": c}}]}}
         f.write(json.dumps(rec) + "\n")
 PY
-out="$(printf 'adversarial:\n  passes_run: 13\n  self_review_flag: yes — used --multi\n' \
+out="$(printf 'adversarial:\n  passes_run: 15\n  self_review_flag: yes — used --multi\n' \
   | python3 "$V" --claims - --transcript "$TMP/wrapped-more.jsonl" --strict 2>&1)"; rc=$?
-if [ "$rc" -eq 0 ] && printf '%s' "$out" | grep -q "(--multi: 13)"; then
+if [ "$rc" -eq 0 ] && printf '%s' "$out" | grep -q "(--multi: 15)"; then
   pass "env/stdbuf/time -p, \${T:-N}/\$((…)) durations, timeout --, \$(…) and escaped-quote values, a \$VAR path are counted; a continued echo is not"
 else
   bad "wrapper forms miscounted (rc=$rc): $out"

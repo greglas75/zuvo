@@ -84,6 +84,11 @@ R="$(mkrepo legacy)"
 [ "$(gate_rc "$R")" = "0" ] && t_ok "a legacy artifact (no reviewed_blob lines) still passes on mtime" \
   || t_no "legacy artifacts are now blocked"
 
+# A current proof with no matching post-images is not a historical mtime-only proof.
+( cd "$R" && echo "review_input_oid=$(printf 'unrelated' | git hash-object --stdin)" >> zuvo/context/adversarial-task-3.txt )
+[ "$(gate_rc "$R")" = "1" ] && t_ok "an empty current scope cannot fall back to mtime" \
+  || t_no "a proof with no credited blobs approved staged content"
+
 # --- 5. the mtime rule is NOT removed — it still catches its own case ----------------------------
 R="$(mkrepo mtime)"
 ( cd "$R" && printf 'artifact_kind=adversarial-review\n' > zuvo/context/adversarial-task-3.txt
@@ -104,6 +109,7 @@ cat > "$MOCK/mock-gemini" <<'EOF'
 #!/usr/bin/env bash
 [[ "$1" == "mcp-server" ]] && exit 1
 cat > "${MOCK_PROMPT_CAPTURE:-/dev/null}" 2>&1 || true
+if [[ -n "${MOCK_REPLACE:-}" ]]; then printf 'later change\n' > "$MOCK_REPLACE"; fi
 printf '%s\n' 'MOCK REVIEW: no findings'
 EOF
 chmod +x "$MOCK/mock-gemini"
@@ -123,6 +129,30 @@ if [ -s "$ART" ]; then
 else
   t_no "adversarial-review produced no artifact under the mock harness"
 fi
+
+# A partial patch cannot vouch for unrelated dirty files or for edits made after dispatch.
+R="$(mkrepo recorder-patch)"
+( cd "$R" && echo BEFORE > f.txt && echo UNRELATED > ignored.txt && git diff HEAD -- f.txt > "$TMP/one.diff" )
+EXPECT="$(git -C "$R" hash-object f.txt)"
+ART="$TMP/patch-artifact.txt"
+( cd "$R" && PATH="$MOCK:/usr/bin:/bin:/usr/sbin:/sbin" ZUVO_ADVERSARIAL_TEST_HARNESS=1 \
+    MOCK_REPLACE="$R/f.txt" timeout 60 bash "$REVIEW" --provider mock-gemini --artifact "$ART" < "$TMP/one.diff" ) >/dev/null 2>&1
+[ "$(cat "$R/f.txt")" = 'later change' ] || t_no "mock failed to replace an already dirty file"
+[ "$(grep '^reviewed_blob=' "$ART")" = "reviewed_blob=$EXPECT" ] \
+  && t_ok "only the patch post-image at dispatch is credited" || t_no "partial review credited unrelated or changed bytes"
+grep -q '^tree_modified_during_review=' "$ART" \
+  && t_ok "an edit with unchanged Git status is recorded" || t_no "artifact missed a dirty-to-dirty edit"
+
+# Children receive --files as stdin. Only a complete merge can credit the original files.
+R="$(mkrepo recorder-chunked)"
+( cd "$R" && awk 'BEGIN {for(i=0;i<60;i++)print "left side of a long file"}' > f.txt &&
+    awk 'BEGIN {for(i=0;i<60;i++)print "right side of a long file"}' > g.txt )
+ART="$TMP/chunk-artifact.txt"
+( cd "$R" && PATH="$MOCK:/usr/bin:/bin:/usr/sbin:/sbin" ZUVO_ADVERSARIAL_TEST_HARNESS=1 \
+    ZUVO_ADV_MAX_CHARS=2200 timeout 60 bash "$REVIEW" --provider mock-gemini --files 'f.txt g.txt' --artifact "$ART" ) >/dev/null 2>&1
+[ "$(grep -c '^REVIEW BY:' "$ART")" = 2 ] || t_no "expected two chunk proofs"
+[ "$(sed -n 's/^reviewed_blob=//p' "$ART" | sort)" = "$(git -C "$R" hash-object f.txt g.txt | sort)" ] \
+  && t_ok "a completed chunked review binds both inputs" || t_no "merged review lost --files evidence"
 
 # A spaced path can share existing prefix words with other files. Input collection resolves the
 # longest path, so the proof must bind that same file instead of splitting raw --files again.
