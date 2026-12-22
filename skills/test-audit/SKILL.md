@@ -533,6 +533,7 @@ Build the summary report:
 Date: [date]
 VERDICT: [PASS|WARN|FAIL|INCOMPLETE] ([N] tests proposed for removal in [M] files, [K] REMOVE files — omit the bracket when 0)
 Project: [name]
+Status: [PASS | WARN | FAIL | INCOMPLETE]
 Files audited: [N]
 Total tests: [count from test runner]
 Checkout: [absolute branch/worktree path]
