@@ -1,0 +1,62 @@
+#!/bin/sh
+# Polyglot sh/python header, same as secret-scan: re-execs this file with whatever Python 3 the machine has.
+# Keep it on ONE line and do not "tidy" the quoting; both interpreters depend on it exactly.
+''''exec "$(command -v python3 || command -v python || echo python3)" "$0" "$@" # '''
+USAGE = """
+~/.zuvo/semgrep-scrub: filter between `semgrep --json` and the file written to disk. It removes every field
+in which semgrep copies MATCHED SOURCE TEXT, so a secret on a matched line never reaches the artifact, the
+report or the transcript. What is kept: rule id (check_id), path, start/end positions, severity, metadata and
+the metavariable positions. The rule `message` is kept too (semgrep may interpolate a metavariable into it, so
+a report quotes the rule id and file:line, never the message text of a secrets rule).
+
+Usage:  semgrep --config auto --json . | ~/.zuvo/semgrep-scrub > zuvo/audits/artifacts/security/semgrep.json
+
+Dropped under results[].extra, at any depth:
+  lines                          the matched source lines
+  fixed_lines, fix, fix_regex    autofix text built from the matched source
+  dataflow_trace                 taint trace: every node carries source content
+  abstract_content               extra.metavars[$X].abstract_content, the text a metavariable bound to
+  svalue_abstract_content        extra.metavars[$X].propagated_value, the propagated constant
+  propagated_value               (the whole object: it holds svalue_abstract_content)
+Everything outside results[].extra is passed through unchanged.
+
+Exit codes: 0 scrubbed JSON on stdout; 1 stdin is not a semgrep JSON object (NOTHING is printed: fail closed,
+an unparsed document may hold a secret); 2 usage error.
+"""
+import json
+import sys
+
+DROP = frozenset(("lines", "fixed_lines", "fix", "fix_regex", "dataflow_trace",
+                  "abstract_content", "svalue_abstract_content", "propagated_value"))
+
+
+def scrub(node):
+    if isinstance(node, dict):
+        return {k: scrub(v) for k, v in node.items() if k not in DROP}
+    if isinstance(node, list):
+        return [scrub(v) for v in node]
+    return node
+
+
+def main(argv):
+    if argv:
+        sys.stderr.write(USAGE)
+        return 2
+    try:
+        doc = json.load(sys.stdin)
+    except ValueError:
+        sys.stderr.write("semgrep-scrub: stdin is not JSON; nothing written\n")
+        return 1
+    if not isinstance(doc, dict) or not isinstance(doc.get("results", []), list):
+        sys.stderr.write("semgrep-scrub: stdin is not a semgrep result object; nothing written\n")
+        return 1
+    for r in doc.get("results", []):
+        if isinstance(r, dict) and isinstance(r.get("extra"), dict):
+            r["extra"] = scrub(r["extra"])
+    json.dump(doc, sys.stdout)
+    sys.stdout.write("\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
