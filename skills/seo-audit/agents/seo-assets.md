@@ -468,7 +468,7 @@ This agent evaluates one critical gate and must report explicit PASS | FAIL | IN
 
 **CG5 = FAIL means the overall audit result is FAIL regardless of score** (unless the page profile makes it N/A).
 
-If D3.1 is FAIL (no JSON-LD found at all), CG5 is FAIL; state `json_ld_present: yes|no` in the CG5 evidence. Report the raw status: the dispatcher turns a gate the page profile exempts into N/A (`seo-page-profile-registry.md` "Gate applicability").
+If D3.1 is FAIL (no JSON-LD found at all), CG5 is FAIL; state `json_ld_present: yes|no` in the CG5 evidence. Report the raw status: the dispatcher turns a gate the page profile exempts into N/A only when the profile came from an explicit `--profile` flag, never for an auto-detected one (`seo-page-profile-registry.md` "Gate applicability").
 
 Note: CG1, CG2, CG3, CG4, CG6 are evaluated by the Technical agent, not this agent.
 

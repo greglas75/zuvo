@@ -161,7 +161,7 @@ This audit is read-only against source code.
 | `--quick` | Critical gates only -- fast pass/fail (CG1-CG6) |
 | `--content-only` | Content-focused audit: D7, D9, D10 |
 | `--geo` | GEO-focused audit: D3, D5, D9, D10 |
-| `--profile <marketing|docs|blog|ecommerce|app-shell>` | Canonical flag for overriding the page profile (D9/D10 heuristics and which critical gates apply) |
+| `--profile <marketing|docs|blog|ecommerce|app-shell>` | Canonical flag for overriding the page profile (D9/D10 heuristics and which critical gates apply). Only this explicit flag can exempt a critical gate; an auto-detected profile never does |
 | `--content-profile auto|marketing|docs|blog|ecommerce|app-shell` | Legacy alias for `--profile`; accept for backward compatibility |
 | `--live-sample-bots <default|all|bot1,bot2>` | In live mode, probe representative bots or an explicit subset from `seo-bot-registry.md` and emit a Bot Policy Matrix |
 | `--persist-backlog` | Record prioritized findings through `backlog-add` (Phase 7) |
@@ -219,13 +219,14 @@ Store results:
 DETECTED_STACK = [astro | nextjs | hugo | wordpress | laravel | symfony | yii2 | react | html]
 CONTENT_FORMAT = [markdown | database | none]
 CONTENT_PROFILE = [marketing | docs | blog | ecommerce | app-shell]
+PROFILE_SOURCE  = [flag | auto]
 ```
 
-`CONTENT_PROFILE` is `--profile` (or its legacy alias); without it (or with `auto`), resolve it here and print the reason. A client-rendered app behind login (every route auth-guarded, no public landing or content pages, no sitemap config) is `app-shell`; a docs generator or a `docs/` tree that is the site is `docs`; a post-dominated tree is `blog`; product/cart routes are `ecommerce`; everything else is `marketing`. The profile also decides which critical gates apply (Phase 4.1); a detected profile that exempts gates prints them and the signals behind it in the header and Known Gaps.
+`CONTENT_PROFILE` is `--profile` (or its legacy alias); without it (or with `auto`), resolve it here and print the reason. A client-rendered app behind login (every route auth-guarded, no public landing or content pages, no sitemap config) is `app-shell`; a docs generator or a `docs/` tree that is the site is `docs`; a post-dominated tree is `blog`; product/cart routes are `ecommerce`; everything else is `marketing`. The profile also decides which critical gates apply (Phase 4.1); `PROFILE_SOURCE` is `flag` only when the user passed `--profile <p>` or `--content-profile <p>` with `<p>` other than `auto`; a profile resolved here, and `--content-profile auto`, is `auto`. **Only `PROFILE_SOURCE = flag` may exempt a critical gate (Phase 4.1).** An auto-detected profile tunes D9/D10 only: a wrong guess (a public site that merely looks like a login shell) must never turn a blocking FAIL into `N/A`. When an auto-detected profile would have exempted gates, print them and the signals behind it in the header and Known Gaps, and tell the user `--profile <p>` would exempt them.
 
 Print:
 ```
-Stack: [framework] | Content: [format] | Profile: [profile] | Deploy: [platform]
+Stack: [framework] | Content: [format] | Profile: [profile] ([flag|auto-detected]) | Deploy: [platform]
 SEO files: robots.txt [found/MISSING] | sitemap [found/MISSING] | llms.txt [found/MISSING] | llms-full.txt [found/MISSING]
 Mode: [full/quick/content-only/geo] | Live: [url or "code-only"]
 ```
@@ -497,9 +498,9 @@ CG6: AI crawler policy conscious       -- from D5
 - `PASS` -- evidence confirms gate is satisfied
 - `FAIL` -- evidence confirms gate is not satisfied
 - `INSUFFICIENT DATA` -- static analysis is inconclusive and no live verification is available
-- `N/A` -- the active page profile exempts the gate (table below); not counted as FAIL or PROVISIONAL
+- `N/A` -- the active page profile exempts the gate (table below), and the profile was set by an explicit `--profile` / `--content-profile` flag; not counted as FAIL or PROVISIONAL. An auto-detected profile never produces `N/A`.
 
-**Profile applicability (read `CONTENT_PROFILE`, `seo-page-profile-registry.md` "Gate applicability").** Agents report raw gate statuses; this step overrides an exempt gate to `N/A`, keeps the raw status in the evidence, and applies it before Phase 4.2: the gate's own blocking check (its row in `seo-check-registry.md`) is `N/A`, excluded from scoring, with no finding and no fix. Other checks (e.g. `robots-exists`) stay scored. `docs`: a raw CG5 FAIL whose evidence says no JSON-LD exists becomes `N/A`; client-only JSON-LD that exists stays FAIL.
+**Profile applicability (read `CONTENT_PROFILE`, `seo-page-profile-registry.md` "Gate applicability").** Agents report raw gate statuses. **Exemptions apply only when `PROFILE_SOURCE = flag`; an auto-detected profile can never downgrade a critical gate, so its raw `FAIL`/`PROVISIONAL`/`INSUFFICIENT DATA` stands (evidence may add `would be N/A under --profile <p>`).** With an explicit flag, this step overrides an exempt gate to `N/A`, keeps the raw status in the evidence, records the flag (`explicit --profile <p>`) in the gate's evidence and in the report header, and applies it before Phase 4.2: the gate's own blocking check (its row in `seo-check-registry.md`) is `N/A`, excluded from scoring, with no finding and no fix. Other checks (e.g. `robots-exists`) stay scored. `docs`: a raw CG5 FAIL whose evidence says no JSON-LD exists becomes `N/A`; client-only JSON-LD that exists stays FAIL.
 
 **Gates that need a live response are decided from source when source can decide them, in the default (no `--live-url`) mode.** Without a live response a gate is never FAIL for lack of one and never PASS for lack of contrary evidence. CG3 is the one gate whose proof is a response:
 - `PASS` -- deploy/host config enforces HTTPS (`force_ssl`, an http-to-https redirect rule, Cloudflare Always-HTTPS or an HTTPS-only listener; an HSTS header alone is not proof, it is only honoured over HTTPS) and no production base URL is `http://`, or a live probe where `https://` answers and `http://` redirects to it or is closed. A CSP `upgrade-insecure-requests` only upgrades subresources and is not proof.
@@ -583,7 +584,7 @@ Before generating the report, verify:
 
 1. **Count Consistency:** Total checks = sum of all dimension checks. No check counted twice.
 2. **Score Math:** Recalculate overall from dimension scores * weights. Must match within 0.1.
-3. **Critical Gate Completeness:** All 6 gates have explicit PASS/FAIL/INSUFFICIENT DATA/N/A with evidence (N/A names the profile).
+3. **Critical Gate Completeness:** All 6 gates have explicit PASS/FAIL/INSUFFICIENT DATA/N/A with evidence (N/A names the profile and the explicit flag that set it; an `N/A` without the flag is invalid and reverts to the raw status).
 4. **Evidence Completeness:** Every FAIL finding has file:line or INSUFFICIENT DATA note.
 5. **Priority Math:** Verify 3D priority calculation `(SEO * 0.4) + (Business * 0.4) + ((4 - Effort) * 0.2)`.
 6. **Finding Numbering:** F-IDs are sequential (F1, F2, ...) with no gaps or duplicates.
@@ -716,7 +717,7 @@ Serialize from Phase 4 scoring results:
   "critical_gates": [
     { "id": "CG1", "name": "Sitemap exists", "status": "PASS|FAIL|INSUFFICIENT DATA|N/A", "evidence": "..." },
     { "id": "CG3", "name": "HTTPS active", "status": "INSUFFICIENT DATA", "evidence": "Code-only mode, cannot verify HTTPS" },
-    { "id": "CG5", "name": "JSON-LD server-side rendered", "status": "N/A", "evidence": "Profile app-shell exempts CG5 (raw: FAIL, json_ld_present: no)" }
+    { "id": "CG5", "name": "JSON-LD server-side rendered", "status": "N/A", "evidence": "Explicit --profile app-shell exempts CG5 (raw: FAIL, json_ld_present: no)" }
   ],
   "findings": [
     {
