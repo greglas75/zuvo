@@ -45,8 +45,8 @@ If any file is missing, stop.
    | `opus` | `opus` |
    | `sonnet` | `sonnet` |
    | `haiku` | `haiku` |
-   | `gpt-5.4` or `codex` + `5.4` | `codex-5.4` |
-   | `gpt-5.3` or `codex` + `5.3` | `codex-5.3` |
+   | `gpt-5.4` or `codex` + `5.4` | `gpt-5.4` |
+   | `gpt-5.3` or `codex` + `5.3` | `gpt-5.3` |
    | `gpt-5` or `codex` (no version) | `codex` |
    | `gemini` | `gemini` |
    | `composer` | `composer` |
@@ -265,13 +265,13 @@ Write `$OUT_DIR/agent-benchmark.json`:
     "price_per_1m_output": 0.0
   },
   "r2_adversarial": {
-    "providers": ["gemini", "codex-fast"],
+    "providers": ["cursor-agent", "gemini"],
     "critical": 0,
     "warning": 0,
     "info": 0
   },
   "r4_adversarial": {
-    "providers": ["gemini", "codex-fast"],
+    "providers": ["cursor-agent", "gemini"],
     "critical": 0,
     "warning": 0,
     "info": 0

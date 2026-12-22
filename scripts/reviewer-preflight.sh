@@ -24,10 +24,10 @@
 #                  script's client names — see pf_map_lane below), the SAME list the
 #                  blind coverage audit at the end of this pipeline will actually use.
 #                  Preflight keeps no exclusion logic of its own: the driver already
-#                  applies vendor host exclusion (a Codex host drops codex-5.3/5.4, a
+#                  applies vendor host exclusion (a Codex host drops gpt-terra/gpt-luna, a
 #                  Claude host drops claude, …), the isolation allowlist that decides
-#                  which lanes a blind audit may ever run (cursor-agent and gemini are
-#                  not on it and so can never be candidates here), and the argv/agy-
+#                  which lanes a blind audit may ever run (cursor-agent is not on it
+#                  and so can never be a candidate here), and the argv/agy-
 #                  settings drops. Driver missing, or its listing failing, fails this
 #                  script CLOSED (no-provider) — never a private fallback list that
 #                  could drift from what the audit actually dispatches. The listing
@@ -64,10 +64,10 @@
 #                                    claude: ZUVO_CLAUDE_AUDIT_MODEL → registry
 #                                    ZUVO_MODEL_CLAUDE_REVIEWER_OPUS); no model id
 #                                    = that canary fails, named on stderr
-#                    agy / cursor-agent / kimi / gemini — from a neutral temp cwd
-#                                    (never the caller's repository), under GNU
-#                                    timeout, stdin from /dev/null (gemini: the
-#                                    prompt file) — never the caller's stdin.
+#                    agy (the gemini lane) / cursor-agent / kimi — from a neutral
+#                                    temp cwd (never the caller's repository), under
+#                                    GNU timeout, stdin from /dev/null — never the
+#                                    caller's stdin.
 #                  Skipped with --no-canary or ZUVO_PREFLIGHT_NO_CANARY=1
 #                  (routing+client alone already catch the common failures).
 #
@@ -464,7 +464,7 @@ fi
 # ── 2. audit client availability (candidates = the driver's blind-audit panel) ─
 # Preflight keeps no exclusion logic of its own (CQ14 — one exclusion implementation): the driver's
 # `--list-providers --mode blind-audit` already applies vendor host exclusion, the isolation allowlist
-# (bap_allowlist: cursor-agent and gemini can never be candidates) and the argv/agy-settings drops, and
+# (bap_allowlist: cursor-agent can never be a candidate) and the argv/agy-settings drops, and
 # prints the post-exclusion list, one lane per line. A hand-written list here would drift from what the
 # blind audit actually dispatches.
 #
@@ -521,8 +521,9 @@ if [ "$PANEL_RC" -ne 0 ]; then
 fi
 
 # pf_map_lane <driver-lane> — the driver's panel lane name to THIS script's client/canary name.
-# Only codex's model tiers collapse: one CLI answers to every codex-5 tier, and one canary per
-# client is the budget (dedup below). A tier is `codex-5` followed by any number of `.<digits>`
+# Only codex's lanes collapse: gpt-terra, gpt-luna and every codex-5 tier are one CLI, and one canary
+# per client is the budget (dedup below). gemini maps to agy, the binary it runs. A tier is `codex-5`
+# followed by any number of `.<digits>`
 # segments and nothing else — a pattern, so a future tier (codex-5.5, a bare codex-5, codex-5.4.1)
 # still collapses; digits only and anchored, so a suffixed lane (a future codex-5.4-api), a different
 # execution path, keeps its own name exactly as kimi-api does.
@@ -532,6 +533,10 @@ fi
 # driver picked as kimi-api.
 pf_map_lane() {
   local _pf_codex_tier='^codex-5(\.[0-9]+)*$'
+  case "$1" in
+    gpt-terra|gpt-luna) printf 'codex\n'; return 0 ;;
+    gemini)             printf 'agy\n'; return 0 ;;
+  esac
   if [[ "$1" =~ $_pf_codex_tier ]]; then
     printf 'codex\n'
   else
@@ -663,11 +668,8 @@ if [ "$CANARY" -eq 1 ]; then
   # Try EVERY available candidate, not just the first. A dead account on the
   # first client is not evidence that cross-model review is unavailable — a
   # client's status is account-level and changes without notice, so re-verify
-  # it per run rather than assuming a prior measurement still holds. (`gemini`
-  # can never actually reach this loop as a candidate: it is not on the
-  # blind-audit isolation allowlist, so the driver excludes it long before
-  # preflight ever sees it.) Stopping at the first failure is what turned "one
-  # bad account" into a whole-run degrade.
+  # it per run rather than assuming a prior measurement still holds. Stopping at
+  # the first failure is what turned "one bad account" into a whole-run degrade.
   CANARY_OK=""
   n=0
   for cand in ${CANDIDATES[@]+"${CANDIDATES[@]}"}; do
@@ -710,13 +712,7 @@ if [ "$CANARY" -eq 1 ]; then
         zms_run_claude --model "$_pf_claude_model" --access none --prompt-file "$PROMPT_FILE" \
           --timeout "$TIMEOUT_SECONDS" --stderr-file "$err" > "$out" || rc=$?
         ;;
-      gemini)
-        # Kept for defense in depth, but currently unreachable: gemini is not on the driver's
-        # blind-audit isolation allowlist (bap_allowlist), so it can never be a candidate here —
-        # see pf_map_lane above. The prompt on stdin — and nothing else there.
-        run_neutral "$out" "$err" "$PROMPT_FILE" gemini --allowed-mcp-server-names __NONE__ -p "" || rc=$?
-        ;;
-      agy)
+      agy)  # the gemini lane: pf_map_lane maps it to its binary
         # prompt as an ARGUMENT, never stdin — piping stdin hangs this client
         # (documented at scripts/adversarial-review.sh, the agy dispatch block).
         run_neutral "$out" "$err" /dev/null agy -p "$PROMPT" || rc=$?
