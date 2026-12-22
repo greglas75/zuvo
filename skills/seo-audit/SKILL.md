@@ -222,7 +222,7 @@ CONTENT_PROFILE = [marketing | docs | blog | ecommerce | app-shell]
 PROFILE_SOURCE  = [flag | auto-detected]
 ```
 
-`CONTENT_PROFILE` is `--profile` (or its legacy alias); without it (or with `auto`), resolve it here and print the reason. A client-rendered app behind login (every route auth-guarded, no public landing or content pages, no sitemap config) is `app-shell`; a docs generator or a `docs/` tree that is the site is `docs`; a post-dominated tree is `blog`; product/cart routes are `ecommerce`; everything else is `marketing`. The profile also decides which critical gates apply (Phase 4.1); If both flags are given, `--profile` wins. `PROFILE_SOURCE` is `flag` only when the user passed `--profile <p>` or `--content-profile <p>` with `<p>` other than `auto`; a profile resolved here, and `--profile auto` / `--content-profile auto`, is `auto-detected`. **Only `PROFILE_SOURCE = flag` may exempt a critical gate (Phase 4.1).** An auto-detected profile tunes D9/D10 only: a wrong guess (a public site that merely looks like a login shell) must never turn a blocking FAIL into `N/A`. When an auto-detected profile would have exempted gates, print them and the signals behind it in the header and Known Gaps, and tell the user `--profile <p>` would exempt them.
+`CONTENT_PROFILE` is `--profile` (or its legacy alias); without it (or with `auto`), resolve it here and print the reason. A client-rendered app behind login (every route auth-guarded, no public landing or content pages, no sitemap config) is `app-shell`; a docs generator or a `docs/` tree that is the site is `docs`; a post-dominated tree is `blog`; product/cart routes are `ecommerce`; everything else is `marketing`. The profile also decides which critical gates apply (Phase 4.1); If both flags are given, `--profile` wins, unless its value is `auto`, in which case the alias value is used. `PROFILE_SOURCE` is `flag` only when the user passed `--profile <p>` or `--content-profile <p>` with `<p>` other than `auto`; a profile resolved here, and `--profile auto` / `--content-profile auto`, is `auto-detected`. **Only `PROFILE_SOURCE = flag` may exempt a critical gate (Phase 4.1).** An auto-detected profile tunes D9/D10 only: a wrong guess (a public site that merely looks like a login shell) must never turn a blocking FAIL into `N/A`. When an auto-detected profile would have exempted gates, print them and the signals behind it in the header and Known Gaps, and tell the user `--profile <p>` would exempt them.
 
 Print:
 ```
@@ -498,7 +498,7 @@ CG6: AI crawler policy conscious       -- from D5
 - `PASS` -- evidence confirms gate is satisfied
 - `FAIL` -- evidence confirms gate is not satisfied
 - `INSUFFICIENT DATA` -- static analysis is inconclusive and no live verification is available
-- `N/A` -- the active page profile exempts the gate (table below), and the profile was set by an explicit `--profile` / `--content-profile` flag; not counted as FAIL or PROVISIONAL. An auto-detected profile never produces `N/A`.
+- `N/A` -- the active page profile exempts the gate (table below), and the profile was set by an explicit `--profile <p>` / `--content-profile <p>` flag with `<p>` not `auto`; not counted as FAIL or PROVISIONAL. An auto-detected profile never produces `N/A`.
 
 **Profile applicability (read `CONTENT_PROFILE`, `seo-page-profile-registry.md` "Gate applicability").** Agents report raw gate statuses. **Exemptions apply only when `PROFILE_SOURCE = flag`; an auto-detected profile can never downgrade a critical gate, so its raw `FAIL`/`PROVISIONAL`/`INSUFFICIENT DATA` stands (evidence may add `would be N/A under --profile <p>`).** With an explicit flag, this step overrides an exempt gate to `N/A`, keeps the raw status in the evidence, records the flag (`explicit --profile <p>` or `--content-profile <p>`, as the user typed it) in the gate's evidence and in the report header, and applies it before Phase 4.2: the gate's own blocking check (its row in `seo-check-registry.md`) is `N/A`, excluded from scoring, with no finding and no fix. Other checks (e.g. `robots-exists`) stay scored. `docs` (explicit flag only): a raw CG5 FAIL whose evidence says no JSON-LD exists becomes `N/A`; client-only JSON-LD that exists stays FAIL.
 
@@ -612,7 +612,7 @@ Health scale: HEALTHY (80+), NEEDS ATTENTION (60-79), AT RISK (40-59), CRITICAL 
 
 ### Full Report Sections
 
-1. **Header** -- project, date, stack, mode (code / code+live), content profile and whether it came from a flag or was auto-detected
+1. **Header** -- project, date, stack, mode (code / code+live), content profile and whether it came from a flag (name the flag as typed, e.g. `--profile docs`) or was auto-detected
 2. **Critical Gates** -- 6 gates, PASS/FAIL/INSUFFICIENT DATA/N/A with evidence
 3. **Dimension Scores** -- D1-D13 table with score, weight, weighted contribution
 4. **Overall Score + Tier**

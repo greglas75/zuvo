@@ -41,6 +41,10 @@ assert_contains "$SKILL_FILE" 'An auto-detected profile never produces `N/A`.'
 assert_contains "$SKILL_FILE" 'records the flag (`explicit --profile <p>` or `--content-profile <p>`, as the user typed it) in the gate'"'"'s evidence'
 assert_contains "$SKILL_FILE" 'an `N/A` without the flag is invalid: restore the raw status'
 assert_contains "$SKILL_FILE" 'Profile: [profile] ([PROFILE_SOURCE])'
+# The N/A status definition carries the same <p>-not-auto condition (a stale definition would let an agent exempt on `--profile auto`).
+assert_contains "$SKILL_FILE" 'flag with `<p>` not `auto`; not counted as FAIL or PROVISIONAL'
+# Flag precedence: `--profile auto` must not swallow an explicit `--content-profile <p>`.
+assert_contains "$SKILL_FILE" 'unless its value is `auto`, in which case the alias value is used'
 # The exemption step is gated on the flag in the SAME paragraph that performs the override.
 exempt_line=$(grep -F 'Profile applicability (read `CONTENT_PROFILE`' "$SKILL_FILE" || true)
 case "$exempt_line" in *'only when `PROFILE_SOURCE = flag`'*) ;; *) fail "the Phase 4.1 exemption step must be gated on PROFILE_SOURCE = flag" ;; esac
