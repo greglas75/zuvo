@@ -78,7 +78,7 @@ BILLING = [
     ("cursor", "Cursor", "https://cursor.com/dashboard?tab=usage"),
     ("codestral", "Mistral", "https://console.mistral.ai/usage"),
     ("agy", "Google Antigravity", None),
-    ("gemini-api", "Google Gemini API", None),  # no lane since 2026-08-04; rows logged before that still bill here
+    ("gemini-api", "Google Gemini API", None),  # earlier rows still bill here (retired 2026-08-04)
     ("kimi-api", "Moonshot API (per token)", None),  # a different bill from the Kimi Code plan
     ("kimi", "Moonshot Kimi Code", None),
     ("muse", "Muse", None),
@@ -362,7 +362,8 @@ def rows(groups):
         p50, p90 = percentile(g["dur"], 50), percentile(g["dur"], 90)
         ok, tr = g["ok"], g["tok_runs"]
         out.append({
-            "lane": lane, "model": model, "pays": vendor if lane == zuvo_lanes.GEMINI_CLI_RETIRED else vendor.split(" (")[0],
+            "lane": lane, "model": model,
+            "pays": vendor if lane == zuvo_lanes.GEMINI_CLI_RETIRED else vendor.split(" (")[0],
             "runs": str(g["runs"]),
             "ok": "%d%%" % (100 * ok // g["runs"]),  # floor: 199/200 must not read as 100%
             "time": "%s/%ss" % (p50, p90) if p50 is not None else "-",

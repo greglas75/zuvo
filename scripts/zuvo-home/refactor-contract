@@ -30,7 +30,8 @@ point. A contract that records `prove.regression_red: not_run` and a stage of PH
 resumable state, it is a claim with no evidence behind it.
 
 Usage (--file/--contract select the contract and go BEFORE the subcommand; `init` takes its own --file):
-  ~/.zuvo/refactor-contract init --file <src> --type T [--scope-fence P...] [--behavior-mode M] [--behavior-scope S...]
+  ~/.zuvo/refactor-contract init --file <src> --type T [--scope-fence P...] [--behavior-mode M]
+      [--behavior-scope S...]
   ~/.zuvo/refactor-contract [--file <src>] [--contract <path>] show
   ~/.zuvo/refactor-contract list [--stale-days N] [--json]
   ~/.zuvo/refactor-contract stage <STAGE> [--force]
@@ -906,7 +907,8 @@ def cmd_init(a, root):
         return 2
     if not re.fullmatch(r"[A-Z][A-Z_]+", (a.type or "").strip()):
         # An empty type silently skips the complexity-effectiveness gate for a split.
-        print("refactor-contract: init needs --type in the canonical UPPER_SNAKE form (e.g. SPLIT_FILE, EXTRACT_METHODS)", file=sys.stderr)
+        print("refactor-contract: init needs --type in the canonical UPPER_SNAKE form "
+              "(e.g. SPLIT_FILE, EXTRACT_METHODS)", file=sys.stderr)
         return 2
     real_root = os.path.realpath(root)
     cand = os.path.abspath(src)
@@ -936,7 +938,8 @@ def cmd_init(a, root):
         # HEAD moves (the owner committed it) the next run on the target must not be blocked.
         stage = canonical_stage(existing.get("stage"))[0]
         done = (stage == "COMPLETE"
-                or (bool(existing.get("commit_execution")) and stage in ("PHASE-3.5", "PHASE-3.6", "PHASE-4")))
+                or (bool(existing.get("commit_execution"))
+                    and stage in ("PHASE-3.5", "PHASE-3.6", "PHASE-4")))
         if done and existing.get("head") != head7:
             # Archive a finished run of an earlier commit; never clobber an earlier archive.
             # Archives live in archive/: the hooks scan `refactor-*.json` in this directory, and an old

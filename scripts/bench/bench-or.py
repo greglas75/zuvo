@@ -93,7 +93,7 @@ def frozen_driver():
         tail = res.stderr.decode(errors="ignore").strip().splitlines()[-3:]
         raise SystemExit(f"bench-or.py: ADV={adv} cannot run — freeze it together with its lib/ "
                          f"(docs/runbook/model-benchmark.md, \"Running it\"):\n  " + "\n  ".join(tail))
-    shim = os.path.join(BENCH, "shim", "agy")      # stands in for the agy binary, which prompt_for's lane calls
+    shim = os.path.join(BENCH, "shim", "agy")  # substitutes for the agy binary in prompt_for
     if not os.access(shim, os.X_OK):
         raise SystemExit(f"bench-or.py: {shim} missing or not executable — it captures the driver's prompt")
     return real

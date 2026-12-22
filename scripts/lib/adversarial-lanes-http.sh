@@ -1122,7 +1122,7 @@ _credit_load_keys() {
   LANE_KEY=""
   (( ${#CREDIT_KEYS[@]} > 0 )) || { CREDIT_KEYS_WHY="${LANE_KEY_WHY:-no key in the key file}"; return 1; }
   local order="${ZUVO_CREDIT_KEY_ORDER:-}"
-  [[ -n "$order" ]] || { [[ "${ZUVO_ADVERSARIAL_TEST_HARNESS:-0}" == 1 ]] && order=file || order=random; }
+  [[ -n "$order" ]] || { [[ "${ZUVO_ADVERSARIAL_TEST_HARNESS:-0}" == 1 ]] && order='file' || order='random'; }
   # Only an exact "file" keeps the file order: a typo must not silently pin every review on key 1.
   [[ "$order" == file ]] || _credit_shuffle_keys
   return 0

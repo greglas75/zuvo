@@ -166,7 +166,7 @@ assert_eq "0" "$( [ -s "$OTMP/c8b/credits" ] && echo 1 || echo 0)" "a refused ke
 # unused; a shuffle that drops or repeats a key, so a spent run no longer asks each key once.
 start_test "openai.8c the first key is random per run, and every key is still asked once when all are spent"
 firsts=""
-for n in 1 2 3 4 5 6 7 8 9 10 11 12; do
+for ((attempt = 0; attempt < 12; attempt++)); do
   rm -f "$OTMP/c8c/keys.used"
   run_openai c8c ZUVO_OPENAI_KEY_FILE="$MULTI" ZUVO_CREDIT_KEY_ORDER=random >/dev/null
   firsts="$firsts $(head -1 "$OTMP/c8c/keys.used")"
