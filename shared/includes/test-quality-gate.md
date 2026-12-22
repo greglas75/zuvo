@@ -56,9 +56,14 @@ the report the audit skill writes under `zuvo/audits/` (only that skill writes t
    A narrowed re-audit produces a SHORT report, and that is where this step used to lose its
    adversarial pass: under the 500-word minimum `adversarial-review --mode audit` **exited 0**
    with "report too short", so test-audit ticked "adversarial review ran" over a pass no provider
-   performed. It now exits **5** (`no_material`). On 5, record the re-audit as NOT adversarially
-   reviewed — either review the FULL report instead of the narrowed one, or state plainly that the
-   second iteration carries no cross-model check. Never tick the gate as `ran` on a 5.
+   performed. It now exits **5** (`no_material`). Review the narrowed report TOGETHER WITH the files it
+   cites, so the reviewer has material: `~/.zuvo/adversarial-review --mode tests --with-cited-files
+   --files "<re-audit report>" --artifact zuvo/proofs/<slug>-iter<N>.txt` (a path of its own per iteration; the driver appends the cited files
+   inside the repo and counts the minimum over report + context). If it still exits **5**, the driver
+   has written `REVIEW SKIPPED: below-min-words words=<n> min=<m>` into that artifact: record the
+   re-audit as NOT adversarially reviewed and cite that line — either review the FULL report instead of
+   the narrowed one, or state plainly that the second iteration carries no cross-model check. Never
+   tick the gate as `ran` on a 5.
 
    **A short CLEAN report is allowed.** When the report is short because it found nothing (every
    file tier A, no Q-gate at 0), the pass is skipped, not padded: no filler prose to cross the
