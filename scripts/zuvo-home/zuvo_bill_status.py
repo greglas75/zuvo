@@ -13,7 +13,7 @@ from typing import Any
 
 import zuvo_bill_config as C
 import zuvo_bill_state as S
-from zuvo_review_ledger import iter_jsonl
+from zuvo_review_ledger import canon, iter_jsonl
 
 API = 3
 _VERDICTS = ("real", "false_positive", "uncertain")
@@ -87,7 +87,8 @@ def _precision(title: str, column: str, defects: list[dict[str, Any]],
     groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for d in defects:
         lanes = d.get("lanes")
-        names = sorted({x for x in lanes if isinstance(x, str)}) if isinstance(lanes, list) else []
+        # One lane per reviewer: an old name merges into the new one (stored lanes are not raw log rows).
+        names = sorted({canon(x) for x in lanes if isinstance(x, str)}) if isinstance(lanes, list) else []
         if names and d.get("verdict") in _VERDICTS:
             for k in keys(names):
                 groups[k].append(d)

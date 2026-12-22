@@ -166,6 +166,16 @@ assert_eq "  Fan-out cap: 2 of 3 (mock-success mock-empty) — pinned: mock-succ
 assert_eq "mock-success:ok,mock-empty:empty" "$(printf '%s' "$out" | jq -r '.provider_outcomes' 2>/dev/null)" \
   "exactly the two pins were dispatched, in ranking order"
 
+# Bug caught: a comma-separated pin list ("agy,cursor-agent", the form _ar_rows reads) reached the canonicalizer
+# as one word, so the old name agy never became gemini and the default-pinned lane fell back to the random draw.
+start_test "CAP.1o a comma-separated pin list with an old lane name pins the renamed lane"
+mkdir -p "$HERE/.tmp/cap1o-bin"; printf '#!/bin/sh\nexit 1\n' > "$HERE/.tmp/cap1o-bin/agy"; chmod +x "$HERE/.tmp/cap1o-bin/agy"
+PATH="$HERE/.tmp/cap1o-bin:$PATH" ZUVO_PROVIDER_HEALTH_FILE="$HERE/.tmp/cap1o.health" \
+  ZUVO_REVIEW_MAX_PROVIDERS=1 ZUVO_REVIEW_PIN_PROVIDERS="agy,mock-nothing" \
+  ZUVO_REVIEW_TEST_PROVIDERS="mock-success mock-fail gemini" \
+  bash "$ADV" --single --json --files "$EMPTY" 2>"$HERE/.tmp/cap1o.err" >/dev/null
+assert_contains "$(grep 'Fan-out cap:' "$HERE/.tmp/cap1o.err")" "(gemini) — pinned: gemini," "the old name in a comma list pins gemini"
+
 # ─── Case 1f: a provider with a failure record is benched, its slot reassigned ──
 # The run-scoped auth cache never caught these: cursor-agent answered "You're out of usage"
 # and codex-5.4 "gpt-5.4 is not supported ... ChatGPT account" — both exit 0 with the refusal
@@ -528,7 +538,7 @@ fi
 # lane silently goes back to whichever host is cheapest.
 _or_body="$HERE/.tmp/or-body.json"
 
-start_test "OR.4 openrouter-alt (mimo) asks for Makora, then DeepInfra, and no other host"
+start_test "OR.4 mimo (given as openrouter-alt) asks for Makora, then DeepInfra, and no other host"
 rm -f "$_or_body"
 exec 9< <(python3 "$_or_fake" capture "$_or_body"); read -u 9 _or_port
 printf 'diff --git a/x b/x\n+x\n' | ZUVO_OPENROUTER_BASE_URL="http://127.0.0.1:$_or_port/v1" \
@@ -568,6 +578,26 @@ assert_contains "$err" "Known stops, left out before the fan-out draw" "the stop
 assert_eq "2 2" "$(printf '%s' "$out" | python3 -c 'import sys,json;d=json.load(sys.stdin);print(d.get("attempted_count"),d.get("provider_count"))' 2>/dev/null)" \
   "both slots go to working lanes, and both review"
 # The run's dispatched list (JSON), not a stderr phrase: a reworded log line cannot turn this into a pass.
+_ran=$(printf '%s' "$out" | python3 -c 'import sys,json;print(json.load(sys.stdin).get("providers_used","?"))' 2>/dev/null)
+assert_eq "mock-success, mock-success" "$_ran" "only the working lanes ran"
+rm -rf "$_st"
+
+# Bug caught: _ar_lane_stop keyed on lane NAMES, so a BytePlus or OpenRouter lane under its new name (deepseek, mimo,
+# ling) had no stop on record and was drawn into a slot it could only end as "not run". glm has no case: a Z.ai lane
+# has no stop on record under any name.
+start_test "CAP.STOP2 deepseek, mimo and ling are stopped like their transport's lanes"
+_st="$HERE/.tmp/capstop2.$$"; mkdir -p "$_st"
+printf '%s\n' "$(( $(date +%s) + 86400 ))" > "$_st/bp"
+printf '%s 11.0000\n' "$(date +%s)" > "$_st/or"
+out=$(ZUVO_REVIEW_PROVIDER_PICK=ranked ZUVO_REVIEW_MAX_PROVIDERS=2 ZUVO_OPENROUTER_DAILY_USD=5 \
+  ZUVO_BYTEPLUS_QUOTA_FILE="$_st/bp" ZUVO_OPENROUTER_USAGE_FILE="$_st/or" ZUVO_ADV_QWEN=0 \
+  ZUVO_REVIEW_TEST_PROVIDERS="deepseek mimo ling mock-success mock-success" \
+  bash "$ADV" --multi --json --files "$EMPTY" 2>"$_st/err")
+# The stop line alone: a lane name followed by " (" elsewhere in stderr must not count as a stop.
+stops=$(grep 'Known stops, left out before the fan-out draw' "$_st/err")
+for lane in deepseek mimo ling; do
+  assert_contains "$stops" "$lane (" "$lane is named among the known stops"
+done
 _ran=$(printf '%s' "$out" | python3 -c 'import sys,json;print(json.load(sys.stdin).get("providers_used","?"))' 2>/dev/null)
 assert_eq "mock-success, mock-success" "$_ran" "only the working lanes ran"
 rm -rf "$_st"

@@ -63,7 +63,7 @@ If any file is missing, STOP.
 
 If `imported_findings` is provided:
 - If it contains **D3 JSON-LD findings**, use them as the starting point for G2 schema analysis. Note the import source in evidence.
-- If it contains **CG5 (SSR gate) status** from a prior seo-audit critical_gates block, use that result for G4 and note it as imported evidence. Do not re-derive if the source is definitive.
+- If it contains **CG5 (SSR gate) status** from a prior seo-audit critical_gates block, use that result for G4 and note it as imported evidence (an `N/A` CG5 is no evidence: derive G4 yourself). Do not re-derive if the source is definitive.
 
 ---
 
@@ -157,6 +157,14 @@ Verify that JSON-LD is rendered server-side (present in initial HTML response), 
 - Astro: JSON-LD in `.astro` component body (Astro renders server-side by default)
 - Hugo: JSON-LD in template files (always server-rendered)
 - WordPress: JSON-LD output via `wp_head` action hook
+- Laravel / Symfony / Yii2: JSON-LD in a Blade, Twig or Yii view/layout (server-rendered), e.g.
+  `<script type="application/ld+json">@json($schema)</script>` (Blade: `@json` adds `JSON_HEX_TAG`
+  and friends), `{{ schema|json_encode(constant('JSON_HEX_TAG') b-or constant('JSON_HEX_AMP'))|raw }}`
+  (Twig) or `Json::htmlEncode($schema)` in a Yii view. A plain `{!! json_encode(...) !!}` or
+  `|json_encode|raw` is server-rendered (G-PASS here); PHP escapes `/` by default (`<\/script>`), but
+  with `JSON_UNESCAPED_SLASHES` and no `JSON_HEX_TAG` (common for schema output) a `</script>` in a user-sourced field
+  breaks out of the tag — report that as an XSS note, and recommend the HEX-flag forms above;
+  FAIL only when front-end JS (`resources/js`, `assets/`) injects it after load
 
 - PASS: JSON-LD is server-side rendered and present in initial HTML
 - FAIL: JSON-LD is injected client-only after hydration (invisible to crawlers)
