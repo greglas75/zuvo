@@ -868,6 +868,19 @@ else
   echo "skill-structure: SKIP (scripts/check-skill-structure.py not present under $ROOT)"
 fi
 
+# --- eval fixtures: no answer keys inside the code the skill is asked to audit ---
+# A comment such as "PLANTED" or "# EXPECT: D7" in a fixture makes the eval measure
+# reading comments. The answer belongs in expected_output / assertions only.
+if [ -f "$ROOT/scripts/lint-eval-fixtures.py" ] && [ -d "$ROOT/evals" ]; then
+  if _lef_out="$(python3 "$ROOT/scripts/lint-eval-fixtures.py" --evals-dir "$ROOT/evals" 2>&1)"; then
+    echo "eval-fixtures: OK"
+  else
+    printf '%s\n' "$_lef_out"
+    ERRORS=$((ERRORS + 1))
+  fi
+  unset _lef_out
+fi
+
 # --- gate registry: every GENERATED region must match shared/includes/gate-registry.md ---
 # Without this, the registry is just a seventh copy. Editing a generated region instead of the
 # registry is the exact failure mode that let CQ14 lose three clauses and CQ28 stay inverted.
