@@ -560,14 +560,20 @@ _ar_write_skip_record() {
   # An artifact that already holds a pass (`REVIEW BY:` lines: the proof of an earlier review under the same path) must
   # not keep it. The push gate counts `REVIEW BY:` anywhere in the file, so a skip record appended to it would leave
   # the OLD reviewers standing as proof for the NEW content this run refused to review. The old file is moved aside
-  # (kept as evidence, but no longer at the path the gate reads) and the skip record starts a fresh artifact, also
-  # under --append-artifact. Any other file is written as usual (overwritten).
+  # (kept as evidence, but no longer at the path the gate reads) and the skip record starts a fresh artifact. A skip
+  # record never appends: it is the whole artifact of a run that reviewed nothing, so --append-artifact is ignored.
+  # The old proof is never deleted: when it cannot be moved it is copied aside and truncated in place, and when even
+  # that fails the warning says the stale proof STILL STANDS (the skip record then cannot be written over it either).
+  APPEND_ARTIFACT=false
   if [[ -s "$ARTIFACT_PATH" ]] && LC_ALL=C grep -q 'REVIEW BY:' "$ARTIFACT_PATH" 2>/dev/null; then
-    local _ar_old="${ARTIFACT_PATH}.superseded-$(date -u +%Y%m%dT%H%M%SZ).$$"
-    APPEND_ARTIFACT=false
-    mv -f -- "$ARTIFACT_PATH" "$_ar_old" 2>/dev/null \
-      && echo "  NOTE: the earlier proof at $ARTIFACT_PATH was moved to $_ar_old (a skipped run must not leave its REVIEW BY: lines valid for new content)" >&2 \
-      || { rm -f -- "$ARTIFACT_PATH" 2>/dev/null; echo "  WARN: could not move the earlier proof aside; it was removed so no stale REVIEW BY: line survives at $ARTIFACT_PATH" >&2; }
+    local _ar_old="${ARTIFACT_PATH}.superseded-$(date -u +%Y%m%dT%H%M%SZ).$$.${RANDOM}"
+    if mv -n -- "$ARTIFACT_PATH" "$_ar_old" 2>/dev/null && [[ ! -e "$ARTIFACT_PATH" ]]; then
+      echo "  NOTE: the earlier proof at $ARTIFACT_PATH was moved to $_ar_old (a skipped run must not leave its REVIEW BY: lines valid for new content)" >&2
+    elif cp -p -- "$ARTIFACT_PATH" "$_ar_old" 2>/dev/null && : > "$ARTIFACT_PATH" 2>/dev/null; then
+      echo "  NOTE: the earlier proof at $ARTIFACT_PATH was copied to $_ar_old and the path truncated (a skipped run must not leave its REVIEW BY: lines valid for new content)" >&2
+    else
+      echo "  WARN: could not move the earlier proof at $ARTIFACT_PATH aside; its REVIEW BY: lines STILL STAND at that path and must not be cited for this run" >&2
+    fi
   fi
   REVIEW_SKIPPED="$2"; FINAL_STATUS=no_material
   PROVIDERS_USED=""; PROVIDER_COUNT=0; ATTEMPTED_COUNT=0; PROVIDER_OUTCOMES=none; COLLECTED_BLOBS=""
