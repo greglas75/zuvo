@@ -1784,6 +1784,8 @@ block_has "$fenced2" 'heading that is a path NOT in the list ends the section ab
 # and so contradicts audit-postamble.md section 1 row 1 (a gate trips on evidence, never by default).
 short_block=$(printf '%s\n' "$fenced2" | awk '/^FOR AUTO TIER-D FILES/{f=1;next} /^FOR ALL OTHERS/{f=0} f')
 short_cg=$(printf '%s\n' "$short_block" | grep -E '^Critical gate:' || true)
+# A failed extraction (renamed terminator, no SHORT block) must fail loudly, not leave the lacks-assertions vacuous.
+[ -n "$short_block" ] && [ "$(printf '%s\n' "$short_cg" | wc -l | tr -d ' ')" = 1 ] || bad "prompt: the SHORT block must hold exactly one 'Critical gate:' line (extraction between FOR AUTO TIER-D FILES and FOR ALL OTHERS)"
 block_has "$short_cg" 'Critical gate: not evaluated (SHORT)' "prompt: the SHORT format's Critical gate line says 'not evaluated (SHORT)'"
 block_lacks "$short_cg" '"none"' "prompt: the SHORT format never reports Critical gate as \"none\" (no Q was scored)"
 block_lacks "$short_cg" 'PASS' "prompt: the SHORT format never reports Critical gate as PASS (no Q was scored)"
