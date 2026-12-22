@@ -51,7 +51,8 @@ CORE FILES LOADED:
   4. ../../shared/includes/severity-vocabulary.md      -- [READ | MISSING -> STOP]
   5. ../../shared/includes/run-logger.md               -- [READ | MISSING -> STOP]
   6. ../../shared/includes/retrospective.md            -- [READ | MISSING -> STOP]
-  7. ../../shared/includes/backlog-protocol.md         -- [READ | MISSING -> STOP]   (Filing findings through backlog-add)
+  7. ../../shared/includes/audit-postamble.md          -- [READ | MISSING -> STOP]
+  8. ../../shared/includes/backlog-protocol.md         -- [READ | MISSING -> STOP]   (Filing findings through backlog-add)
 ```
 
 If any file is MISSING, STOP. Do not proceed from memory.
@@ -124,12 +125,9 @@ gate (record `scan_secrets: grep-fallback(<N> hits)`, `codesift: unavailable`). 
 check silently NOT DONE: `scan_secrets: skipped`, `codesift: unavailable` used as an excuse to run
 NO secret scan at all, or `retrospective: skipped`.
 
-VERDICT vs logging: the audit VERDICT (PASS/WARN/FAIL/INCOMPLETE) is independent of the postamble
-log-append. "`append-runlog` exit 0" below means the log wrapper returned 0 (append succeeded) — a
-FAIL audit still appends its run line and returns 0 from the wrapper; the VERDICT is FAIL, not the
-exit code. A `--scan` abort (GATE 3) exits BEFORE the postamble and does not write a run line.
-
-POSTAMBLE (on a completed audit): report on disk → retro appended → `~/.zuvo/append-runlog` returns 0.
+A `--scan` abort (GATE 3) exits BEFORE the postamble and writes no run line. On a completed audit,
+POSTAMBLE: closing order: `../../shared/includes/audit-postamble.md` §2 (a FAIL audit still appends its
+run line and the wrapper returns 0).
 Every finding needs `path/to/file:LINE` (verify-audit gate).
 
 ```
@@ -237,7 +235,16 @@ rule_ids: `K2-root-user`, `K2-privileged`, `K2-no-cap-drop`, `K2-no-new-privileg
 | No hardcoded creds | secrets via runtime env / manager | literal password/token in Dockerfile | CRITICAL |
 
 K3 only flags ENV/ARG whose NAME matches secret patterns (`*KEY*`, `*SECRET*`, `*TOKEN*`,
-`*PASSWORD*`, `*CRED*`), never benign build config (`VERSION`, `NODE_ENV`). Critical gate: any secret baked into the image, OR a blind `COPY . .` with no `.dockerignore`
+`*PASSWORD*`, `*CRED*`, and the auth forms `*_AUTH`, `*AUTH_TOKEN*`, `*AUTHORIZATION*`, `COMPOSER_AUTH`, `NPM_AUTH`),
+never benign build config (`VERSION`, `NODE_ENV`, `APP_ENV`, `COMPOSER_NO_DEV`,
+`COMPOSER_ALLOW_SUPERUSER`) and never other names that merely contain the letters "auth" (`AUTHOR`,
+`AUTH_DRIVER`, `OAUTH_PROVIDER`). An auth-named ENV/ARG is a K3 finding only when it carries a
+literal value, or when an auth-named ARG (even one declared empty, filled by `--build-arg`) is
+read in a `RUN` or copied into an `ENV` — build args stay in the image history, and an `ENV` bakes the value into every layer after it. Only a BuildKit `--mount=type=secret` is
+safe. PHP images: a
+`COPY auth.json` / `COPY .env` into a layer, or `composer config http-basic…`/`github-oauth…` with a
+literal in a `RUN`, is a baked secret; `RUN --mount=type=secret,id=composer_auth,env=COMPOSER_AUTH
+composer install` is the safe form. Critical gate: any secret baked into the image, OR a blind `COPY . .` with no `.dockerignore`
 → FAIL. The gate fires on that FINDING; a K3 score of 0 also fires it but is not required.
 rule_ids: `K3-secret-in-env`, `K3-secret-in-arg`, `K3-no-dockerignore`, `K3-hardcoded-cred`.
 
@@ -249,6 +256,15 @@ rule_ids: `K3-secret-in-env`, `K3-secret-in-arg`, `K3-no-dockerignore`, `K3-hard
 | Minimal base | distroless / `-slim` / alpine | full `ubuntu`/`node` (non-slim) for runtime | MEDIUM |
 | Package-manager cache | `--no-cache` / `rm -rf /var/lib/apt/lists` | apt/apk cache left in a layer | MEDIUM |
 | No dev/debug tools in final | prod image has no `curl`/`nc`/shell (distroless) | debug tooling shipped to prod | MEDIUM |
+
+PHP images: the good shape is a `composer:2` (or `php:*-cli`) build stage running
+`composer install --no-dev --optimize-autoloader --no-scripts`, copying `vendor/` into a
+`php:*-fpm-alpine` / `-cli-alpine` runtime that does not ship `composer`, `git` or `xdebug`.
+`--no-scripts` also skips Laravel's `package:discover`: the image must run
+`php artisan package:discover` (or `composer dump-autoload --optimize` with scripts) after the app
+source is copied, else the provider manifest is stale — a correctness note, not a K4 finding.
+`composer install` without `--no-dev`, `pecl install xdebug` / `docker-php-ext-enable xdebug`, or
+the Composer binary left in the final stage is `K4-debug-tools`.
 
 rule_ids: `K4-no-multistage`, `K4-fat-base`, `K4-pkg-cache`, `K4-debug-tools`.
 
@@ -457,7 +473,12 @@ Artifacts: [N Dockerfiles] / [N compose] | CVE scanner: [trivy | grype | none]
 Dimensions: [N scored] | Critical gates: [PASS/FAIL]
 Findings: [N critical] / [N total]
 
-### Validity Gate (REQUIRED — print BEFORE Run line, AFTER retro append + append-runlog)
+### Retrospective (REQUIRED)
+
+Follow the retrospective protocol from `retrospective.md`. Gate check → structured questions →
+TSV emit → markdown append. If gate check skips: print "RETRO: skipped (trivial session)".
+
+### Validity Gate (REQUIRED — print after the retrospective, before the Run line)
 
 ```
 VALIDITY GATE
@@ -478,9 +499,11 @@ VALIDITY GATE
   gate_status: [PASS | FAIL — <which gates missing>]
 ```
 
-If `gate_status = FAIL` → VERDICT = INCOMPLETE.
+`gate_status = FAIL` → `../../shared/includes/audit-postamble.md` §1 (a `FAIL` already reached stays `FAIL`, otherwise row 3 `INCOMPLETE`); append `[VALIDITY GATE FAIL]` to NOTES and, if the VERDICT changed, rewrite it in the report header and JSON.
 
-Append the Run line via the retro-gated wrapper (NOT direct `>> runs.log`):
+### Run line — VERDICT per `../../shared/includes/audit-postamble.md` §1, closing order §2
+
+Append via the retro-gated wrapper, never `>> runs.log`:
 
 ```bash
 printf '%b\n' "$RUN_LINE" | ~/.zuvo/append-runlog
@@ -488,23 +511,11 @@ printf '%b\n' "$RUN_LINE" | ~/.zuvo/append-runlog
 
 Run: <ISO-8601-Z>	container-audit	<project>	<N-critical>	<N-total>	<VERDICT>	-	<N>-dimensions	<NOTES>	<BRANCH>	<SHA7>	<INCLUDES>	<TIER>
 
-### Retrospective (REQUIRED)
-
-Follow the retrospective protocol from `retrospective.md`. Gate check → structured questions →
-TSV emit → markdown append. If gate check skips: print "RETRO: skipped (trivial session)".
-
-After printing this block, append the `Run:` line value (without the `Run: ` prefix) to the log
-file path resolved per `run-logger.md`.
-
-VERDICT: **FAIL** if any critical GATE trips OR ≥4 critical findings; **WARN** if 1-3 critical
-findings and no gate tripped; **PASS** if 0 critical findings. (A tripped critical gate always wins
-over the finding-count band — one tripped K2 is FAIL, not WARN.)
-
 A gate "trips" per the **Gate / Fires on** table above — on the FINDING, not on `Kn=0`. Do not
 restate the trip condition here as `K1=0 OR K2=0 OR K3=0`: that is the score-based reading the
 table exists to replace, and it makes the gates nearly unreachable (K2 spreads six checks over 18
 points, so a root-running privileged container still scores well above 0 and would pass the very
-gate meant to fail it). One table, one place — this line points at it.
+gate meant to fail it). One table, one place — the Run-line heading above points at it.
 
 ---
 

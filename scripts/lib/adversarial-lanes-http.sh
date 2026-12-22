@@ -173,9 +173,17 @@ _zai_plan_refusal() {
 # host on any other path (BytePlus /api/v3, Z.ai /api/paas/v4: metered) WARNs, status 1. Host and path are parsed
 # and compared whole, never as substrings (api.xyz.ai is not Z.ai; `/api/v3?from=/api/coding` was once allowed).
 # A plan LANE fails closed: anything but https to its own vendor's API host is refused, so its key goes nowhere else.
+# The plan a lane needs comes from its route, so every spelling of a plan lane (byteplus-alt, deepseek) is held to it.
+# An unknown lane routes to its own name and needs no plan; it never holds a plan key, which dispatch hands out by
+# route only (an unknown route gets no client at all).
 _plan_endpoint() {
   local lane="$1" url="$2" rest host path="" plan="" want need=""
-  case "$lane" in byteplus*) need=byteplus ;; zai) need=zai ;; esac
+  # Without the route table a plan lane cannot be told from any other, so no request is allowed at all.
+  declare -F lane_route >/dev/null || {
+    echo "  WARN: $lane: lane_route is missing (adversarial-providers.sh not loaded) — refusing the plan endpoint" >&2
+    return 1
+  }
+  case "$(lane_route "$lane")" in byteplus) need=byteplus ;; zai) need=zai ;; esac
   case "$url" in *[[:space:][:cntrl:]]*)
     echo "  WARN: $lane base URL holds whitespace or a control character — refusing" >&2; return 1 ;;
   esac
@@ -533,7 +541,7 @@ openrouter_reasoning_default() {
 # else the model's default above. A value OpenRouter does not name is refused (return 1), never sent.
 openrouter_reasoning() {
   local lane="$1" model="$2" suffix v effort
-  suffix="$(printf '%s' "$lane" | tr 'a-z-' 'A-Z_')"
+  suffix="$(lane_env_suffix "$lane")"   # the variable keeps the lane's old name: OPENROUTER_ALT for mimo
   v="ZUVO_OR_REASONING_$suffix"
   if [[ -n "${!v+x}" ]]; then effort="${!v}"; else effort="$(openrouter_reasoning_default "$model")"; fi
   case "$effort" in ""|max|xhigh|high|medium|low|minimal|none) printf '%s' "$effort" ;;
@@ -560,7 +568,7 @@ openrouter_provider_routing() {
       + (if all($t[]; split("/") | length > 1) then {quantizations: ($t | map(split("/")[1]) | unique)} else {} end)'
     return
   fi
-  suffix="$(printf '%s' "$lane" | tr 'a-z-' 'A-Z_')"
+  suffix="$(lane_env_suffix "$lane")"
   v="ZUVO_OR_SORT_$suffix";   if [[ -n "${!v+x}" ]]; then sort="${!v}"; else sort=throughput; fi
   v="ZUVO_OR_QUANTS_$suffix"; if [[ -n "${!v+x}" ]]; then quants="${!v}"; else quants="$(openrouter_quants_default "$model")"; fi
   case "$sort" in ""|price|throughput|latency) ;;
@@ -829,6 +837,11 @@ run_openrouter() {
   # whole hardened body (retry policy, umask'd curl config, model-id validation) instead of
   # growing a near-copy that will drift. Defaults are exactly the previous behaviour.
   local _lane="${ZUVO_OR_LANE_LABEL:-openrouter}"
+  # The plan-host guard, streaming and routing all ask lane_route: without it no request is sent.
+  declare -F lane_route >/dev/null || {
+    echo "  WARN: $_lane: lane_route is missing (adversarial-providers.sh not loaded) — refusing to send a request" >&2
+    return 1
+  }
   rm -f -- "${JSON_TMPDIR:-/nonexistent}/or-served-$_lane" 2>/dev/null || true
   local key="${OPENROUTER_API_KEY:-}" why=""
   if [[ -z "$key" ]]; then
@@ -880,15 +893,16 @@ run_openrouter() {
   local payload_file="$JSON_TMPDIR/openrouter_${slug}_payload.json"
   # STREAMING (byteplus and zai lanes only): a plan drops a request silent for a minute while a model reasons
   # for several. Lane-tied so an exported ZUVO_OR_STREAM=1 leaves OpenRouter on its measured non-stream path.
-  local _or_stream=0
-  [[ "${ZUVO_OR_STREAM:-0}" == "1" && ( "$_lane" == byteplus* || "$_lane" == zai ) ]] && _or_stream=1
+  local _or_stream=0 _lane_route
+  _lane_route="$(lane_route "$_lane")"
+  [[ "${ZUVO_OR_STREAM:-0}" == "1" && ( "$_lane_route" == byteplus || "$_lane_route" == zai ) ]] && _or_stream=1
   # Z.ai: reasoning_effort LOW by default (ZUVO_ZAI_REASONING=low|medium|high, or off = thinking disabled). Measured
   # 2026-10-18 on the plan, glm-5.3-flash, one 3k-char diff: default reasoning 158 s (8,000 reasoning chunks to 480
   # of content) — on real review prompts every 300 s lane budget ran out, four timeouts in a row benched the lane
   # for 6 h; thinking off 11 s with no reasoning at all; effort low 11 s with ~190 reasoning chunks kept. A token
   # budget (thinking.budget_tokens) is ignored by the API (106 s).
   local _or_extra=""
-  if [[ "$_lane" == zai ]]; then
+  if [[ "$_lane_route" == zai ]]; then
     # ZUVO_ZAI_THINKING (v1.6.91, on/off) still counts when the new name is unset: off → off, on → high.
     local _zr="${ZUVO_ZAI_REASONING:-}"
     if [[ -z "$_zr" && -n "${ZUVO_ZAI_THINKING:-}" ]]; then
@@ -904,14 +918,14 @@ run_openrouter() {
   fi
   # Provider routing is OpenRouter's own field: only for an OpenRouter lane (or the BytePlus lanes' OpenRouter step,
   # whose guard lane is `openrouter`), never for a plan — the BytePlus and Z.ai lanes share this body, not that API.
-  if [[ -z "$_plan" && "${ZUVO_OR_GUARD_LANE:-$_lane}" == openrouter* ]]; then
+  if [[ -z "$_plan" && "$(lane_route "${ZUVO_OR_GUARD_LANE:-$_lane}")" == openrouter ]]; then
     local _route
     _route="$(openrouter_provider_routing "$_lane" "$model")" || return 1
     [[ -z "$_route" ]] || _or_extra="$(jq -cn --argjson a "${_or_extra:-null}" --argjson r "$_route" '($a // {}) + {provider: $r}')" || return 1
   fi
   # Reasoning effort (openrouter_reasoning): an OpenRouter lane only — the BytePlus fallback keeps the plan model's
   # default — and recorded for the log's effort column.
-  if [[ -z "$_plan" && "$_lane" == openrouter* ]]; then
+  if [[ -z "$_plan" && "$_lane_route" == openrouter ]]; then
     local _effort
     _effort="$(openrouter_reasoning "$_lane" "$model")" || return 1
     record_lane_effort "$_lane" "$_effort"
@@ -1089,9 +1103,12 @@ credit_stop_file() {
   else printf '%s\n' "${ZUVO_HOME:-$HOME/.zuvo}/$CV_STOP_NAME"; fi
 }
 
-# _credit_load_keys <vendor> — the lane's keys into CREDIT_KEYS (an array), in order: the env key alone, else every
-# non-blank, non-# line of the key file (mode 600/400, lane_key_load). Each account comes with its own credits; one
-# key per line lets the lane spend them one after another. CREDIT_KEYS_WHY says why there is none.
+# _credit_load_keys <vendor> — the lane's keys into CREDIT_KEYS (an array): the env key alone, else every non-blank,
+# non-# line of the key file (mode 600/400, lane_key_load), in random order. Each account comes with its own credits;
+# a random first key spreads the spend over all accounts instead of draining the first line's (owner, 2026-12-01).
+# A spent or refused key still passes to the next one. ZUVO_CREDIT_KEY_ORDER=file keeps the file's order (the
+# default under the test harness, so the cases stay deterministic; =random there turns shuffling on).
+# CREDIT_KEYS_WHY says why there is none.
 _credit_load_keys() {
   local k
   CREDIT_KEYS=() CREDIT_KEYS_WHY=""
@@ -1104,6 +1121,22 @@ _credit_load_keys() {
   done <<< "$LANE_KEY"
   LANE_KEY=""
   (( ${#CREDIT_KEYS[@]} > 0 )) || { CREDIT_KEYS_WHY="${LANE_KEY_WHY:-no key in the key file}"; return 1; }
+  local order="${ZUVO_CREDIT_KEY_ORDER:-}"
+  [[ -n "$order" ]] || { [[ "${ZUVO_ADVERSARIAL_TEST_HARNESS:-0}" == 1 ]] && order=file || order=random; }
+  # Only an exact "file" keeps the file order: a typo must not silently pin every review on key 1.
+  [[ "$order" == file ]] || _credit_shuffle_keys
+  return 0
+}
+
+# _credit_shuffle_keys — CREDIT_KEYS in a random order (Fisher-Yates over $RANDOM; bash 3.2 has no shuf builtin).
+_credit_shuffle_keys() {
+  local i j t
+  for (( i = ${#CREDIT_KEYS[@]} - 1; i > 0; i-- )); do
+    j=$(( RANDOM % (i + 1) ))
+    t="${CREDIT_KEYS[$i]}"
+    CREDIT_KEYS[$i]="${CREDIT_KEYS[$j]}"
+    CREDIT_KEYS[$j]="$t"
+  done
 }
 
 # _credit_fp <key> — a 16-hex fingerprint of a key (sha256, the key on stdin): which key a stop is for, never the key.
@@ -1299,6 +1332,7 @@ _credit_price_override() {
 openai_price() {
   if [[ -n "${ZUVO_OPENAI_PRICE:-}" ]]; then _credit_price_override ZUVO_OPENAI_PRICE; return; fi
   case "$1" in
+    gpt-6.2-sol|gpt-6.2-sol-20[0-9][0-9]-*)     echo "2 0.10 10" ;;   # list price, same as 6.1
     gpt-6.1-sol|gpt-6.1-sol-20[0-9][0-9]-*)     echo "2 0.10 10" ;;
     gpt-6.1-terra|gpt-6.1-terra-20[0-9][0-9]-*) echo "1 0.05 5" ;;
     gpt-6-sol|gpt-6-sol-20[0-9][0-9]-*)         echo "2 0.20 10" ;;

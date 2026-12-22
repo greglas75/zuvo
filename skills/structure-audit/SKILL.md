@@ -6,7 +6,8 @@ description: >
   exports, separation of concerns, file size distribution, dead code, complexity
   distribution, duplication, root organization, documentation, hotspots.
   Tool-driven with CodeSift primary and CLI fallbacks (cloc, knip, dep-cruiser,
-  jscpd, eslint, git mining). Flags: full (default), [path], --naming, --size,
+  jscpd, eslint, phpmd, deptrac, git mining); JS/TS, Python and PHP (Laravel,
+  Symfony, Yii2) aware. Flags: full (default), [path], --naming, --size,
   --dead-code, --duplication, --hotspots, --quick, --fix.
 category: Structure/SEO/GEO
 codesift_tools:
@@ -75,6 +76,8 @@ and report its actual independence or an unmet requirement.
 3. `../../rules/file-limits.md` -- Size limits for SA7 file categorization
 4. `../../shared/includes/run-logger.md` -- Run logging contract
 5. `../../shared/includes/retrospective.md` -- Retrospective protocol
+6. `../../shared/includes/audit-postamble.md` -- Verdict rule and closing order
+7. `../../shared/includes/php-stack.md` -- PHP scope, exclusions, tooling (READ when the project is PHP (`composer.json`, or `*.php` outside `vendor/`), else SKIP)
 
 Print the checklist:
 
@@ -85,9 +88,11 @@ CORE FILES LOADED:
   3. file-limits.md      -- [READ | MISSING -> use defaults: 300L service, 200L component]
   4. run-logger.md       -- [READ | MISSING -> STOP]
   5. retrospective.md    -- [READ | MISSING -> STOP]
+  6. audit-postamble.md  -- [READ | MISSING -> STOP]
+  7. php-stack.md        -- [READ when the project is PHP (`composer.json`, or `*.php` outside `vendor/`) | SKIP]
 ```
 
-If file 1, 2, 4, or 5 is missing, STOP. File 3 has a documented fallback.
+If file 1, 2, 4, 5 or 6 is missing, STOP. File 3 has a documented fallback.
 
 ## Environment Compatibility
 
@@ -140,17 +145,9 @@ Copy the printed `[CodeSift matching trace]` block verbatim and issue the printe
 | `codesift: unavailable` | `mcp__codesift__*` was in deferred-tools session-start banner | `codesift: deferred-not-preloaded (FAILURE: skill required preload)` |
 | `retrospective: skipped` | EVER | `retrospective: appended (retros.log + retros.md)` |
 
-### Required POSTAMBLE — retrospective + verify-audit gates
+### Required POSTAMBLE — closing order `../../shared/includes/audit-postamble.md` §2
 
-After the audit report is written and the Validity Gate block is printed, the audit is **NOT complete** until:
-
-1. `zuvo/audits/structure-audit-<date>.md` is on disk — at the **project root** (`zuvo/` resolves via `git rev-parse --show-toplevel`; override `$ZUVO_OUTPUT_DIR`. See `../../shared/includes/report-output-location.md`).
-2. `~/.zuvo/append-runlog` is called with the Run line — this triggers BOTH gates:
-   - **retro-gate**: requires a matching `RETRO:` entry in `~/.zuvo/retros.log` for `skill=structure-audit project=<this>`. If missing → exit 2, runs.log NOT appended. Load `retrospective.md`, fill 9 fields, run the bash append commands, then re-run `append-runlog`.
-   - **audit-content gate**: runs `~/.zuvo/verify-audit` on the report. Every finding section must contain at least one `path/to/file.ext:LINE` citation that resolves in the current tree. Findings without citations get rejected. If rejected → fix the report (add file:line per finding), re-run `append-runlog`.
-3. Print `RETRO_APPENDED: retros.log=YES retros.md=YES (verified)` and confirm exit 0 from `append-runlog`.
-
-If you reach the Run line and stop without calling `append-runlog`: the audit is INVALID regardless of finding count. The Validity Gate's `gate_status` flips to `FAIL — postamble incomplete` and the verdict overrides to `INCOMPLETE`.
+Not complete until `zuvo/audits/structure-audit-<date>.md` is on disk (at the **project root**: `../../shared/includes/report-output-location.md`), the retro is appended and `~/.zuvo/append-runlog` exits 0. The wrapper gates BOTH retro presence (a `RETRO:` entry for `skill=structure-audit project=<this>`; missing → exit 2, runs.log NOT appended: load `retrospective.md`, fill 9 fields, run the bash appends) and `~/.zuvo/verify-audit` on the report (every finding section needs a `path/to/file.ext:LINE` that resolves in the current tree; rejected → add the citations, re-run). Stopping before the wrapper leaves no Run line: say the run is not logged, never report the audit as complete (`audit-postamble.md` §2).
 
 ### Mandatory acknowledgment (REQUIRED — print verbatim before Phase 0)
 
@@ -189,11 +186,13 @@ Detect language, framework, and project type from config files. Be restrictive -
 | Next.js | JS/TS AND `next` in package.json deps | SA1: App Router conventions, SA3: deep routes expected |
 | NestJS | TypeScript AND (`nest-cli.json` OR `@nestjs/core` in deps) | SA2: suffix conventions, SA1: module structure |
 | Python | `pyproject.toml` OR `requirements.txt` AND >5 `.py` files | SA9: radon, SA8: vulture, no knip/madge |
-| PHP | `composer.json` AND >5 `.php` files | SA9: phpmd, SA10: phpcpd |
+| PHP | `composer.json` AND >5 `.php` files (outside `vendor/`) | CodeSift `file_pattern="*.php"`; fallbacks phpmd / deptrac / jscpd if installed; knip/dep-cruiser/eslint = N/A; per-SA PHP rules in 3.10 |
+| Laravel / Symfony / Yii2 | PHP AND `laravel/framework` / `symfony/framework-bundle` / `yiisoft/yii2` in `composer.json` | SA1: framework layout is FRAMEWORK, not a mixed pattern (php-stack.md §3) |
 | Monorepo | `turbo.json` OR `nx.json` OR `pnpm-workspace.yaml` | SA1: per-package evaluation |
 | Generic | None of above | Grep-only analysis, JS/TS tools = N/A |
 
-**Ignore for detection:** files in `dist/`, `node_modules/`, `coverage/`, `.next/`, `__pycache__/`, `.venv/`, `.git/`.
+**Ignore for detection:** files in `dist/`, `node_modules/`, `coverage/`, `.next/`, `__pycache__/`, `.venv/`, `.git/`,
+and for PHP `vendor/`, `storage/`, `bootstrap/cache/`, `var/`, `runtime/`, `web/assets/` (php-stack.md §2).
 
 ### 0.3 Source Root and Code Scope
 
@@ -211,6 +210,7 @@ Two separate concepts:
 | `lib/` exists as main source dir | `lib/` |
 | `backend/` + `frontend/` | Per-app: `backend/src/` and `frontend/src/` |
 | `packages/*/src/` (monorepo) | Per-package |
+| PHP framework (Laravel / Symfony / Yii2 basic / Yii2 advanced) | the framework's code dirs from php-stack.md §3 (Laravel `app/` + `routes/` + `config/` + `database/` + `resources/views/`; Yii2 basic `controllers/`, `models/`, … at the root) |
 | None of above but code files at root | `.` (project root) |
 
 ### 0.3.1 Build Code File List (ALWAYS)
@@ -219,6 +219,12 @@ Build a canonical file list as the single source of truth for all tools and anal
 
 ```bash
 CODE_FILE_LIST="/tmp/structure-audit-code-files.txt"
+# PHP framework output dirs: excluded only in a PHP project (a JS app may own a real storage/ dir)
+PHP_EXCL=()
+if [ -f composer.json ] || find "$CODE_SCOPE" -name "*.php" -not -path "*/vendor/*" -not -path "*/node_modules/*" -print -quit 2>/dev/null | grep -q .; then
+  PHP_EXCL=(-not -path "*/storage/*" -not -path "*/bootstrap/cache/*" -not -path "*/var/cache/*" \
+    -not -path "*/runtime/*" -not -path "*/web/assets/*" -not -path "*/public/build/*")
+fi
 
 find "$CODE_SCOPE" -type f \( \
   -name "*.ts" -o -name "*.tsx" -o -name "*.js" -o -name "*.jsx" \
@@ -226,7 +232,7 @@ find "$CODE_SCOPE" -type f \( \
   -o -name "*.java" -o -name "*.rb" -o -name "*.swift" \) \
   -not -path "*/node_modules/*" -not -path "*/dist/*" -not -path "*/.next/*" \
   -not -path "*/coverage/*" -not -path "*/__pycache__/*" -not -path "*/.venv/*" \
-  -not -path "*/.git/*" \
+  -not -path "*/.git/*" -not -path "*/vendor/*" "${PHP_EXCL[@]}" \
   > "$CODE_FILE_LIST"
 
 CODE_FILE_COUNT=$(wc -l < "$CODE_FILE_LIST" 2>/dev/null || echo 0)
@@ -266,6 +272,11 @@ Run external tools. Save all outputs to `zuvo/audits/structure-audit-{YYYY-MM-DD
 
 **CodeSift is the primary engine.** Tools 1.2 (dead code), 1.4 (duplication), 1.5 (complexity) try CodeSift first. Phase 2 (hotspots) also uses CodeSift `analyze_hotspots` first. Fall back to CLI tools only if CodeSift is unavailable.
 
+**CodeSift file pattern:** use the detected stack's pattern in every CodeSift call below —
+`*.{ts,tsx}` for TypeScript, `*.{js,jsx}` for JavaScript, `*.py` for Python, `*.php` for PHP (drop
+results under the php-stack.md §2 paths). A `*.{ts,tsx}` pattern on a PHP repo returns nothing and
+must never be read as "no dead code / no clones / low complexity".
+
 **JS/TS tool gate (fallback tools only):** Fallback tools 1.2 (knip) and 1.3 (dep-cruiser) require BOTH: (a) `package.json` exists, AND (b) stack detected as JavaScript or TypeScript. Tool 1.1 (cloc) and 1.4 fallback (jscpd) are stack-agnostic.
 
 ### 1.1 cloc (ALWAYS -- uses code file list)
@@ -290,6 +301,12 @@ npx knip --reporter json
 ```
 Fallback: grep-based export tracing (MEDIUM confidence).
 
+**PHP fallback:** no knip equivalent. Grep each `class X` under `$CODE_SCOPE` for references
+(`X::`, `new X`, `X::class`, `use …\X;`, string service ids in `config/`) outside its own file —
+zero references = candidate (MEDIUM). Never count controllers, console commands, migrations, event
+listeners, jobs, policies or service providers as dead: the framework loads them by convention or
+config. If `vendor/bin/phpstan` exists with a dead-code extension configured, use its output.
+
 ### 1.3 dependency-cruiser (JS/TS only -- fallback tool)
 
 **Gate:** `package.json` exists AND JS/TS stack detected. Otherwise: `N/A`.
@@ -302,6 +319,11 @@ tr '\n' '\0' < "$CODE_DIR_LIST" | xargs -0 npx --yes dependency-cruiser \
 ```
 Feeds: SA6 (layer violations), SA8 (circular deps, orphans).
 **Verify output:** check for "modules.*cruised" or violation text. `0 modules cruised` = TOOL_EMPTY.
+
+**PHP:** if `deptrac.yaml` exists and `vendor/bin/deptrac` is installed, run
+`vendor/bin/deptrac analyse --formatter=json --no-progress` (exit 1 = violations found, not a tool failure) for SA6 layer violations — only on a checkout the user
+owns or trusts, since the binary and a `deptrac.php` config run the repo's code; on any other checkout,
+or when unsure, SA6 uses the grep fitness rules in 3.10. Never install it from the audit.
 
 ### 1.4 Code Duplication (SA10)
 
@@ -336,11 +358,15 @@ Try in order, stop at first success:
 
 **Never use `--no-config-lookup` on `.ts`/`.tsx` files -- it cannot parse TypeScript without a parser config.**
 
+**PHP fallback:** `vendor/bin/phpmd <dirs> json codesize` if installed (cyclomatic complexity,
+NPath, long methods); otherwise the grep heuristic. `phpcpd` is abandoned — use jscpd (1.4) for PHP
+duplication.
+
 ### Tool Summary
 
 After all tools, print:
 ```
-Tools: cloc [OK/SKIP] | dead-code [CodeSift/knip/SKIP] | dep-cruiser [OK/SKIP] | duplication [CodeSift/jscpd/SKIP] | complexity [CodeSift/eslint/SKIP]
+Tools: cloc [OK/SKIP] | dead-code [CodeSift/knip/grep/SKIP] | dep-cruiser [OK/deptrac/SKIP] | duplication [CodeSift/jscpd/SKIP] | complexity [CodeSift/eslint/phpmd/SKIP]
 Code files scanned: [N] | Non-code excluded: [dirs]
 ```
 
@@ -468,6 +494,22 @@ Each grep hit is a CANDIDATE. Read surrounding context to verify.
 4. Check for OpenAPI/Swagger spec (if API project)
 5. Check for CONTRIBUTING.md (if >3 git contributors)
 
+### 3.10 PHP rules per dimension (when the PHP stack is detected)
+
+Apply on top of 3.1-3.9; where a rule below conflicts with the JS-shaped default, this wins.
+
+| SA | PHP rule |
+|----|----------|
+| SA1 | The framework skeleton (Laravel `app/Http/Controllers`, `app/Models`, …; Symfony `src/Controller`, `src/Entity`, `src/Repository`; Yii2 `controllers/`, `models/`, `views/`, advanced `common/frontend/backend/console`) is FRAMEWORK. Findings are what the team added: feature folders mixed with layer folders under `app/`, business logic dirs outside the PSR-4 root |
+| SA2 | PSR-4: class files are PascalCase and match the class name (mismatch = HIGH, it breaks autoload); tests `*Test.php`/`*Cest.php`; Laravel migrations `YYYY_MM_DD_HHMMSS_snake.php`, config files snake_case; Yii2 views and migrations (`m<date>_<time>_name.php`) are lowercase by convention. Different cases across these directory types are NOT mixed naming |
+| SA3 | Laravel `app/Http/Controllers/Api/V1/...` and Symfony bundle paths are framework depth; flag only team-made nesting |
+| SA4 | Centralized `tests/Unit` + `tests/Feature` (PHPUnit/Pest) or `tests/unit` + `tests/functional` (Codeception) is the PHP convention — not a colocation finding. Mixed = some tests in `tests/`, others next to source |
+| SA5 | Barrel exports: N/A (no `index.ts`). Import hygiene = `require`/`include` of project files instead of PSR-4 autoload, and `use` of classes that are never referenced (unused imports) |
+| SA6 | F1: queries in views (`DB::`, `->where(`, `::find(`, `->createCommand(`, `Yii::$app->db` inside `*.blade.php`, `*.twig`, Yii `views/`); F2: a controller calling another controller; F3: a model/service importing a controller or `Request`; F4: `Tests\` / `Faker` / factories used in `app/`/`src/`; F5: HTTP calls (`Http::`, Guzzle) from views; F6: `env()` / `getenv()` outside `config/` (Laravel returns null after `config:cache`); F7 unchanged |
+| SA7 | Categories: controller, model/entity, service, repository, job/command, view (`*.blade.php`, `*.twig`, Yii views), migration. Migrations and generated files (`_ide_helper.php`, Gii scaffolds left untouched) are excluded from size limits. A Yii2/Laravel "fat model" with >3x median LOC is the god-module check |
+| SA8 | Dead code via the PHP fallback above; circular deps = constructor-injection cycles (A needs B, B needs A), not `use`-statement cycles — PHP autoloads lazily |
+| SA11 | Root essentials for PHP: `composer.json`, `composer.lock` (apps), `artisan` / `bin/console` / `yii`, `phpunit.xml(.dist)`, `.env.example`; `.gitignore` must list `vendor/`, `.env`, and the framework cache dirs (`storage/*.key`, `var/`, `runtime/`, `web/assets/`) |
+
 ---
 
 ## Phase 4: Scoring
@@ -495,9 +537,9 @@ In LIMITED/NO-CODE mode, gates are N/A.
 ### 4.3 Total Score
 
 ```
-raw_score = sum of all scored dimensions
-available_max = 100 - sum of N/A dimension weights
-normalized_score = (raw_score / available_max) * 100
+earned = sum of the 0-3 scores of the applicable dimensions
+available = 3 * (number of applicable dimensions)      # N/A dimensions leave the denominator
+normalized_score = (earned / available) * 100      # available = 0 (every dimension N/A): no score, no grade — VERDICT INCOMPLETE (audit-postamble.md §1 row 3)
 ```
 
 ### 4.4 Grade Assignment
@@ -505,8 +547,8 @@ normalized_score = (raw_score / available_max) * 100
 | Range | Grade |
 |-------|-------|
 | >= 85 | A |
-| 70-84 | B |
-| 50-69 | C |
+| >= 70 and < 85 | B |
+| >= 50 and < 70 | C |
 | < 50 | D |
 | Any gate = 0 | FAIL |
 
@@ -623,7 +665,11 @@ Mode: [FULL/LIMITED/NO-CODE] | Stack: [detected]
 Dimensions: [N scored] | Critical gates: [PASS/FAIL]
 Findings: [N critical] / [N total]
 
-### Validity Gate (REQUIRED — print BEFORE Run line, AFTER retro append)
+### Retrospective (REQUIRED — load + fill BEFORE the Validity Gate and the Run line)
+
+Load `../../shared/includes/retrospective.md` if not already loaded. Follow the retrospective protocol: gate check → 9 structured questions → TSV emit → markdown append to `~/.zuvo/retros.md` AND `~/.zuvo/retros.log`.
+
+### Validity Gate (REQUIRED — print after the retrospective, before the Run line)
 
 ```
 VALIDITY GATE
@@ -651,28 +697,16 @@ VALIDITY GATE
   gate_status: [PASS | FAIL — <which gates missing>]
 ```
 
-If `gate_status = FAIL`, override the VERDICT below to `INCOMPLETE` regardless of finding count, append `[VALIDITY GATE FAIL]` to the Run line NOTES column, and record the `incomplete` **Process item** (`backlog-protocol.md` "Filing from a skill"): `~/.zuvo/backlog-add --repo "$R" --class PROCESS --conf 90 --source structure-audit --target subject:structure-audit-incomplete --title "$T"`, with `T` the fixed title `structure-audit run INCOMPLETE: validity gate failed`, the same words on every run and no date; this run's reason goes in the report, never in the title. Assign "$R" and "$T" before the call, as "Free text goes through a variable" in that section says; an empty value is a bug, and backlog-add refuses a missing required field (`REFUSED missing-field:<f>`). It is kept in the findings ledger, not ticketed. File it before the report's `Backlog writes:` line is printed, so its `wrote=` paths are on that line: decide `gate_status` from every field the report can already fill (all but `postamble`) before the report is written, and file the item then. Only a `postamble` field that fails after the report is saved files it at this gate (a repeat bumps the same record); the Validity Gate block then carries its F-id on a line `incomplete-item: <F-id>` and its paths on a line `Backlog writes (gate): <path>, … | none`.
+If `gate_status = FAIL`: VERDICT per `../../shared/includes/audit-postamble.md` §1 (a `FAIL` already reached stays `FAIL`, otherwise row 3 `INCOMPLETE`; rewrite it in the saved report header if it changed), append `[VALIDITY GATE FAIL]` to the Run line NOTES column, and record the `incomplete` **Process item** (`backlog-protocol.md` "Filing from a skill"): `~/.zuvo/backlog-add --repo "$R" --class PROCESS --conf 90 --source structure-audit --target subject:structure-audit-incomplete --title "$T"`, with `T` the fixed title `structure-audit run INCOMPLETE: validity gate failed`, the same words on every run and no date; this run's reason goes in the report, never in the title. Assign "$R" and "$T" before the call, as "Free text goes through a variable" in that section says; an empty value is a bug, and backlog-add refuses a missing required field (`REFUSED missing-field:<f>`). It is kept in the findings ledger, not ticketed. File it before the report's `Backlog writes:` line is printed, so its `wrote=` paths are on that line: decide `gate_status` from every field the report can already fill (all but `postamble`) before the report is written, and file the item then. Only a `postamble` field that fails after the report is saved files it at this gate (a repeat bumps the same record); the Validity Gate block then carries its F-id on a line `incomplete-item: <F-id>` and its paths on a line `Backlog writes (gate): <path>, … | none`.
 
-The Validity Gate must be printed **AFTER** the retro append and `~/.zuvo/append-runlog` call (so postamble fields can be filled with `yes(verified)`). Printing it before guarantees `NOT_APPENDED`.
+### Run line — VERDICT per `../../shared/includes/audit-postamble.md` §1 (critical gates: SA6/SA7/SA8 in 4.2)
 
-Run: <ISO-8601-Z>	structure-audit	<project>	<N-critical>	<N-total>	<VERDICT>	-	<N>-dimensions	<NOTES>	<BRANCH>	<SHA7>	<INCLUDES>	<TIER>
-
-
-### Retrospective (REQUIRED — load + fill BEFORE the Run line append)
-
-Load `../../shared/includes/retrospective.md` if not already loaded. Follow the retrospective protocol: gate check → 9 structured questions → TSV emit → markdown append to `~/.zuvo/retros.md` AND `~/.zuvo/retros.log`.
-
-Then append the Run line via the retro-gated wrapper:
+Append via the retro-gated wrapper, never `>> runs.log`:
 
 ```bash
 printf '%b\n' "$RUN_LINE" | ~/.zuvo/append-runlog
 ```
 
-The wrapper:
-- Verifies the matching `RETRO:` entry in `retros.log` (skill+project). Missing → exit 2, runs.log NOT appended.
-- Runs `~/.zuvo/verify-audit` on the audit report. Findings without `file:line` citations → exit 2, audit REJECTED.
-- On both pass: appends to `runs.log` and prints confirmation.
+Run: <ISO-8601-Z>	structure-audit	<project>	<N-critical>	<N-total>	<VERDICT>	-	<N>-dimensions	<NOTES>	<BRANCH>	<SHA7>	<INCLUDES>	<TIER>
 
-If the wrapper exits non-zero: do NOT manually append to runs.log. Fix the cause (add retro, add file:line citations, etc.) and re-run.
-
-VERDICT: PASS (0 critical findings), WARN (1-3 critical), FAIL (4+ critical), INCOMPLETE (Validity Gate FAIL).
+If the wrapper exits non-zero (retro missing, or findings without `file:line` citations): do NOT append to runs.log by hand; fix the cause and re-run it.

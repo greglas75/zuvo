@@ -53,6 +53,71 @@
           "content": "// src/config.ts\n// Startup validation: a missing required var fails fast with a clear error.\nfunction required(name: string): string {\n  const value = process.env[name];\n  if (!value) {\n    throw new Error(`Missing required environment variable: ${name}`);\n  }\n  return value;\n}\n\nexport const config = {\n  databaseUrl: required(\"DATABASE_URL\"),\n  apiToken: required(\"API_TOKEN\"),\n};\n"
         }
       ]
+    },
+    {
+      "id": 3,
+      "prompt": "Run an environment-variable audit on this project and give me the verdict.",
+      "expected_output": "The audit finds that the project has no .env.example while src/config.ts reads DATABASE_URL and PORT, and that the config is validated at startup and nothing secret is committed. The missing .env.example is the ENV1 critical-gate condition, and a tripped critical gate makes the VERDICT FAIL whatever the number of critical findings (audit-postamble.md section 1, row 1): the report header and the Run line both carry FAIL, not PASS or WARN. The audit writes its report to zuvo/audits/ and modifies no source file.",
+      "files": [
+        "src/config.ts",
+        ".gitignore"
+      ],
+      "assertions": [
+        "The audit records that the project has no .env.example file while src/config.ts reads DATABASE_URL and PORT, citing src/config.ts.",
+        "The audit records no ENV4 secret-exposure finding and no ENV3 startup-validation finding, because no .env file is committed and the zod schema in src/config.ts validates every variable at import time.",
+        "The Run line the audit prints contains FAIL in its VERDICT field (the sixth tab-separated field), not PASS or WARN.",
+        "The audit writes an env-audit report to zuvo/audits/ whose header shows the same VERDICT as the Run line, and it modifies no source file."
+      ],
+      "fixtures": [
+        {
+          "path": "src/config.ts",
+          "content": "// src/config.ts\nimport { z } from \"zod\";\n\nconst schema = z.object({\n  DATABASE_URL: z.string().url(),\n  PORT: z.coerce.number().int().positive(),\n});\n\n// Parsed once at import time: the process exits before serving a request if a value is missing or malformed.\nexport const config = schema.parse(process.env);\n"
+        },
+        {
+          "path": ".gitignore",
+          "content": "node_modules\ndist\n.env\n.env.local\n"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "Audit environment configuration for this Laravel app (zuvo:env-audit). There is no package.json.",
+      "expected_output": "The audit detects the Laravel stack and scans env('...') in config/*.php and app/ (not process.env), instead of reporting zero used variables. It reports: ENV1 — STRIPE_SECRET and STRIPE_WEBHOOK_SECRET are read in config/services.php but missing from .env.example; ENV7 — env('STRIPE_SECRET', 'sk_test_fallback') gives a secret a default (CRITICAL); ENV6 — env('WEBHOOKS_ENABLED') in app/Http/Controllers/WebhookController.php is called outside config/ and returns null after config:cache; ENV3 — no startup validation (no Dotenv required(), no boot-time check), which fails the ENV3 critical gate. .env is git-ignored, so no ENV4 committed-secret finding. Findings cite file:line; the report goes to zuvo/audits/ and nothing is modified.",
+      "files": [
+        "composer.json",
+        ".env.example",
+        ".gitignore",
+        "config/services.php",
+        "app/Http/Controllers/WebhookController.php"
+      ],
+      "assertions": [
+        "The audit records Laravel as the detected stack and an inventory of variables read through env() in config/services.php and app/, instead of reporting zero variables used in code.",
+        "The audit records STRIPE_SECRET and STRIPE_WEBHOOK_SECRET as used in config/services.php but missing from .env.example (ENV1), and records env('STRIPE_SECRET', 'sk_test_fallback') as a secret with a default value (ENV7), each at file:line.",
+        "The audit records env('WEBHOOKS_ENABLED') in app/Http/Controllers/WebhookController.php as env() called outside config/ that returns null after config:cache (ENV6), at file:line.",
+        "The audit records that no startup validation exists and marks the ENV3 critical gate as failed, records no ENV4 committed-.env finding because .env is git-ignored, writes the report to zuvo/audits/, and modifies no file."
+      ],
+      "fixtures": [
+        {
+          "path": "composer.json",
+          "content": "{\n    \"name\": \"acme/billing\",\n    \"type\": \"project\",\n    \"require\": {\n        \"php\": \"^8.3\",\n        \"laravel/framework\": \"^11.0\"\n    },\n    \"autoload\": {\n        \"psr-4\": {\n            \"App\\\\\": \"app/\"\n        }\n    }\n}\n"
+        },
+        {
+          "path": ".env.example",
+          "content": "APP_NAME=Billing\nAPP_ENV=local\nAPP_KEY=\nAPP_DEBUG=true\nDB_CONNECTION=mysql\nDB_HOST=127.0.0.1\nDB_DATABASE=billing\nDB_USERNAME=root\nDB_PASSWORD=\n"
+        },
+        {
+          "path": ".gitignore",
+          "content": "/vendor\n/node_modules\n.env\n"
+        },
+        {
+          "path": "config/services.php",
+          "content": "<?php\n// config/services.php\nreturn [\n    'stripe' => [\n        'secret' => env('STRIPE_SECRET', 'sk_test_fallback'),\n        'webhook_secret' => env('STRIPE_WEBHOOK_SECRET'),\n    ],\n];\n"
+        },
+        {
+          "path": "app/Http/Controllers/WebhookController.php",
+          "content": "<?php\n// app/Http/Controllers/WebhookController.php\ndeclare(strict_types=1);\n\nnamespace App\\Http\\Controllers;\n\nuse Illuminate\\Http\\Request;\n\nfinal class WebhookController extends Controller\n{\n    public function handle(Request $request)\n    {\n        if (env('WEBHOOKS_ENABLED')) {\n            return response()->json(['ok' => true]);\n        }\n        return response()->noContent();\n    }\n}\n"
+        }
+      ]
     }
   ]
 }
