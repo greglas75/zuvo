@@ -123,13 +123,14 @@ assert_eq "true" "$(payload 1 '.stream_options.include_usage')" "usage requested
 assert_eq "glm-5.3-flash" "$(payload 1 '.model')" "the lane's default model"
 
 start_test "BS.2 byteplus-alt and byteplus-3 stream too, each with its own default model"
-for lane_model in byteplus-alt:deepseek-v4-1-flash-260910 byteplus-3:dola-seed-2.0-code; do
-  lane="${lane_model%%:*}"; model="${lane_model#*:}"
+# <lane asked for>:<lane the output names>:<model>; byteplus-alt is deepseek's old name.
+for lane_model in byteplus-alt:deepseek:deepseek-v4-1-flash-260910 byteplus-3:byteplus-3:dola-seed-2.0-code; do
+  lane="${lane_model%%:*}"; model="${lane_model##*:}"; named="${lane_model#*:}"; named="${named%%:*}"
   new_case; out=$(run_lane "$lane" "$(ok_stream)"); rc=$?
   assert_exit_code "0" "$rc" "$lane accepted"
   assert_eq "true" "$(payload 1 '.stream')" "$lane asks for a stream"
   assert_eq "$model" "$(payload 1 '.model')" "$lane model"
-  assert_eq "$REVIEW_A" "$(review "$out" "$lane")" "$lane review assembled"
+  assert_eq "$REVIEW_A" "$(review "$out" "$named")" "$lane review assembled, under $named"
 done
 
 start_test "BS.3 OpenRouter never streams — not even with ZUVO_OR_STREAM=1 exported"

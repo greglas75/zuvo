@@ -41,14 +41,14 @@ class BillTestCase(ReviewTestCase):
 
     def install_set(self, where: str = "install", skip: str = "", api: dict[str, int] | None = None,
                     tail: dict[str, str] | None = None) -> str:
-        """A copy of the launcher and every module it imports in directory `where` (what ~/.zuvo holds):
+        """A copy of the launcher and every module it imports (the lane table too) in directory `where` (what ~/.zuvo holds):
         without module `skip`, `API = n` rewritten for each module in `api`, `tail[m]` appended to m."""
         dest = os.path.join(self.tmp, where)
         os.makedirs(dest, exist_ok=True)
         shutil.copy2(LAUNCHER, os.path.join(dest, "bill"))
         for src in ZUVO_HOME_SRC.glob("zuvo_*.py"):
             name = src.stem
-            if not name.startswith(("zuvo_bill_", "zuvo_review_")) or name == skip:
+            if not name.startswith(("zuvo_bill_", "zuvo_review_", "zuvo_lanes")) or name == skip:
                 continue
             text = src.read_text(encoding="utf-8")
             if api and name in api:
