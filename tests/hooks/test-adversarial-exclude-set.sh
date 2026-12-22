@@ -182,8 +182,8 @@ run ccx CODEX_SHELL=1 CLAUDECODE=1 CODEX_MODEL=gpt-5.5 --
 if probed ccx "the Codex-child-of-Claude probe"; then
   grep -q "Host detected: claude" "$XS_T/ccx.out" && bad "Codex child with an inherited CLAUDECODE=1 was detected as a Claude host" \
     || pass "Codex child with an inherited CLAUDECODE=1 is not a Claude host"
-  grep -q "Host detected: codex-5.4" "$XS_T/ccx.out" && pass "Codex child with an inherited CLAUDECODE=1 is detected as a Codex host" \
-    || bad "Codex child with an inherited CLAUDECODE=1: no 'Host detected: codex-5.4' line — $(grep 'Host detected' "$XS_T/ccx.out" | tr '\n' ' ')"
+  grep -q "Host detected: codex " "$XS_T/ccx.out" && pass "Codex child with an inherited CLAUDECODE=1 is detected as a Codex host" \
+    || bad "Codex child with an inherited CLAUDECODE=1: no 'Host detected: codex' line — $(grep 'Host detected' "$XS_T/ccx.out" | tr '\n' ' ')"
 fi
 
 # 4c. Source guard: detect_host_platform must keep returning both lanes for Antigravity.
