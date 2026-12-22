@@ -1783,6 +1783,19 @@ block_has "$fenced2" 'its tier line is exactly `Tier: INCOMPLETE`' "prompt: a fi
 block_lacks "$fenced2" 'tier=none' "prompt: 'no tier' has a machine encoding, never the unencodable 'tier=none' (R2-2)"
 block_has "$fenced2" 'one pair of wrapping backticks and a leading `./`' "prompt: says how a heading is normalised before it is compared (ADV-134)"
 block_has "$fenced2" 'heading that is a path NOT in the list ends the section above it' "prompt: an unlisted path heading ends the section above it (ADV-126)"
+# The SHORT (AUTO TIER-D) format scores no Q, so it must not claim a critical-gate result.
+# Catches: `Critical gate: ... or "none"` in SHORT, which reads as "Q7/Q11/Q13/Q15/Q17 were checked and held" when none was scored,
+# and so contradicts audit-postamble.md section 1 row 1 (a gate trips on evidence, never by default).
+short_block=$(printf '%s\n' "$fenced2" | awk '/^FOR AUTO TIER-D FILES/{f=1;next} /^FOR ALL OTHERS/{f=0} f')
+short_cg=$(printf '%s\n' "$short_block" | grep -E '^Critical gate:' || true)
+# A failed extraction (renamed terminator, no SHORT block) must fail loudly, not leave the lacks-assertions vacuous.
+[ -n "$short_block" ] && [ "$(printf '%s\n' "$short_cg" | wc -l | tr -d ' ')" = 1 ] || bad "prompt: the SHORT block must hold exactly one 'Critical gate:' line (extraction between FOR AUTO TIER-D FILES and FOR ALL OTHERS)"
+block_has "$short_cg" 'Critical gate: not evaluated (SHORT)' "prompt: the SHORT format's Critical gate line says 'not evaluated (SHORT)'"
+block_lacks "$short_cg" '"none"' "prompt: the SHORT format never reports Critical gate as \"none\" (no Q was scored)"
+block_lacks "$short_cg" 'PASS' "prompt: the SHORT format never reports Critical gate as PASS (no Q was scored)"
+block_has "$fenced2" 'never `none` or PASS' "prompt: the verification paragraph repeats that SHORT's Critical gate is never none/PASS"
+skill_text=$(cat "$SKILL")
+block_has "$skill_text" 'Critical gate: not evaluated (SHORT)' "SKILL.md: an AUTO TIER-D file reports Critical gate as not evaluated (SHORT) in the run-line section"
 # T8: every rule above in ONE paragraph (the OUTPUT LINE FORMAT block), not scattered.
 para_all=$(printf '%s\n' "$fenced2" | awk '{ sub(/\r$/, ""); if ($0 ~ /^[ \t]*$/) print ""; else print }' | NEEDLES="OUTPUT LINE FORMAT@@starts at column 0, in plain text@@no markdown emphasis@@no bullet@@exactly \`Tier: <A|B|C|D>\`@@is a PLACEHOLDER@@the two ASCII characters \`->\`@@never a Unicode@@No non-ASCII punctuation" awk -v RS='' '
   BEGIN { n = split(ENVIRON["NEEDLES"], N, "@@") }
