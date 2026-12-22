@@ -6,7 +6,7 @@
 
 | Capability | Claude Code | Kimi Code | Codex | Antigravity | Cursor |
 |-----------|-------------|-----------|-------|-------------|--------|
-| Sub-agent dispatch | `Agent` tool — parallel, model-routed | `Agent` tool — parallel, flat skill-prefixed profile names | Native dispatch when available and authorized by execution-policy; fresh context is not proof of model independence. | Not guaranteed — `agy` may or may not dispatch (it did in some runs of the 2026-11-30 live test and not in others); never rely on it, run roles inline | Sequential (no spawning) |
+| Sub-agent dispatch | `Agent` tool — parallel, model-routed | `Agent` tool — parallel, flat skill-prefixed profile names | Native dispatch when available and authorized by execution-policy; fresh context is not proof of model independence. | `define_subagent` / `invoke_subagent` when the `agy` CLI exposes them (same model); not guaranteed (the 2026-11-30 live test saw it dispatch in some runs and not in others), so never rely on it: run roles inline when it is absent or no dispatch happens | Sequential (no spawning) |
 | Concurrency | Unrestricted background tasks | Background tasks (`run_in_background`) | Limited | Sequential | Sequential |
 | User interaction | Native interactive prompts | Native interactive prompts (`AskUserQuestion`) | `[AUTO-DECISION]` | `[AUTO-DECISION]` | `[AUTO-DECISION]` |
 | Install root | `~/.claude/plugins/cache/zuvo-marketplace/zuvo/*/` | `~/.kimi-code/` | `~/.codex/` | `~/.gemini/antigravity/` | `~/.cursor/` |
@@ -167,10 +167,15 @@ Agent(
 ### Where work runs: the farm, not the workstation (ALL platforms)
 
 **Any command that runs a suite, a build, a type-check, a lint or a mutation pass is prefixed
-with `rt`.** Not "should be" — is. This applies to every skill that takes "the command that runs
+with `rt`** when `rt` is installed and the run is expected to take **30 s or longer** (the same
+threshold as "Waiting on a long-running process" below; this sentence is the single statement of
+the rule, and skills refer to it instead of restating it). Not "should be" — is. A command expected
+to finish in under 30 s (a one-file unit run, a tiny repo) is not a suite: run it inline, because
+the farm's queue time then dwarfs the run (measured 2026-11-22: 19 min in the queue for a 1-test
+suite). This applies to every skill that takes "the command that runs
 the suite" as an input (`refactor`, `write-tests`, `execute`, `fix-tests`, `tests-performance`,
-`write-e2e`): the command you accept or construct carries the prefix, and one that does not is
-incomplete regardless of who supplied it.
+`write-e2e`): a command in scope of the rule above carries the prefix, and one that is in scope but
+does not is incomplete regardless of who supplied it.
 
 ```
 rt --light <cmd>     # unit tests, type-check, lint, build — no services needed
@@ -290,7 +295,7 @@ No agent spawning capability. When a skill references an agent:
 <!-- PLATFORM:ANTIGRAVITY -->
 ### Antigravity
 
-Google Antigravity is an agent-first IDE (VS Code fork, released Nov 2025 with Gemini 3). Sub-agent spawning is NOT guaranteed: `agy` may or may not dispatch one (the 2026-11-30 live test saw it dispatch in some runs, run inline in others, and a headless `agy -p` turn end while waiting for one). A skill must work either way: run every role inline, sequentially, in the same turn, like Cursor, and never end a turn on "dispatching" or on the plan. If a dispatch does happen, use its result; never wait for one that was not started.
+Google Antigravity is an agent-first IDE (VS Code fork, released Nov 2025 with Gemini 3). The `agy` CLI agent exposes `define_subagent` / `invoke_subagent` (same model, so `degraded:same-model`): when that tool is in your tool list, dispatch the skill's agents with it. Sub-agent spawning is NOT guaranteed, though: `agy` may or may not dispatch one (the 2026-11-30 live test saw it dispatch in some runs, run inline in others, and a headless `agy -p` turn end while waiting for one). A skill must work either way: when the tool is absent or nothing was started, run every role inline, sequentially, in the same turn, like Cursor, and never end a turn on "dispatching" or on the plan. If a dispatch does happen, use its result; never wait for one that was not started.
 
 **Install paths:** `~/.gemini/antigravity/` (skills, shared, rules, scripts)
 
@@ -302,7 +307,7 @@ Google Antigravity is an agent-first IDE (VS Code fork, released Nov 2025 with G
 
 **Adversarial review:** Host auto-excluded (the `gemini` lane skipped). Cross-review uses the other default lanes (`cursor-agent`, `claude`, `kimi`, `muse`) or `gpt-terra` / `gpt-luna` / `codestral` by `--provider`. Script at `~/.gemini/antigravity/scripts/adversarial-review.sh`.
 
-When a skill references an agent:
+With no sub-agent tool, when a skill references an agent:
 1. Read the agent's instruction file (e.g., `agents/blast-radius.md`)
 2. Perform that analysis yourself in the current context
 3. Maintain identical output format and quality standards
@@ -461,7 +466,9 @@ cross-vendor reviewer could not run asks the router again with `--fallback`.
 
 Routing contract:
 
-- detect the platform, then the writer, from the environment. Claude host: `CLAUDECODE=1` or a `CLAUDE_MODEL`
+- detect the platform, then the writer, from the environment. Codex host signals are checked before
+  `CLAUDECODE=1`, which every child of a Claude session inherits, so a Codex run started from Claude is a Codex host
+  (Claude started from Codex is unsupported and detects as Codex). Claude host: `CLAUDECODE=1` or a `CLAUDE_MODEL`
   hint; writer `CLAUDE_MODEL`, unset → `unknown` (never an assumed `sonnet`). Codex host: any of the four host
   signals (`zms_is_codex_host`) or a `ZUVO_CODEX_MODEL` hint; writer `ZUVO_CODEX_MODEL` → `CODEX_MODEL` → the
   top-level `model =` of `${CODEX_HOME:-~/.codex}/config.toml` → `unknown`. A variable holding the literal
