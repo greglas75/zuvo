@@ -75,7 +75,9 @@ PY
 # A forced language must also beat the dependency rule: typescript in a root devDependencies made
 # `--lang py` load the TypeScript group as well. Mixed-language changes name both (--lang ts,py).
 mkdir -p "$TMP/lang2"
-# the CLI reads the skill from the plugin cache, which a clean host (the farm) does not have: give it this tree's
+# Exercise the cache-only CLI independently of the host running this test.
+unset CODEX_HOME CODEX_THREAD_ID CODEX_SANDBOX CODEX_SHELL CODEX_INTERNAL_ORIGINATOR_OVERRIDE
+unset __CFBundleIdentifier CLAUDECODE CLAUDE_PLUGIN_ROOT CLAUDE_CONFIG_DIR
 mkdir -p "$TMP/home/.claude/plugins/cache/zuvo-marketplace/zuvo/9.9.9/skills/review"
 cp "$ROOT/skills/review/SKILL.md" "$TMP/home/.claude/plugins/cache/zuvo-marketplace/zuvo/9.9.9/skills/review/SKILL.md"
 printf '[project]\nname="x"\n' > "$TMP/lang2/pyproject.toml"
