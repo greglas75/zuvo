@@ -567,7 +567,8 @@ _ar_write_skip_record() {
   # place when the file itself is writable, and when it is not, the old lines remain and must not be cited for this run.
   APPEND_ARTIFACT=false
   if [[ -s "$ARTIFACT_PATH" ]] && LC_ALL=C grep -q 'REVIEW BY:' "$ARTIFACT_PATH" 2>/dev/null; then
-    local _ar_old="${ARTIFACT_PATH}.superseded-$(date -u +%Y%m%dT%H%M%SZ).$$.${RANDOM}"
+    local _ar_old
+    _ar_old="${ARTIFACT_PATH}.superseded-$(date -u +%Y%m%dT%H%M%SZ).$$.${RANDOM}"
     if mv -n -- "$ARTIFACT_PATH" "$_ar_old" 2>/dev/null && [[ ! -e "$ARTIFACT_PATH" ]]; then
       echo "  NOTE: the earlier proof at $ARTIFACT_PATH was moved to $_ar_old (a skipped run must not leave its REVIEW BY: lines valid for new content)" >&2
     elif cp -p -- "$ARTIFACT_PATH" "$_ar_old" 2>/dev/null && : > "$ARTIFACT_PATH" 2>/dev/null; then
