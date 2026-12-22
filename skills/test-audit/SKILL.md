@@ -774,7 +774,7 @@ VALIDITY GATE
 
 ### Run line — VERDICT per `../../shared/includes/audit-postamble.md` §1, closing order §2
 
-A file with Q7, Q11, Q13, Q15 or Q17 = 0 trips that critical gate (§1 row 1), and `<N-critical>` counts those failures. A per-file `Tier: INCOMPLETE` is not a run verdict.
+A file with Q7, Q11, Q13, Q15 or Q17 = 0 trips that critical gate (§1 row 1), and `<N-critical>` counts those failures. A per-file `Tier: INCOMPLETE` is not a run verdict. An AUTO TIER-D file is reported in the SHORT format, which scores no Q: its line reads `Critical gate: not evaluated (SHORT)`, so it trips nothing and certifies nothing, and the report never writes `Critical gate: none` or PASS for it. Only a gate a SHORT file lists as seen at 0 counts toward `<N-critical>`; the verdict is still computed by §1 over the gates that were scored.
 
 Append via the retro-gated wrapper, never `>> runs.log`:
 

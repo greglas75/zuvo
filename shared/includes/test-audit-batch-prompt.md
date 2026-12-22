@@ -217,10 +217,10 @@ FOR AUTO TIER-D FILES, use SHORT format:
 Production file: [path or ORPHAN]
 Red flags: [AUTO TIER-D AP ids] -> AUTO TIER-D
 Phantom mocks: [list mocked modules not called by production code, or "none"]
-Critical gate: [each of Q7 Q11 Q13 Q15 Q17 that is 0, path:line - why; or "none"]
+Critical gate: not evaluated (SHORT)[; seen at 0 while finding the red flag: each of Q7 Q11 Q13 Q15 Q17, path:line - why]
 Removals: [whole file (<n> tests) - reason | the tests, each path:line - reason | none]
 No-test-needed: [production code classified NO-TEST-NEEDED, each path:line - kind; or "none"]
-Findings: [one line per red flag, critical-gate failure, removal, untested behaviour: path:line - what; QUICK too]
+Findings: [one line per red flag, gate seen at 0, removal, untested behaviour: path:line - what; QUICK too]
 Reason: [brief]
 Top 3 gaps: [brief; Findings lists them all]
 
@@ -307,7 +307,7 @@ exit/result and anything not run in that file's "Verification:" field. For ANY O
 including "read-only reviewer, no shell", an empty value, or an unsubstituted
 `[VERIFICATION CONTEXT]` placeholder — treat this as read-only: record
 `Verification: not run (read-only reviewer)` for every FULL-format file (in `Audit mode: quick` the field is not printed at all; the orchestrator writes `not collected (--quick)`) (the SHORT/AUTO TIER-D
-format has no Verification field and scores no Q; it lists the critical gates found at 0, or none); never claim a command ran if it was not run.
+format has no Verification field and scores no Q, so its `Critical gate:` line is `not evaluated (SHORT)`, never `none` or PASS: no gate was scored, and "none" would claim Q7/Q11/Q13/Q15/Q17 were checked and held); never claim a command ran if it was not run.
 
 In BOTH cases, once the Q24/Q25 trigger on its checklist line holds (else `N/A (no <artifact>)`), score it from an actual run, or from a cited artifact tied to this tree/HEAD
 (cite its path; the same freshness rule as Q21 above — commit/tree identity only, Q21's
