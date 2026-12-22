@@ -79,6 +79,13 @@ oid="$(git -C "$R" hash-object f.txt)"
   printf 'REVIEW BY: OTHER\nreviewed_blob=%s\n---\n' "$oid"; } >> "$A"
 [ "$(gate_rc "$R")" = 0 ] && t_ok "an appended pass with a real answer can prove the blob" || t_no "valid append rejected"
 
+# A symlink commits the link text even when the target does not exist.
+( cd "$R" && rm f.txt && ln -s missing f.txt && git add f.txt && write_proof "$oid" ) || exit 1
+[ "$(gate_rc "$R")" = 1 ] && t_ok "changing an entry type requires new evidence" || t_no "unreviewed symlink accepted"
+( cd "$R" && write_proof "$(git rev-parse :f.txt)" && touch -t 202601010000 zuvo/context/adversarial-task-3.txt &&
+    touch -h -t 202501010000 f.txt ) || exit 1
+[ "$(gate_rc "$R")" = 0 ] && t_ok "a reviewed dangling link uses its own timestamp" || t_no "reviewed link treated as missing"
+
 # --- 2. THE BYPASS: unreviewed blob, old mtime, artifact freshly touched -------------------------
 # Every input the mtime rule looks at says "fresh". Only the content disagrees.
 R="$(mkrepo toctou)"

@@ -159,6 +159,13 @@ by one newline). A complete chunked pass also has a `review_group_oid`. Compare 
 ID with the refused `unreviewed_input_oid` on exit 7. An overlap in paths can exhaust the budget
 even when the bytes differ. Keep later changes separate and record the outstanding scope.
 
+The commit check reads full object IDs from the index, including changes of file type.
+An unreadable index blocks the commit. A diff with no hunks cannot establish a regular
+file's contents. For a rename or permission change, include the full regular file in
+the review with `--files` and verify that its staged bytes match. For symlinks, review
+the complete staged patch with the link text. Reading the target file proves different
+bytes. Binary placeholders cannot establish coverage.
+
 For a live review use `ZUVO_REVIEW_ACCESS=read` for Claude and Codex. Compare the checkout
 before and after the run. The driver's snapshots cover Git-visible files and can detect edits
 to already dirty files. Changes reverted between snapshots are invisible. Investigate any

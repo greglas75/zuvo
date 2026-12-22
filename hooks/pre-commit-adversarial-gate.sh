@@ -179,7 +179,7 @@ EOF
   # checked, not silently skipped (git quotes them without -z).
   while IFS= read -r -d '' path; do
     [[ -z "$path" ]] && continue
-    if [[ -e "$PWD/$path" ]]; then
+    if [[ -e "$PWD/$path" || -L "$PWD/$path" ]]; then
       path_mtime=$(file_mtime "$PWD/$path")
     else
       # staged but deleted from the working tree → can't trust an old mtime;
@@ -187,7 +187,7 @@ EOF
       path_mtime=$(date +%s)
     fi
     if [[ "$path_mtime" -gt "$latest_staged_mtime" ]]; then latest_staged_mtime="$path_mtime"; fi
-  done < <(git diff --cached --name-only --diff-filter=ACMR -z 2>/dev/null || true)
+  done < <(git diff --cached --name-only --diff-filter=ACMRT -z 2>/dev/null || true)
 
   if [[ "$latest_staged_mtime" -gt 0 && "$artifact_mtime" -lt "$latest_staged_mtime" ]]; then
     echo "BLOCKED: adversarial artifact for task ${task_id} is stale." >&2
@@ -253,7 +253,7 @@ EOF
   fi
   if [[ -n "$reviewed_blobs" ]]; then
     local staged_raw old_mode
-    if ! staged_raw="$(git diff --cached --raw --no-abbrev --diff-filter=ACMR 2>/dev/null)"; then
+    if ! staged_raw="$(git diff --cached --raw --no-abbrev --diff-filter=ACMRT 2>/dev/null)"; then
       echo "BLOCKED: could not read the staged objects for task ${task_id}." >&2
       return 1
     fi
@@ -288,7 +288,7 @@ staged_substantial() {
   # delete(old)+add(new) with clean paths, so the new production code is counted.
   while IFS= read -r -d '' f; do
     [ -n "$f" ] || continue; pg_is_production "$f" && nfiles=$((nfiles+1))
-  done < <(git -C "$root" -c core.quotePath=false diff --cached --name-only --no-renames --diff-filter=ACMR -z 2>/dev/null)
+  done < <(git -C "$root" -c core.quotePath=false diff --cached --name-only --no-renames --diff-filter=ACMRT -z 2>/dev/null)
   [ "$nfiles" -ge "$(pg_min_files)" ] && return 0
   while IFS=$'\t' read -r a d p; do
     [ -n "$p" ] || continue; pg_is_production "$p" || continue
