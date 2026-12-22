@@ -557,9 +557,18 @@ _no_material() {   # $1 = reason, $2 = skip record (optional)
 # was reviewed, so no gate may read it as a proof of review). Best effort: an unwritable path warns, exit 5 stands.
 _ar_write_skip_record() {
   [[ -n "$ARTIFACT_PATH" && "$DRY_RUN" != true && "$CHUNK_PLAN" != true ]] || return 0   # a plan or dry run writes no artifact
-  # An artifact that already holds a pass (the proof of an earlier review under the same path) is never replaced by
-  # a record of nothing: the skip is appended to it, as a rotation pass is. Any other file is written as usual.
-  if [[ -s "$ARTIFACT_PATH" ]] && LC_ALL=C grep -q '^REVIEW BY:' "$ARTIFACT_PATH" 2>/dev/null; then APPEND_ARTIFACT=true; fi
+  # An artifact that already holds a pass (`REVIEW BY:` lines: the proof of an earlier review under the same path) must
+  # not keep it. The push gate counts `REVIEW BY:` anywhere in the file, so a skip record appended to it would leave
+  # the OLD reviewers standing as proof for the NEW content this run refused to review. The old file is moved aside
+  # (kept as evidence, but no longer at the path the gate reads) and the skip record starts a fresh artifact, also
+  # under --append-artifact. Any other file is written as usual (overwritten).
+  if [[ -s "$ARTIFACT_PATH" ]] && LC_ALL=C grep -q 'REVIEW BY:' "$ARTIFACT_PATH" 2>/dev/null; then
+    local _ar_old="${ARTIFACT_PATH}.superseded-$(date -u +%Y%m%dT%H%M%SZ).$$"
+    APPEND_ARTIFACT=false
+    mv -f -- "$ARTIFACT_PATH" "$_ar_old" 2>/dev/null \
+      && echo "  NOTE: the earlier proof at $ARTIFACT_PATH was moved to $_ar_old (a skipped run must not leave its REVIEW BY: lines valid for new content)" >&2 \
+      || { rm -f -- "$ARTIFACT_PATH" 2>/dev/null; echo "  WARN: could not move the earlier proof aside; it was removed so no stale REVIEW BY: line survives at $ARTIFACT_PATH" >&2; }
+  fi
   REVIEW_SKIPPED="$2"; FINAL_STATUS=no_material
   PROVIDERS_USED=""; PROVIDER_COUNT=0; ATTEMPTED_COUNT=0; PROVIDER_OUTCOMES=none; COLLECTED_BLOBS=""
   TOTAL_FINDINGS=0; CRITICAL_COUNT=0; WARNING_COUNT=0; INFO_COUNT=0; COUNT_STATUS=unavailable
