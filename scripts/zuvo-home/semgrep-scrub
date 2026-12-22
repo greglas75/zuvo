@@ -4,26 +4,25 @@
 ''''exec "$(command -v python3 || command -v python || echo python3)" "$0" "$@" # '''
 USAGE = """
 ~/.zuvo/semgrep-scrub: filter between `semgrep --json` and the file written to disk. Semgrep copies MATCHED
-SOURCE TEXT into many fields (and adds more over time), so this is an ALLOWLIST: only the fields below survive,
-and a field semgrep adds tomorrow is dropped, not leaked. A secret on a matched line never reaches the artifact,
-the report or the transcript.
+SOURCE TEXT into many fields. This allowlist keeps only the fields listed below and discards additions
+until they have been reviewed.
 
-Usage:  semgrep --config auto --json . | ~/.zuvo/semgrep-scrub > semgrep.json.tmp && mv semgrep.json.tmp semgrep.json
+Usage:  semgrep --config auto --json . | ~/.zuvo/semgrep-scrub > semgrep.json.tmp &&
+        mv semgrep.json.tmp semgrep.json
 
 Kept:
   top level            version; results; errors (see below); paths.scanned (file names only)
   results[]            check_id, path, start, end
-  results[].extra      severity, is_ignored, engine_kind, validation_state, fingerprint, metadata (rule author's
-                       own data, kept as is), message (see below), metavars reduced to start/end positions
+  results[].extra      severity, is_ignored, engine_kind, validation_state, fingerprint, metadata
+                       (rule author's own data), message (see below), metavars reduced to start/end positions
   errors[]             scalar type, level, code, path only (their message, long_msg and spans quote source)
 Dropped, among everything not listed: lines, fixed_lines, fix, fix_regex, rendered_fix, dataflow_trace,
 metavars[$X].abstract_content / propagated_value / unique_id (an unsalted md5 of the bound text).
 Best effort, not a guarantee: every text a metavariable bound to is cut out of `extra.message`, where semgrep
 interpolates it (replaced by [redacted]). A value that appears in the message but in no metavar is not found.
 
-Exit codes: 0 scrubbed JSON on stdout; 1 stdin is not a semgrep result document with a `results` list, or has a
-shape the scrub cannot handle (NOTHING is written to stdout: fail closed, a document that was not scrubbed may
-hold a secret); 2 usage error.
+Exit code 0 writes scrubbed JSON to stdout. Code 1 rejects an invalid document, a missing results list
+or an unsupported shape. Nothing is written to stdout in that case. Code 2 indicates a usage error.
 """
 import json
 import sys
@@ -79,8 +78,10 @@ def scrub_result(r):
 def scrub_errors(errors):
     if not isinstance(errors, list):
         raise Unscrubbable("errors is not a list")
-    return [{k: e[k] for k in ERROR_KEEP if k in e and isinstance(e[k], SCALAR)} if isinstance(e, dict) else None
-            for e in errors]
+    return [
+        {k: e[k] for k in ERROR_KEEP if k in e and isinstance(e[k], SCALAR)} if isinstance(e, dict) else None
+        for e in errors
+    ]
 
 
 def main(argv):
@@ -100,7 +101,9 @@ def main(argv):
             out["paths"] = {"scanned": [p for p in paths["scanned"] if isinstance(p, str)]}
         text = json.dumps(out)
     except Exception:  # not JSON, an unexpected shape, recursion or memory limits: nothing is written
-        sys.stderr.write("semgrep-scrub: input is not a scrubbable semgrep result document; nothing written to stdout\n")
+        sys.stderr.write(
+            "semgrep-scrub: input is not a scrubbable semgrep result document; nothing written to stdout\n"
+        )
         return 1
     sys.stdout.write(text + "\n")
     return 0
