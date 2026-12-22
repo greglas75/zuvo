@@ -56,6 +56,25 @@ grep -q 'WARN: input truncated' "$CK_TMP/err1" \
 assert_eq "CHUNKED: 3 chunks — 3 ok, 0 failed. Aggregate exit: 0." "$(grep '^CHUNKED: ' "$CK_TMP/err1")" \
   "the summary counts three reviewed parts and nothing else"
 
+start_test "CK.1b completed parallel chunks still count when wait loses their exit statuses"
+# Reproduce a forgotten job status deterministically after a part actually completes.
+# Only intercept the outer driver, leaving waits inside each part and provider alone.
+cat > "$CK_TMP/forget-job-status.sh" <<'MOCK'
+if [[ -z "${ZUVO_ADV_CHUNK:-}" ]]; then
+  wait() {
+    builtin wait "$@" || return "$?"
+    [[ "$BASH_SUBSHELL" -ne 0 ]] || return 127
+  }
+fi
+MOCK
+ck41_json=$(BASH_ENV="$CK_TMP/forget-job-status.sh" ZUVO_ADV_CHUNK_PARALLEL=2 ZUVO_REVIEW_TEST_PROVIDERS=mock-success \
+  bash "$ADV" --single --json --files "$FILE_LIST" 2>"$CK_TMP/err41"); rc=$?
+assert_eq "ok|ok|ok" "$(printf '%s' "$ck41_json" | jq -r '[.results[].status] | join("|")')" \
+  "all three parts reached a reviewer and succeeded"
+assert_exit_code "0" "$rc" "lost wait statuses do not make successful parts fail with 127"
+assert_eq "CHUNKED: 3 chunks — 3 ok, 0 failed. Aggregate exit: 0." "$(grep '^CHUNKED: ' "$CK_TMP/err41")" \
+  "the summary counts all three successful parts"
+
 # ─── 2: the silent-drop regression — EVERY file reaches a provider ────────────
 
 start_test "CK.2 all files visible to providers across chunks"

@@ -69,6 +69,7 @@ CORE FILES LOADED:
   2. ../../shared/includes/env-compat.md        -- [READ | MISSING -> STOP]
   3. ../../shared/includes/run-logger.md        -- [READ | MISSING -> STOP]
   4. ../../shared/includes/retrospective.md        -- [READ | MISSING -> STOP]
+  5. ../../shared/includes/audit-postamble.md      -- [READ | MISSING -> STOP]
 ```
 
 If any file is MISSING, STOP. Do not proceed from memory.
@@ -112,7 +113,7 @@ FORBIDDEN:
 
 Forbidden: same as above (DEFERRED, codesift unavailable when deferred, retrospective skipped — all REJECTED).
 
-POSTAMBLE: report on disk → retro appended → `~/.zuvo/append-runlog` exit 0. Every CI finding needs `path/to/file.ext:LINE` (verify-audit gate).
+POSTAMBLE: closing order: `../../shared/includes/audit-postamble.md` §2. Every CI finding needs `path/to/file.ext:LINE` (verify-audit gate).
 
 ```
 Mandatory-tools-acknowledgment: I will run get_file_tree + search_text + search_patterns + scan_secrets + audit_scan for this CI audit. Every CI finding will cite a `path/to/file.ext:LINE` resolving in the current tree.
@@ -178,6 +179,7 @@ Single-pass inline execution. No sub-agents required.
 - GitHub Actions: `actions/cache`, `setup-node` with `cache:`, `hashFiles`, `restore-keys`
 - GitLab CI: `cache:` sections, `key:` with `$CI_COMMIT` or lockfile reference
 - CircleCI: `save_cache` / `restore_cache`, `checksum`
+- PHP (Composer): `actions/cache` on `~/.composer/cache` / `$(composer config cache-files-dir)` or `vendor/` keyed on `hashFiles('**/composer.lock')`; `ramsey/composer-install` (caches by itself); `shivammathur/setup-php` with `tools:` / `coverage:` set; GitLab `cache: key: files: [composer.lock]`. `composer update` in an application's CI (instead of `composer install` from the lockfile) is a CI1 finding: the build is not reproducible and the cache key is meaningless. Exempt: a library (`"type": "library"` in `composer.json`, usually no committed lock) and a `--prefer-lowest` / `--prefer-stable` matrix job, where `update` is the point
 
 Score 0-15 based on coverage.
 
@@ -235,6 +237,14 @@ Critical gate: hardcoded secrets or secrets likely logged → triggers FAIL. The
 to check whether it is set via `env:` block (safe) or inlined in `run:` script
 (can leak to logs).
 
+PHP forms: private Composer repositories authenticate through `COMPOSER_AUTH` from a secret (safe)
+— a committed `auth.json`, a token in `composer config http-basic…` inside `run:`, or a GitHub token
+in the `repositories` URL of `composer.json` is a hardcoded secret. A literal `APP_KEY=base64:…` in a
+workflow is a finding: CRITICAL when the same value appears in a deploy job, a production/staging
+environment or deploy config, MEDIUM otherwise (a test key belongs in `phpunit.xml` / `.env.testing`
+or is generated in the job with `php artisan key:generate`). Location alone never proves a key is
+test-only: compare the value, not the file.
+
 ### CI6: Action Pinning -- Weight 10, Max 10, Critical Gate
 
 **GitHub Actions only.** GitLab CI / CircleCI: score N/A.
@@ -278,6 +288,13 @@ Critical gate: unverified actions from unknown sources → triggers FAIL. The ga
 gate -- it is just reporting. A gate requires a threshold that fails the build
 (e.g., `--coverageThreshold`, `fail_under`, Codecov `threshold` in config).
 
+PHP test commands count as tests in the pipeline: `vendor/bin/phpunit`, `vendor/bin/pest`,
+`php artisan test`, `vendor/bin/codecept run`, `vendor/bin/paratest`, or a `composer test` script
+that runs one of them. Coverage gates: `pest --coverage --min=N`, `php artisan test --coverage --min=N`,
+`paratest`/`phpunit` + `infection --min-msi`. Lint/typecheck: `vendor/bin/phpstan`, `vendor/bin/psalm`,
+`vendor/bin/php-cs-fixer fix --dry-run`, `vendor/bin/pint --test`, `vendor/bin/phpcs`. Sharding:
+`paratest`, `pest --parallel`, `pest --shard=1/4`.
+
 Critical gate: no tests in CI → triggers FAIL. The gate fires on that FINDING; a CI9 score of 0 also fires it but is not required.
 
 ### CI10: Pipeline Speed -- Weight 10, Max 10
@@ -287,7 +304,7 @@ Evaluated from workflow structure analysis, not by running pipelines.
 | Check | Good | Bad | Severity |
 |-------|------|-----|----------|
 | Critical path depth | <= 3 sequential jobs | > 5 sequential job chain | HIGH |
-| Repeated installs | Shared setup step, cached deps | `npm install` in every job | HIGH |
+| Repeated installs | Shared setup step, cached deps | `npm install` / uncached `composer install` in every job | HIGH |
 | Trigger scope | Heavy jobs only on merge to main | Everything runs on every push | MEDIUM |
 | Stale cancellation | `cancel-in-progress: true` | Duplicate runs stack up | MEDIUM |
 
@@ -427,7 +444,13 @@ Platform: [GitHub Actions / GitLab CI / CircleCI]
 Dimensions: [N scored] | Critical gates: [PASS/FAIL]
 Findings: [N critical] / [N total]
 
-### Validity Gate (REQUIRED — print BEFORE Run line, AFTER retro append + append-runlog)
+### Retrospective (REQUIRED)
+
+Follow the retrospective protocol from `retrospective.md`.
+Gate check → structured questions → TSV emit → markdown append.
+If gate check skips: print "RETRO: skipped (trivial session)" and proceed.
+
+### Validity Gate (REQUIRED — print after the retrospective, before the Run line)
 
 ```
 VALIDITY GATE
@@ -445,26 +468,17 @@ VALIDITY GATE
   gate_status: [PASS | FAIL — <which gates missing>]
 ```
 
-If `gate_status = FAIL` → VERDICT = INCOMPLETE.
+`gate_status = FAIL` → `../../shared/includes/audit-postamble.md` §1 (a `FAIL` already reached stays `FAIL`, otherwise row 3 `INCOMPLETE`); append `[VALIDITY GATE FAIL]` to NOTES and, if the VERDICT changed, rewrite it in the report header and JSON.
 
-Append the Run line via the retro-gated wrapper (NOT direct `>> runs.log`):
+### Run line — VERDICT per `../../shared/includes/audit-postamble.md` §1, closing order §2
+
+Append via the retro-gated wrapper, never `>> runs.log`:
 
 ```bash
 printf '%b\n' "$RUN_LINE" | ~/.zuvo/append-runlog
 ```
 
 Run: <ISO-8601-Z>	ci-audit	<project>	<N-critical>	<N-total>	<VERDICT>	-	<N>-dimensions	<NOTES>	<BRANCH>	<SHA7>	<INCLUDES>	<TIER>
-
-
-### Retrospective (REQUIRED)
-
-Follow the retrospective protocol from `retrospective.md`.
-Gate check → structured questions → TSV emit → markdown append.
-If gate check skips: print "RETRO: skipped (trivial session)" and proceed.
-
-After printing this block, append the `Run:` line value (without the `Run: ` prefix) to the log file path resolved per `run-logger.md`.
-
-VERDICT: PASS (0 critical findings), WARN (1-3 critical), FAIL (4+ critical).
 
 ---
 

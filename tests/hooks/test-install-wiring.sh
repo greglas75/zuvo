@@ -558,6 +558,26 @@ if [ "$zh_rc" = 0 ] && [ "$zh_miss" = 0 ]; then
 else
   bad "(12) install_zuvo_home status=[$zh_rc] INSTALL_VERIFY_MISSING=[$zh_miss] — $(printf '%s' "$zh_log" | tail -4 | tr '\n' '|')"
 fi
+# (12-lanes) Catches an install that leaves zuvo_lanes.py out: the stats import it from their own directory.
+if [ -f "$ZH/.zuvo/zuvo_lanes.py" ] && cmp -s "$ROOT/scripts/zuvo-home/zuvo_lanes.py" "$ZH/.zuvo/zuvo_lanes.py"; then
+  pass "(12-lanes) ~/.zuvo/zuvo_lanes.py is installed, byte-identical to scripts/zuvo-home/zuvo_lanes.py"
+else
+  bad "(12-lanes) ~/.zuvo/zuvo_lanes.py missing or different from scripts/zuvo-home/zuvo_lanes.py"
+fi
+_zl_help_rc=0; "$ZH/.zuvo/adversarial-stats" --help > "$TMP/zl-help.out" 2> "$TMP/zl-help.err" || _zl_help_rc=$?
+if [ "$_zl_help_rc" = 0 ] && ! grep -qE 'ImportError|ModuleNotFoundError|zuvo_lanes.py missing' "$TMP/zl-help.err"; then
+  pass "(12-lanes) the installed ~/.zuvo/adversarial-stats --help runs without an import error"
+else
+  bad "(12-lanes) ~/.zuvo/adversarial-stats --help rc=$_zl_help_rc: $(head -c 300 "$TMP/zl-help.err")"
+fi
+_zl_now=2026-11-01T00:00:00Z   # fixed date: the retirement cutoff decides what a gemini row is
+printf '%s\trid\tcode\tm\t1\t1\t1\t0\t0\t0\t1s\t0\t/x\tagy\tok\t5s\tprojA\n%s\trid\tcode\tm\t1\t1\t1\t0\t0\t0\t1s\t0\t/x\tgemini\tok\t5s\tprojA\n' \
+  "$_zl_now" "$_zl_now" > "$TMP/zl.log"
+_zl_out="$(env ZUVO_HOME="$ZH/.zuvo" "$ZH/.zuvo/adversarial-stats" --log "$TMP/zl.log" --since 2026-10-01 --markdown 2>&1)"
+case "$_zl_out" in
+  *'| `gemini` | `m` | Google Antigravity | 2 |'*) pass "(12-lanes) the installed stats merge an agy row and a gemini row into one gemini group" ;;
+  *) bad "(12-lanes) the installed stats did not merge agy + gemini: $_zl_out" ;;
+esac
 if [ -f "$ZH/.zuvo/model-subprocess.sh" ] && cmp -s "$RUNNER_LIB" "$ZH/.zuvo/model-subprocess.sh"; then
   pass "(12) ~/.zuvo/model-subprocess.sh is installed, byte-identical to scripts/lib/model-subprocess.sh"
 else

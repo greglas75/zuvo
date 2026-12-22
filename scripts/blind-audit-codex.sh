@@ -20,18 +20,17 @@
 #   --timeout N            -> ZUVO_BLIND_AUDIT_TIMEOUT=N        (unset when --timeout is not given —
 #                              the driver's own default/clamp then applies, not this script's old 600s)
 #   --effort E              -> ZUVO_BLIND_AUDIT_EFFORT=E          (codex reasoning effort only)
-#   --provider codex --model M  -> ZUVO_MODEL_CODEX_53=M (the codex-5.3 lane's own id since v1.6.116)
+#   --provider codex --model M  -> ZUVO_MODEL_CODEX_53=M (the gpt-terra lane's model id)
 #   --provider claude --model M -> ZUVO_CLAUDE_REVIEWER_MODEL=M and ZUVO_MODEL_CLAUDE_REVIEWER_OPUS=M
 #                                  (both: claude_reviewer_model() in the driver picks one or the other
 #                                  by host/CLAUDE_MODEL, and this wrapper cannot know which in advance)
-#   --provider agy --model M    -> ZUVO_AGY_MODEL=M
+#   --provider agy|gemini --model M -> ZUVO_AGY_MODEL=M (the gemini lane runs the agy binary)
 #   --model without --provider  -> ignored, with a WARN (the driver has no writer-agnostic model knob)
-#   --provider codex             -> --provider codex-5.3 (the driver's lane name; `codex` was always
+#   --provider codex             -> --provider gpt-terra (the driver's lane name; `codex` was always
 #                                    an alias here, never a literal client name it understood)
-#   --provider agy|claude        -> forwarded as-is (already the driver's own lane names)
-#   --provider gemini            -> refused, exit 2: the gemini blind-audit lane was removed
-#                                    2026-08-04 (Google killed the free `gemini` CLI for individuals —
-#                                    IneligibleTierError; `agy` is the sanctioned paid Gemini channel)
+#   --provider agy|gemini        -> --provider gemini (the Antigravity lane, run by the agy binary;
+#                                    `agy` is its old name. The driver still refuses `gemini-api`)
+#   --provider claude            -> forwarded as-is (already the driver's own lane name)
 #   --protocol F                 -> forwarded as-is when given (the driver has its own default
 #                                    lookup when omitted — omitting it stays optional and is not
 #                                    validated, but a GIVEN path is checked exactly like
@@ -47,8 +46,7 @@
 #     exist or cannot be read                               -> "Missing file: <path>"
 #   * --timeout given but not a positive integer            -> "Invalid timeout: <value>"
 #   * --effort given but not a bare lowercase word           -> "Invalid effort: <value>"
-#   * --provider not in {codex, agy, claude} (gemini has
-#     its own message; see above)                            -> "Unsupported provider: <value>"
+#   * --provider not in {codex, agy, gemini, claude}         -> "Unsupported provider: <value>"
 # Without this the driver's OWN exit 2 for a DIFFERENT problem (bad args it never saw, because we
 # catch them first, or "no valid answer") fell into the "anything else" bucket below and came out
 # as exit 1 — a silent behavior change from the old wrapper's exit 2 on bad input.
@@ -66,7 +64,7 @@ set -euo pipefail
 usage() {
   cat <<'EOF'
 Usage: blind-audit-codex.sh --production <file> --test <file> [--protocol <file>]
-         [--provider codex|agy|claude] [--model <model>] [--timeout <seconds>] [--effort <word, e.g. low|medium|high|xhigh>]
+         [--provider codex|gemini|agy|claude] [--model <model>] [--timeout <seconds>] [--effort <word, e.g. low|medium|high|xhigh>]
 
 Back-compat wrapper. Runs `adversarial-review.sh --mode blind-audit` and prints its merged strict
 output block. See the header comment in this file for the full flag -> env mapping.
@@ -176,17 +174,14 @@ if [[ -n "$EFFORT_GIVEN" ]]; then
 fi
 
 # The provider vocabulary this wrapper accepts is the CLOSED set the single-provider era supported
-# (codex, agy, gemini, claude) — never the driver's wider lane list (codex-5.4, kimi, muse, …), which
+# (codex, agy, gemini, claude) — never the driver's wider lane list (gpt-luna, kimi, muse, …), which
 # has no equivalent in the old argv surface this file exists to preserve.
 DRIVER_PROVIDER=""
 case "$PROVIDER" in
   '') ;;
-  codex) DRIVER_PROVIDER="codex-5.3" ;;
-  agy|claude) DRIVER_PROVIDER="$PROVIDER" ;;
-  gemini)
-    echo "blind-audit-codex: --provider gemini is unsupported — the gemini blind-audit lane was removed 2026-08-04 (Google killed the free gemini CLI for individuals; agy is the sanctioned paid Gemini channel). Use --provider codex|agy|claude, or omit --provider to run the full panel." >&2
-    exit 2
-    ;;
+  codex) DRIVER_PROVIDER="gpt-terra" ;;
+  agy|gemini) DRIVER_PROVIDER="gemini" ;;
+  claude) DRIVER_PROVIDER="$PROVIDER" ;;
   *)
     echo "Unsupported provider: $PROVIDER" >&2
     usage >&2
@@ -198,9 +193,9 @@ if [[ -n "$MODEL" ]]; then
   case "$PROVIDER" in
     codex)  export ZUVO_MODEL_CODEX_53="$MODEL" ;;
     claude) export ZUVO_CLAUDE_REVIEWER_MODEL="$MODEL"; export ZUVO_MODEL_CLAUDE_REVIEWER_OPUS="$MODEL" ;;
-    agy)    export ZUVO_AGY_MODEL="$MODEL" ;;
+    agy|gemini) export ZUVO_AGY_MODEL="$MODEL" ;;
     *)
-      echo "  WARN: --model '$MODEL' given without a mapped --provider (codex|claude|agy) — ignored." >&2
+      echo "  WARN: --model '$MODEL' given without a mapped --provider (codex|claude|gemini|agy) — ignored." >&2
       ;;
   esac
 fi
