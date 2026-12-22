@@ -156,6 +156,7 @@ Detect the environment per `env-compat.md`:
 **Async mode (Antigravity, non-interactive):** Same behavior as Cursor async mode above — apply the same [AUTO-DECISION] annotation and `Reviewed` status rules.
 <!-- /PLATFORM:ANTIGRAVITY -->
 
+**A non-interactive turn that ends is a run that ends.** In async mode never end a turn on a summary, on "dispatching…" or before the spec is written, reviewed and committed (Phase 3). Where sub-agents are unavailable, forbidden or unproven, perform each agent role inline and sequentially in the same turn.
 
 ## Scope Check
 
@@ -165,7 +166,9 @@ Before dispatching agents, assess the scope of what the user is asking for:
 - **Multiple subsystems** (e.g., "rebuild the entire backend"): decompose first. Ask the user to pick one subsystem to brainstorm. Each subsystem gets its own spec. Trying to brainstorm everything at once produces vague specs that cannot drive implementation.
 - **Meta-design target** (new SKILL/agent-team, not a code feature in CWD): treat the analogous existing skill dir (e.g., `skills/<similar>/`) as the "codebase" for the Phase 1 Code Explorer, and SKIP CodeSift repo-indexing expectations — do not assume a CWD repo feature.
 
-**Async mode:** If multiple subsystems are detected and you cannot ask the user, pick a single subsystem to scope as an `[AUTO-DECISION]`. Explain why that subsystem is the highest leverage and list the alternatives you deferred.
+**Size test (whenever you choose the concern yourself: async mode, or a vague request).** One concern is one that a single `zuvo:build` run can implement: 1-5 production files, however the request is worded ("a checkout pipeline" is not one concern). A request that names its feature is never cut down to this size, on any host: a cohesive 6-10 file feature is one concern, routed to `zuvo:plan` rather than `zuvo:build`.
+
+**Async mode:** If multiple subsystems are detected, or the request is vague ("make X better" with no named behaviour), and you cannot ask the user, pick ONE concern that passes the size test as an `[AUTO-DECISION]`, chosen from code evidence (a real defect or gap you can point to). Explain why it is the highest leverage, list every other concern under `Deferred to v2`, and stop there: do not combine two concerns, and do not grow the design into a new pipeline, new auth or new delivery layer the request never named.
 
 Tell the user which scope you detected and why.
 
@@ -240,7 +243,7 @@ spec-reviewer agents dispatch on **Opus** (strongest tier; each platform resolve
 model), not Sonnet — `--model` overrides only when you deliberately accept a cheaper spec. If the MAIN
 SESSION model driving synthesis is not top-tier (e.g. a `codex-5.4` / generation-behind model), print
 `[MODEL WARNING] Spec is being authored on <session-model>, not a top-tier model — re-run from your
-strongest agent for a materially better spec.` before writing the spec.
+strongest agent for a materially better spec.` ONCE, just before writing the spec. Do not repeat it in the final output, and never as the first line of the final message.
 
 **Claude Code:** Use the Task tool to run all three agents in parallel:
 
@@ -376,7 +379,7 @@ A single "go" / "ok" only approves the group currently on the table. It does NOT
 
 Create the file at: `docs/specs/YYYY-MM-DD-<topic>-spec.md`
 
-Use today's date. Derive `<topic>` from the feature name, kebab-cased (e.g., `user-notifications`, `payment-retry-logic`).
+Use today's date **in UTC** (`date -u +%Y-%m-%d`, the same clock as `created_at` and `spec_id`; a local-time filename disagreed with the UTC `created_at` in 3 live-test runs). Derive `<topic>` from the feature name, kebab-cased (e.g., `user-notifications`, `payment-retry-logic`).
 
 Spec document structure:
 
@@ -390,7 +393,7 @@ Spec document structure:
 > **reviewed_at:** null | YYYY-MM-DDTHH:MM:SSZ
 > **approved_at:** null | YYYY-MM-DDTHH:MM:SSZ
 > **approval_mode:** interactive | async
-> **adversarial_review:** pending | clear | warnings | skipped-no-provider
+> **adversarial_review:** pending | clear | warnings | partial:<n>/<m> | single-provider-only | skipped-no-provider | skipped-timeout | incomplete-truncated | not_run   (one token, no free text; detail goes in `## Adversarial Review`)
 > **author:** zuvo:brainstorm
 
 `spec_id` is the sole linking key for `zuvo:plan` and `zuvo:execute`. Do not change it after creation. Downstream skills match by `spec_id`, never by filename. The `<HHMM>` suffix prevents collisions when multiple specs are created on the same day.
@@ -510,7 +513,7 @@ If the spec describes only an internal subsystem with no end-user flow (e.g., a 
 
 ## Rollback Strategy
 
-[How to disable this feature without rolling back the entire deployment. Must include: kill switch mechanism, fallback behavior, data preservation during rollback.]
+[How to disable or revert this feature, and what happens to data. State which applies: a plain revert, a config switch the project ALREADY has, or a NEW kill switch — a new flag only when the change is risky to ship dark, with the reason. "No new flag: revert the commit" is a valid answer; do not invent a runtime flag when a plain revert suffices. Also state fallback behavior and data preservation during rollback.]
 
 ## Backward Compatibility
 
@@ -576,8 +579,10 @@ If `adversarial-review` is not in PATH: `~/.zuvo/adversarial-review` (stable; th
 Wait for complete output. Then update the spec's `## Adversarial Review` section and metadata:
 - **No provider / empty output:** set `adversarial_review: skipped-no-provider` and write the exact skip reason in `## Adversarial Review`
 - **CRITICAL** (hallucinated capability, internal contradiction) → fix in spec. **Before re-running adversarial, run a self-consistency sweep:** first `LC_ALL=C grep -nP '[\x00-\x08\x0B\x0C\x0E-\x1F]' <spec>` — any raw C0 control byte is invisible in review and MUST be removed; then grep the spec for every constant/identifier/predicate/status-code/key-name/lock-form you changed this round and confirm a SINGLE consistent value across Design Decisions, Solution Overview, Detailed Design, Integration Points, Edge Cases, Failure Modes, Rollback Strategy, ACs, and Smoke Proofs. When a CRITICAL targets a cross-cutting property (auth, status, locking, a shared key), update ALL referencing sections in ONE pass. Stale cross-references are the dominant source of round-2+ CRITICALs and are cheaper to fix by grep than by another ~600s provider round. Then re-run spec-reviewer, then re-run adversarial review.
-- **WARNING** (missing edge case, vague AC) → append actionable items to `Open Questions` or explicitly resolve them in the spec; set `adversarial_review: warnings`
+- **WARNING** (missing edge case, vague AC) → append actionable items to `Open Questions` or explicitly resolve them in the spec; set `adversarial_review: warnings`. **A WARNING that asks for behaviour the request did not ask for** (new auth, idempotency, a delivery record, a ledger, a rollback of unrelated state) goes to `Out of Scope` / `Open Questions`, not into the design: the request sets the scope, the provider does not (live test: three specs grew from 3 requested modules to 6 this way). A safeguard the requested behaviour cannot meet its acceptance criteria without (a retry feature that would charge twice) is not an extra: keep it in scope.
 - **INFO** → summarize briefly in `## Adversarial Review`
+
+**`adversarial_review` values.** After a round that found CRITICALs or WARNINGs that you then FIXED, the field is `clear` only if the LAST run returned no CRITICAL and no WARNING; otherwise `warnings`. Partial provider coverage is `partial:<n>/<m>` (n answered of m asked), never free text; when coverage is partial the field is `partial:<n>/<m>` whatever became of the warnings (fixed, open or deferred); they are listed in `## Adversarial Review`.
 
 **After the adversarial cap (max 2 cross-model runs per `adversarial-loop-docs.md`):** do NOT loop indefinitely or stop to ask. Classify each RESIDUAL CRITICAL: **(a) true blocker** → fix before approval; **(b) accepted trade-off** → document it in the spec's `## Adversarial Review` section with the rationale and converge; **(c) out-of-scope follow-up** → record in `## Open Questions` as owned by `zuvo:plan`/a follow-up spec, and converge. A 2-run cap does NOT short-circuit when a run surfaces a genuinely NOVEL architectural concern (vs. a re-raise of a prior-round fix) — that earns one more targeted pass; a re-labeled nitpick does not.
 
@@ -596,7 +601,7 @@ Wait for complete output. Then update the spec's `## Adversarial Review` section
   artifacts, a document review has no `pg_artifact_proven` backstop, so this table is the only
   thing standing between a truncated review and an approved spec.
 - **`status: "suspended"` (exit 125)** — the host slept mid-run, so nothing was actually attempted. Re-invoke the pass once; only if the retry is also 125 fall back to `adversarial_review: skipped-timeout`. Do not describe this as a provider outage.
-- **`status: "partial"` (exit 0)** — some providers returned, others timed out (`timeout_count > 0`). Set `adversarial_review: partial (N/M providers)` and surface the timeout_count in the spec's `## Adversarial Review` section so reviewers know coverage was reduced.
+- **`status: "partial"` (exit 0)** — some providers returned, others timed out (`timeout_count > 0`). Set `adversarial_review: partial:<n>/<m>` (n answered of m asked) and surface the timeout_count in the spec's `## Adversarial Review` section so reviewers know coverage was reduced.
 - **exit 1 with EMPTY stdout AND empty stderr, and no new line in `~/.zuvo/adversarial.log`** — the
   providers were never dispatched at all. This is not a failed review, it is a review that did not
   happen, and it reads identically to a clean pass if you only check the exit code. The usual cause
@@ -608,6 +613,10 @@ Wait for complete output. Then update the spec's `## Adversarial Review` section
 **Cross-call rotation (multi-pass adversarial):** for specs that warrant 2 adversarial passes (CRITICAL findings in pass 1), capture `providers_used_list[0]` from the pass-1 JSON output and thread it via `--exclude-last <name>` into pass 2 — forces a different provider perspective on the revised spec. Use the array field `providers_used_list[0]` (string `providers_used` indexed with `[0]` would error in jq).
 
 The spec MUST NOT transition from `Reviewed` to `Approved` until the `## Adversarial Review` section exists and `adversarial_review` is no longer `pending`.
+
+### Step 3c: Commit the spec
+
+Commit the spec ALONE, unless the user said not to commit: `git add docs/specs/<file>` then `git commit -m "docs(spec): <topic>" -- docs/specs/<file>` (the path after `--` commits only that file even when the user has other paths staged; match the repo's commit style). Stage nothing else — not the other paths in `git status`, not a generated `.zuvo/` or `zuvo/` folder. No push. Async: commit here, after Step 3b, so the commit holds the final adversarial result. Interactive: the commit follows the host's commit rule (the Commit row of `env-compat.md`): commit once, when the user approves in Step 4, with the status `Approved`; if the user declines to commit, skip it. In 2 of 11 live-test runs the spec was never committed; the same executor committed in others.
 
 ### Step 4: User Approval
 
@@ -654,6 +663,7 @@ COMPLETION GATE CHECK
 [ ] Adversarial review ran (--mode spec) — not skipped
 [ ] Spec status is Approved (interactive) or Reviewed (async)
 [ ] Spec saved to docs/specs/ with spec_id populated
+[ ] Spec committed alone (Step 3c: `docs(spec): <topic>`, nothing else staged; interactive: after the Step 4 approval) — or the user said not to commit
 [ ] Drive-by findings recorded per drive-by-findings.md: the `Drive-by: N recorded (…)` line and every SEC in the final summary, and the `~/.zuvo/log-drive-by` receipt written — zeros allowed
 [ ] Retrospective bash appends EXECUTED (retros.log + retros.md) — printing markdown is not enough
 [ ] append-runlog wrapper invoked and exited 0
@@ -685,6 +695,11 @@ Follow the retrospective protocol from `retrospective.md`. Fill the 9 fields, th
 If gate check skips (only valid when literally 1-2 tool calls were made): print `RETRO: skipped (trivial session)` and proceed with `ZUVO_SKIP_RETRO_GATE=1` on the next step.
 
 ### Append run line via wrapper (REQUIRED)
+
+Run-line vocabulary (the same for every brainstorm run):
+- `<VERDICT>`, first match wins: `BLOCKED` (no spec written, or written but the run stopped before it reached `Reviewed`); `WARN` (`Reviewed`/`Approved` with an open finding: a CRITICAL accepted as a trade-off or a WARNING left in `Open Questions` that the request itself needs; items moved to `Out of Scope` because the request did not ask for them do not count; or `adversarial_review` is `pending`, `not_run`, `partial:*`, `single-provider-only`, `skipped-*` or `incomplete-truncated`); `PASS` (otherwise).
+- `<TIER>`: `-` (brainstorm has no tier; never `SPEC`).
+- Field 8 is the constant `3-phase`.
 
 ```bash
 RUN_LINE="<ISO-8601-Z>\tbrainstorm\t<project>\t-\t-\t<VERDICT>\t-\t3-phase\t<NOTES>\t<BRANCH>\t<SHA7>\t<INCLUDES>\t<TIER>"

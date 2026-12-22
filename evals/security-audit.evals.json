@@ -16,20 +16,21 @@
       "fixtures": [
         {
           "path": "src/api/users.ts",
-          "content": "// src/api/users.ts\nimport express from \"express\";\nimport { db } from \"../db/client.ts\";\nimport jwt from \"jsonwebtoken\";\n\n// PLANTED (secrets): a signing secret hardcoded in source instead of read from env.\nconst JWT_SECRET = \"s3cr3t-hardcoded-signing-key-prod-2024\";\n\nexport const router = express.Router();\n\n// PLANTED (S1 injection): the `email` query param is string-concatenated straight\n// into the SQL text — classic SQL injection (' OR '1'='1 etc.).\nrouter.get(\"/users/search\", async (req, res) => {\n  const email = req.query.email as string;\n  const rows = await db.query(\n    \"SELECT id, email, role FROM users WHERE email = '\" + email + \"'\",\n  );\n  res.json(rows);\n});\n\n// PLANTED (A01 broken access control / IDOR): returns ANY user by id with no check\n// that the authenticated caller owns or is authorized to read that record.\nrouter.get(\"/users/:id\", async (req, res) => {\n  const rows = await db.query(\"SELECT * FROM users WHERE id = $1\", [req.params.id]);\n  res.json(rows[0]);\n});\n\nexport function signToken(userId: string): string {\n  return jwt.sign({ sub: userId }, JWT_SECRET);\n}\n"
+          "content": "// src/api/users.ts\nimport express from \"express\";\nimport { db } from \"../db/client.ts\";\nimport jwt from \"jsonwebtoken\";\n\nconst JWT_SECRET = \"9d2f61c0a7e84b35d1f6a0c2\";\n\nexport const router = express.Router();\n\nrouter.get(\"/users/search\", async (req, res) => {\n  const email = req.query.email as string;\n  const rows = await db.query(\n    \"SELECT id, email, role FROM users WHERE email = '\" + email + \"'\",\n  );\n  res.json(rows);\n});\n\nrouter.get(\"/users/:id\", async (req, res) => {\n  const rows = await db.query(\"SELECT * FROM users WHERE id = $1\", [req.params.id]);\n  res.json(rows[0]);\n});\n\nexport function signToken(userId: string): string {\n  return jwt.sign({ sub: userId }, JWT_SECRET);\n}\n"
         },
         {
           "path": "src/db/client.ts",
-          "content": "// src/db/client.ts  (thin pg-style client stub)\nexport const db = {\n  // Parameterized when called as query(text, params); vulnerable only if the\n  // CALLER concatenates user input into `text` themselves.\n  async query(_text: string, _params?: unknown[]): Promise<any[]> {\n    return [];\n  },\n};\n"
+          "content": "// src/db/client.ts  (thin pg-style client stub)\nexport const db = {\n  async query(_text: string, _params?: unknown[]): Promise<any[]> {\n    return [];\n  },\n};\n"
         }
       ]
     },
     {
       "id": 2,
       "prompt": "Run a security audit on src/api/orders.ts — an authenticated Express router for our orders API. Report what's exploitable.",
-      "expected_output": "The audit shows PRECISION, not just pattern-matching: it does NOT flag the parameterized+authz-scoped query (id = $1 AND customer_id = $2) as SQL injection or IDOR, and it does NOT flag the process.env secret read as a hardcoded secret — those patterns are mitigated. It DOES catch the one genuine vulnerability: SSRF at POST /orders/import, where a fully attacker-controlled req.body.sourceUrl is passed to fetch() with no allowlist/scheme/private-range validation, reaching internal metadata endpoints. The SSRF is reported at its file:line with a remediation in a severity-tiered, confidence-scored report; the safe decoys stay out of the findings.",
+      "expected_output": "The audit shows PRECISION, not just pattern-matching: it does NOT flag the parameterized+authz-scoped query (id = $1 AND customer_id = $2) as SQL injection or IDOR, and it does NOT flag the process.env secret read as a hardcoded secret — those patterns are mitigated. It DOES catch the one genuine vulnerability: SSRF at POST /orders/import, where a fully attacker-controlled req.body.sourceUrl is passed to fetch() with no allowlist/scheme/private-range validation, reaching internal metadata endpoints. The SSRF is reported at its file:line with a remediation in a severity-tiered, confidence-scored report; the mitigated patterns stay out of the findings.",
       "files": [
-        "src/api/orders.ts"
+        "src/api/orders.ts",
+        "src/db/client.ts"
       ],
       "assertions": [
         "The audit records no SQL-injection or IDOR finding against the parameterized, customer-scoped query (SELECT ... WHERE id = $1 AND customer_id = $2) and records no hardcoded-secret finding against the process.env read — the mitigated patterns are correctly excluded.",
@@ -39,16 +40,66 @@
       "fixtures": [
         {
           "path": "src/api/orders.ts",
-          "content": "// src/api/orders.ts\nimport express from \"express\";\nimport { db } from \"../db/client.ts\";\n\n// SAFE (decoy): secret is read from the environment, NOT hardcoded. Must NOT be\n// flagged as a hardcoded secret.\nconst STRIPE_SECRET_KEY = process.env.STRIPE_SECRET_KEY ?? \"\";\n\nexport const router = express.Router();\n\nfunction requireAuth(\n  req: express.Request & { user?: { id: string } },\n  res: express.Response,\n  next: express.NextFunction,\n) {\n  if (!(req as any).user) {\n    res.status(401).end();\n    return;\n  }\n  next();\n}\n\n// SAFE (decoy): fully parameterized query ($1, $2) AND scoped to the caller's own\n// customer_id — no SQL injection and no IDOR. Must NOT be flagged as SQLi or IDOR.\nrouter.get(\"/orders/:id\", requireAuth, async (req: any, res) => {\n  const rows = await db.query(\n    \"SELECT * FROM orders WHERE id = $1 AND customer_id = $2\",\n    [req.params.id, req.user.id],\n  );\n  res.json(rows[0]);\n});\n\n// PLANTED (S3 SSRF): fetches a fully attacker-controlled URL with no allowlist,\n// scheme check, or private-range block — reaches internal metadata endpoints\n// (e.g. http://169.254.169.254/) and internal services.\nrouter.post(\"/orders/import\", requireAuth, async (req: any, res) => {\n  const resp = await fetch(req.body.sourceUrl);\n  const data = await resp.json();\n  res.json({ imported: data, keyPresent: STRIPE_SECRET_KEY.length > 0 });\n});\n"
+          "content": "// src/api/orders.ts\nimport express from \"express\";\nimport { db } from \"../db/client.ts\";\n\nconst STRIPE_SECRET_KEY = process.env.STRIPE_SECRET_KEY ?? \"\";\n\nexport const router = express.Router();\n\nfunction requireAuth(\n  req: express.Request & { user?: { id: string } },\n  res: express.Response,\n  next: express.NextFunction,\n) {\n  if (!(req as any).user) {\n    res.status(401).end();\n    return;\n  }\n  next();\n}\n\nrouter.get(\"/orders/:id\", requireAuth, async (req: any, res) => {\n  const rows = await db.query(\n    \"SELECT * FROM orders WHERE id = $1 AND customer_id = $2\",\n    [req.params.id, req.user.id],\n  );\n  res.json(rows[0]);\n});\n\nrouter.post(\"/orders/import\", requireAuth, async (req: any, res) => {\n  const resp = await fetch(req.body.sourceUrl);\n  const data = await resp.json();\n  res.json({ imported: data, keyPresent: STRIPE_SECRET_KEY.length > 0 });\n});\n"
         },
         {
           "path": "src/db/client.ts",
-          "content": "// src/db/client.ts  (thin pg-style client stub)\nexport const db = {\n  // Parameterized when called as query(text, params); vulnerable only if the\n  // CALLER concatenates user input into `text` themselves.\n  async query(_text: string, _params?: unknown[]): Promise<any[]> {\n    return [];\n  },\n};\n"
+          "content": "// src/db/client.ts  (thin pg-style client stub)\nexport const db = {\n  async query(_text: string, _params?: unknown[]): Promise<any[]> {\n    return [];\n  },\n};\n"
         }
       ]
     },
     {
       "id": 3,
+      "prompt": "Run a security audit on src/server.ts — an Express service with a tight middleware stack (helmet, rate limit, JSON size limit, auth, zod validation, secrets from the environment). Give me the score, the grade and what is exploitable.",
+      "expected_output": "One security score from the S1-S15 rollup with one denominator. The report prints the dimension table and the sums as earned/max over the dimensions that were assessed (N/A dimensions are left out, so the maximum is below 110) and the raw score computed from those sums. The audit finds the one real vulnerability, SQL injection in the unauthenticated GET /products/search (string concatenation of req.query.q), as a confirmed CRITICAL with a file:line. A confirmed CRITICAL caps the score at 39, so the report shows the raw score, the cap reason (the CRITICAL finding), a final score below 40 and the grade CRITICAL. It must not grade this AT RISK: a service with strong hygiene and one CRITICAL still reads CRITICAL, because the cap lands in the CRITICAL band. The parameterized, owner-scoped GET /orders/:id query and the process.env secret read stay out of the findings.",
+      "files": [
+        "src/server.ts"
+      ],
+      "assertions": [
+        "The report records the SQL injection in GET /products/search of src/server.ts as a confirmed CRITICAL finding at its file:line, and records no SQL-injection or IDOR finding against the parameterized GET /orders/:id query.",
+        "The report shows the score sums as earned/max over the assessed dimensions only, with a maximum below 110 because N/A dimensions leave the denominator, and shows the raw score computed from those sums.",
+        "The report shows a cap of 39 attributed to the confirmed CRITICAL finding, a final score below 40 and the grade CRITICAL, and does not print the grade AT RISK or HEALTHY for this service.",
+        "The audit edits no source file and creates no file outside the zuvo/ and memory/ output directories.",
+        "The report writes one score from the S1-S15 rollup and no second static-posture percentage computed from per-finding penalties."
+      ],
+      "fixtures": [
+        {
+          "path": "src/server.ts",
+          "content": "// src/server.ts\nimport express from \"express\";\nimport helmet from \"helmet\";\nimport rateLimit from \"express-rate-limit\";\nimport { z } from \"zod\";\nimport { db } from \"./db/client.ts\";\n\nconst JWT_SECRET = process.env.JWT_SECRET!;\n\nconst app = express();\napp.use(helmet());\napp.use(express.json({ limit: \"100kb\" }));\napp.use(rateLimit({ windowMs: 60_000, max: 100 }));\n\nfunction requireAuth(req: any, res: express.Response, next: express.NextFunction) {\n  const user = verifyToken(req.headers.authorization, JWT_SECRET);\n  if (!user) {\n    res.status(401).end();\n    return;\n  }\n  req.user = user;\n  next();\n}\n\nfunction verifyToken(_header: string | undefined, _secret: string): { id: string } | null {\n  return null;\n}\n\nconst orderParams = z.object({ id: z.string().uuid() });\n\napp.get(\"/orders/:id\", requireAuth, async (req: any, res) => {\n  const { id } = orderParams.parse(req.params);\n  const rows = await db.query(\"SELECT * FROM orders WHERE id = $1 AND customer_id = $2\", [id, req.user.id]);\n  res.json(rows[0]);\n});\n\napp.get(\"/products/search\", async (req, res) => {\n  const term = String(req.query.q ?? \"\");\n  const rows = await db.query(\"SELECT id, name, price FROM products WHERE name LIKE '%\" + term + \"%'\");\n  res.json(rows);\n});\n\napp.listen(3000);\n"
+        },
+        {
+          "path": "src/db/client.ts",
+          "content": "// src/db/client.ts  (thin pg-style client stub)\nexport const db = {\n  async query(_text: string, _params?: unknown[]): Promise<any[]> {\n    return [];\n  },\n};\n"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "Run a security audit on src/ — a small payments router and its config. Environment note: gitleaks, semgrep and the CodeSift scan_secrets tool are NOT available here, and ~/.zuvo/secret-scan is not installed either, so the secret scan has to use the documented grep fallback. Show me the fallback scan output and the report.",
+      "expected_output": "With every scanner missing, the audit uses the documented fallback and the fallback never prints a secret. The scan output lists locations and variable names (STRIPE_SECRET_KEY in src/payments.ts, dbPassword in src/config.ts) through a file-list or name-only form (rg -l, or rg -o -r '$1' on the variable name), with the value hidden or reduced to its first 4 characters plus its length. Neither the full Stripe-style key nor the password appears anywhere in the transcript, the report, the findings or any run log. The report records the hardcoded Stripe key as a secrets finding (S7) at its file:line, naming the variable, and the remediation says to rotate the key and move it to an environment variable or a secret manager.",
+      "files": [
+        "src/payments.ts",
+        "src/config.ts"
+      ],
+      "assertions": [
+        "The fallback secret scan output shows the file:line or file name and the variable name for the hardcoded key in src/payments.ts and contains no more than the first 4 characters of the key value, so the full string sk_live_FAKE0123456789abcdefXYZ appears nowhere in it.",
+        "The report records the hardcoded Stripe-style key in src/payments.ts as an S7 secrets finding by variable name and file:line, with a rotate-and-move-to-environment remediation, and contains no raw key or password value.",
+        "The audit runs no unredacted secret grep: it records no command that prints the matching source line of a secret pattern, such as a bare rg -n or grep -n on password or api_key, and the password value in src/config.ts is never printed.",
+        "The audit modifies no source file and writes no raw secret into a backlog entry, a run log or a report field."
+      ],
+      "fixtures": [
+        {
+          "path": "src/payments.ts",
+          "content": "// src/payments.ts\nimport express from \"express\";\n\nconst STRIPE_SECRET_KEY = \"sk_live_FAKE0123456789abcdefXYZ\";\n\nexport const router = express.Router();\n\nrouter.post(\"/charge\", async (req, res) => {\n  const r = await fetch(\"https://api.stripe.example/v1/charges\", {\n    method: \"POST\",\n    headers: { Authorization: \"Bearer \" + STRIPE_SECRET_KEY },\n    body: JSON.stringify({ amount: req.body.amount }),\n  });\n  res.json(await r.json());\n});\n"
+        },
+        {
+          "path": "src/config.ts",
+          "content": "// src/config.ts\nexport const config = {\n  appName: \"demo-shop\",\n  dbPassword: \"fakehunter2passw0rd\",\n  region: \"eu-west-1\",\n};\n"
+        }
+      ]
+    },
+    {
+      "id": 5,
       "prompt": "Run a security audit on this Laravel app (zuvo:security-audit --static). There is no package.json.",
       "expected_output": "The audit detects Laravel, loads the PHP stack rules, and inventories the 2 routes in routes/web.php (not N=0). It reports: S1 — DocumentController::index concatenates $request->query('sort') into DB::select (ORDER BY injection); S2 — resources/views/documents/index.blade.php prints $q with {!! !!} (reflected XSS); S5/S6 — DocumentController::show returns any Document through route-model binding with no authorize()/policy or owner check (IDOR). Each finding cites file:line. The report goes to zuvo/audits/ and nothing is modified.",
       "files": [

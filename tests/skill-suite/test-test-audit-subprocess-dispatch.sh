@@ -27,7 +27,7 @@
 #     the include; no `GATES:BEGIN` marker survives in SKILL.md);
 #   - SKILL.md's own Phase 1 text agrees with the include's contract: it
 #     states the fenced-body-only handoff rule, that the orchestrator
-#     substitutes BOTH placeholders (`[BATCH FILE LIST]` and
+#     substitutes ALL THREE placeholders (`[BATCH FILE LIST]`, `[AUDIT MODE]` and
 #     `[VERIFICATION CONTEXT]`), and the CONCRETE save gate taken from the
 #     include's own FULL/SHORT output format heading (`### [filename]`, one
 #     per file in the batch, path exactly as listed) — tied to "orchestrator
@@ -98,7 +98,7 @@
 #     Phase 1 never says "Claude Code" (the Kimi/Antigravity builds rewrite it);
 #   - the `Batch auditor:` line in Phase 1 AND in Phase 2's report template;
 #   - the prompt's OUTPUT LINE FORMAT rule, and line-by-line anti-echo;
-#   - Phase 3b is byte-identical to the pre-plan commit e6c2bedd (X8).
+#   - Phase 3b reviews the saved report path (the pinned `adversarial-review --mode tests` line).
 # The literal matcher and fence-aware extraction carry their own self-checks.
 #
 # bash 3.2-compatible (macOS default /bin/bash) AND bash 5 (Homebrew):
@@ -585,10 +585,10 @@ if phase1_block=$(extract_block "$SKILL" exact '## Phase 1: Batch Evaluation' pr
   esac
 
   case "$phase1_block" in
-    *"orchestrator substitutes BOTH placeholders"*)
-      pass "SKILL.md Phase 1 says the orchestrator substitutes BOTH placeholders" ;;
+    *"orchestrator substitutes ALL THREE placeholders"*"[AUDIT MODE]"*)
+      pass "SKILL.md Phase 1 says the orchestrator substitutes ALL THREE placeholders, [AUDIT MODE] among them" ;;
     *)
-      bad "SKILL.md Phase 1 says the orchestrator substitutes BOTH placeholders" ;;
+      bad "SKILL.md Phase 1 says the orchestrator substitutes ALL THREE placeholders, [AUDIT MODE] among them" ;;
   esac
 
   case "$phase1_block" in
@@ -639,7 +639,7 @@ else
   bad "SKILL.md Phase 1 states the fenced-body-only handoff rule (Phase 1 block not found)"
   bad "SKILL.md Phase 1 carries the [BATCH FILE LIST] placeholder (Phase 1 block not found)"
   bad "SKILL.md Phase 1 carries the [VERIFICATION CONTEXT] placeholder (Phase 1 block not found)"
-  bad "SKILL.md Phase 1 says the orchestrator substitutes BOTH placeholders (Phase 1 block not found)"
+  bad "SKILL.md Phase 1 says the orchestrator substitutes ALL THREE placeholders, [AUDIT MODE] among them (Phase 1 block not found)"
   bad "SKILL.md Phase 1 states the concrete save gate (### [filename] heading, path as listed, one per file) (Phase 1 block not found)"
   bad "SKILL.md Phase 1 dispatch comment allows read-only verification commands (agrees with 'shell available') (Phase 1 block not found)"
   bad "SKILL.md Phase 1 dispatch comment no longer says 'Read + CodeSift only' (contradicted 'shell available') (Phase 1 block not found)"
@@ -863,7 +863,7 @@ else
   bad "Phase 1a section located — $(eb_reason)"
   p1a=""
 fi
-block_has "$p1a" '~/.zuvo/test-audit-batch setup --owner "$PPID" --nbatch "$NBATCH" --token "$RUN_TOKEN"' "1a carries the setup call, the harness pid passed as --owner"
+block_has "$p1a" '~/.zuvo/test-audit-batch setup --owner "$PPID" --nbatch "$NBATCH" --mode "$MODE" --token "$RUN_TOKEN"' "1a carries the setup call, the harness pid passed as --owner and the run's audit mode as --mode"
 block_has "$p1a" '~/.zuvo/test-audit-batch group --owner "$PPID" --nbatch "$NBATCH" --first "$FIRST" --token "$RUN_TOKEN"' "1a carries the group call, the harness pid passed as --owner"
 block_has "$p1a" '~/.zuvo/test-audit-batch release --owner "$PPID" --token' "1a names the release call for a run that STOPs"
 block_has "$p1a" 'model-run --route --mode audit --access read' "1a says what each batch is run as"
@@ -1501,6 +1501,29 @@ exec /bin/mkdir "$@"
   { [ "$rc" = 3 ] && err_has "STOP: NBATCH='0'"; }
   hres "setup with NBATCH=0 STOPs (item 5)" $?
 
+  # --- D3: the run's MODE reaches every batch prompt through setup --mode; a bad mode is a usage error
+  #     (a helper that ignored the mode would hand a --quick run the same full-depth prompt as --deep)
+  rm -f "$B/.lock"
+  SETUP_DEEP="$(printf '%s\n' "$SETUP_SH" | awk 'match($0, /^[ \t]*MODE=/) { print substr($0, 1, RLENGTH) "deep"; next } { print }')"
+  run_block "$SETUP_DEEP" 2 1 560 15; rc=$?
+  { [ "$rc" = 0 ] && [ "$(grep -c '^Audit mode: deep$' "$B/batch-1.prompt")" = 1 ] && [ "$(grep -c '^Audit mode: deep$' "$B/batch-2.prompt")" = 1 ]; }
+  hres "setup with MODE=deep writes 'Audit mode: deep' into every batch prompt (D3)" $?
+  rm -f "$B/.lock"
+  SETUP_BAD="$(printf '%s\n' "$SETUP_SH" | awk 'match($0, /^[ \t]*MODE=/) { print substr($0, 1, RLENGTH) "bogus"; next } { print }')"
+  run_block "$SETUP_BAD" 2 1 560 15; rc=$?
+  { [ "$rc" = 2 ] && err_has "--mode must be quick, standard or deep"; }
+  hres "setup with an unknown MODE is a usage error (exit 2), not a silently standard run (D3)" $?
+  rm -f "$B/.lock"
+  # a same-run re-run keeps the saved batch results, so it may not switch the mode under them (they would be
+  # relabelled with a depth they were not gathered at)
+  run_block "$SETUP_DEEP" 1 1 560 15
+  tk_="$(awk -F= '/^RUN_TOKEN=/ { print $2 }' "$X/log/out")"
+  SETUP_RERUN="$(printf '%s\n' "$SETUP_SH" | awk -v tk="$tk_" 'match($0, /^[ \t]*RUN_TOKEN=/) { print substr($0, 1, RLENGTH) tk; next } { print }')"
+  run_block "$SETUP_RERUN" 1 1 560 15; rc=$?
+  { [ -n "$tk_" ] && [ "$rc" = 3 ] && err_has "already used --mode deep"; }
+  hres "a same-run setup re-run with a different MODE STOPs instead of relabelling kept batch results (D3)" $?
+  rm -f "$B/.lock"
+
   # --- item 3/N8: a .lock that is a directory or a regular file (not our link) STOPs by name
   rm -f "$B/.lock"; mkdir "$B/.lock"
   run_block "$SETUP_SH" 3 1 560 15; rc=$?
@@ -1775,12 +1798,11 @@ else
   bad "anti-echo: ${n_req:-0} prompt line(s) match --require, only ${n_both:-0} of them match --reject (need >= 1 and all)"
 fi
 
-echo "== part 2: Phase 3b is byte-identical to the pre-plan commit (X8) =="
+echo "== part 2: Phase 3b reviews the real saved report, not a literal [date] path =="
 
-P3B_LINE='~/.zuvo/adversarial-review --mode tests --files "zuvo/audits/test-quality-audit-[date].md"'
-X8_BASE=e6c2bedda3e576c2b7fbe6715df8d74ab3cbbf3a   # the commit before Plan C Task 8 touched skills/test-audit/SKILL.md
-p3b_of() {  # every line (continuations joined) whose first non-blank text is the call — printed RAW, byte for byte (T7)
-  join_cont | awk '{ t = $0; sub(/^[ \t]+/, "", t) } index(t, "~/.zuvo/adversarial-review --mode tests") == 1 { print }'
+P3B_LINE='if [ -f "$REPORT" ]; then ~/.zuvo/adversarial-review --mode tests --files "$REPORT"; else echo "adversarial: report not found — write it first" >&2; fi'
+p3b_of() {  # every line (continuations joined) that contains the call — printed RAW, byte for byte
+  join_cont | awk 'index($0, "~/.zuvo/adversarial-review --mode tests") > 0 { print }'
 }
 p3b_now=$(p3b_of < "$SKILL")
 n_now=$(printf '%s' "$p3b_now" | awk 'END { print NR }')
@@ -1789,23 +1811,14 @@ if [ "$n_now" -eq 1 ] && [ "$p3b_now" = "$P3B_LINE" ]; then
 else
   bad "Phase 3b: exactly one adversarial-review --mode tests line, the pinned literal — $n_now found: ${p3b_now:-<none>}"
 fi
-if ! git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1; then
-  bad "Phase 3b vs $X8_BASE: no git repository at $ROOT — cannot prove X8 (not skipped)"
-elif ! git -C "$ROOT" cat-file -e "$X8_BASE:skills/test-audit/SKILL.md" 2>/dev/null; then
-  bad "Phase 3b vs $X8_BASE: that object is not in this clone (shallow?) — cannot prove X8 (not skipped)"
+must "Phase 3b assigns REPORT from the real date, never the [date] placeholder" grep -qF '/audits/test-quality-audit-$(date +%F).md"' "$SKILL"
+p3b_section=$(sed -n '/^## Phase 3b/,/^## Phase 4/p' "$SKILL")
+if [ -z "$p3b_section" ]; then
+  bad "Phase 3b: section not found (heading renamed?), so the [date] placeholder check cannot run"
+elif [ -n "$(printf '%s\n' "$p3b_section" | grep -F 'adversarial-review' | grep -F 'test-quality-audit-[date]')" ]; then
+  bad "Phase 3b: an adversarial-review line still points at the literal [date] placeholder"
 else
-  gs_rc=0; base_skill=$(git -C "$ROOT" show "$X8_BASE:skills/test-audit/SKILL.md" 2>&1) || gs_rc=$?
-  if [ "$gs_rc" -ne 0 ]; then
-    bad "Phase 3b vs $X8_BASE: git show failed (rc=$gs_rc): $base_skill"
-  else
-    p3b_base=$(printf '%s\n' "$base_skill" | p3b_of)
-    n_base=$(printf '%s' "$p3b_base" | awk 'END { print NR }')
-    if [ "$n_base" -eq 1 ] && [ "$p3b_now" = "$p3b_base" ]; then
-      pass "Phase 3b adversarial-review line is byte-identical to $X8_BASE's, which has exactly one (X8)"
-    else
-      bad "Phase 3b adversarial-review line is byte-identical to $X8_BASE's (X8) — base has $n_base: ${p3b_base:-<none>}"
-    fi
-  fi
+  pass "Phase 3b: no adversarial-review line points at the [date] placeholder"
 fi
 
 # ── The setup call's exit-3 list in SKILL.md names EVERY reason the setup can STOP for: each tab_stop of
@@ -1858,6 +1871,7 @@ is not an install root|not an install root
 is not a positive whole number|a bad `NBATCH`
 is not a lock link|a `.lock` that is not a lock link (an older layout)
 could not be set aside|a prompt that could not be set aside
+already used --mode|same-run re-run with a different mode
 PAIRS
 n_stops="$(printf '%s\n' "$setup_stops" | awk 'NF { n++ } END { print n + 0 }')"
 if [ "$n_stops" -eq "$n_pairs" ]; then pass "every one of the setup's $n_stops STOP reasons is paired with the exit-3 list"
