@@ -88,6 +88,7 @@ Read these files before any work begins. Print the checklist with status.
 CORE FILES LOADED:
   1. ../../shared/includes/codesift-setup.md  -- [READ | MISSING -> STOP]
   2. ../../shared/includes/env-compat.md      -- [READ | MISSING -> STOP]
+  2b. ../../shared/includes/php-stack.md      -- [READ when the project is PHP (`composer.json`, or `*.php` outside `vendor/`) | SKIP] (§2 exclusions, §4 template forms)
 ```
 
 **Stage 2 -- Before Phase 5 (report writing):**
@@ -143,6 +144,12 @@ Read `../../shared/includes/codesift-setup.md` for the full initialization seque
 - `search_text(repo, "alt=", file_pattern="*.tsx")` -- alt text coverage
 - `search_symbols(repo, "useReducedMotion|usePrefersReducedMotion", include_source=true)` -- motion hook usage
 
+`*.tsx` above is the React case. Run every markup scan against the detected stack's templates:
+`*.vue`, `*.svelte`, `*.astro`, `*.html`; PHP: `*.blade.php` (Laravel), `*.twig` / `*.html.twig`
+(Symfony), `views/**/*.php` (Yii2, plain PHP). Exclude the `php-stack.md` §2 paths: `vendor/`, `storage/`, `bootstrap/cache/`, `var/`, `runtime/`,
+`web/assets/`, `public/build/`, `public/vendor/`, `node_modules/` (published and compiled assets are not templates). A PHP project scanned with `*.tsx` only finds nothing and must never score A1/A5/A6 as
+PASS or N/A from that empty result.
+
 ### Degraded Mode (CodeSift unavailable)
 
 | CodeSift tool | Fallback | Lost capability |
@@ -173,10 +180,11 @@ Read `../../shared/includes/codesift-setup.md` for the full initialization seque
 | All interactive elements focusable | 2.1.1 | `<div onClick>` without `tabIndex` or `role="button"` |
 | Tab order matches visual order (no positive tabindex) | 2.4.3 | `tabindex` values > 0 |
 | Focus visible on all interactive elements | 2.4.7 | `:focus-visible` or `:focus` styles present for interactive elements |
-| No keyboard traps | 2.1.2 | Modal/dialog without escape handler, custom widgets without blur path |
+| No keyboard traps | 2.1.2 | Focus lock with no keyboard exit: `Tab` keydown `preventDefault`, blur-to-refocus, custom focus trap with no keyboard exit (Escape, close control, documented key) (a trap is CRITICAL, see 5.2) |
 | Skip navigation link present | 2.4.1 | First focusable element links to `#main` or `#content` |
 | Custom component keyboard handlers | 2.1.1 | Custom interactive elements missing `onKeyDown`/`onKeyUp` for Enter, Space, Escape, Arrow keys |
 | Modal/dialog focus management | 2.4.3 | Focus trapped inside modal, focus returns to trigger on close |
+| Focused element not hidden by sticky UI | 2.4.11 | `position: fixed/sticky` header or banner without `scroll-padding-top` / `scroll-margin`: a prompt to verify, FAIL only when the UI hides the whole focused component |
 
 ### A3: ARIA Patterns (weight 10)
 
@@ -210,6 +218,8 @@ Read `../../shared/includes/codesift-setup.md` for the full initialization seque
 | Autocomplete attributes on common fields | 1.3.5 | Name, email, phone, address inputs without `autocomplete` |
 | Form validation errors announced | 4.1.3 | Error summary not in `aria-live` region |
 | Related fields grouped | 1.3.1 | Radio groups, address fields without `<fieldset>`/`<legend>` |
+| No redundant entry | 3.3.7 | Multi-step form that re-asks data already entered, with no autofill or "same as" option (exceptions: re-entry required for security or because the data is no longer valid) |
+| Accessible authentication | 3.3.8 | Paste blocked (`onPaste` `preventDefault`) on login/password fields with no password-manager or copy-paste alternative; cognitive-test CAPTCHA (not object or personal-content recognition) with no alternative |
 
 ### A6: Images & Media (weight 8)
 
@@ -228,8 +238,9 @@ Read `../../shared/includes/codesift-setup.md` for the full initialization seque
 | Check | WCAG | Detection |
 |-------|------|-----------|
 | Content reflows at 320px width | 1.4.10 | Horizontal scroll triggers, fixed-width containers |
-| Text resizable to 200% | 1.4.4 | Font sizes in `px` instead of `rem`/`em` |
-| Touch targets minimum 44x44px | 2.5.8 | Small click/tap targets (links, buttons, icons) |
+| Text resizable to 200% | 1.4.4 | Fixed `height`/`max-height` on text containers that clip enlarged text (`px` font sizes alone pass: browser zoom scales them) |
+| Target size >= 24x24 CSS px (44x44 is AAA 2.5.5) | 2.5.8 | Click/tap targets under 24x24 whose centred 24 px circle intersects another target or its circle (inline links and user-agent controls are exempt) |
+| Drag has a single-pointer alternative | 2.5.7 | Drag-only interactions (`draggable`, dnd-kit, sortable lists, card sorts) with no single-pointer alternative that needs no dragging (e.g. Move up/down buttons); a keyboard alternative alone does not satisfy it |
 | No content hidden at zoom | 1.4.10 | `overflow: hidden` on containers with text |
 | Viewport no disable scaling | 1.4.4 | `maximum-scale=1` or `user-scalable=no` in viewport meta |
 
@@ -237,11 +248,11 @@ Read `../../shared/includes/codesift-setup.md` for the full initialization seque
 
 | Check | WCAG | Detection |
 |-------|------|-----------|
-| prefers-reduced-motion respected | 2.3.3 | CSS `@media (prefers-reduced-motion)` present |
+| prefers-reduced-motion respected | 2.3.3 (AAA; best practice at AA) | CSS `@media (prefers-reduced-motion)` present |
 | No content flashes > 3 times/sec | 2.3.1 | Animation durations < 333ms with repeating patterns |
 | Animations can be paused/stopped | 2.2.2 | Auto-playing animations without pause control |
 | Carousels have pause control | 2.2.2 | Auto-advancing carousels without pause button |
-| Page transitions respect reduced motion | 2.3.3 | Route transitions without motion preference check |
+| Page transitions respect reduced motion | 2.3.3 (AAA; best practice at AA) | Route transitions without motion preference check |
 
 ### A9: Reading & Content (weight 5)
 
@@ -252,6 +263,7 @@ Read `../../shared/includes/codesift-setup.md` for the full initialization seque
 | Link text is descriptive | 2.4.4 | "click here", "read more", "learn more" without context |
 | Consistent navigation | 3.2.3 | Nav component differs across pages |
 | Page titles descriptive and unique | 2.4.2 | Missing `<title>`, duplicate titles, generic titles |
+| Help in a consistent place | 3.2.6 | Help/contact link offered on several pages but in a different relative order |
 
 ### A10: Legal Compliance Status (NOT scored — separate legal risk section)
 
@@ -269,8 +281,9 @@ A10 is a **qualitative legal risk assessment**, not a scored dimension. It does 
 
 ## Phase 0: Detection
 
-1. **Detect framework:** React, Next.js, Vue, Nuxt, Svelte, SvelteKit, Astro, Angular, plain HTML
-   - Check `package.json` dependencies, config files (`next.config.*`, `astro.config.*`, `svelte.config.*`, `angular.json`)
+1. **Detect framework:** React, Next.js, Vue, Nuxt, Svelte, SvelteKit, Astro, Angular, plain HTML, and server-rendered PHP: Laravel (Blade, Livewire), Symfony (Twig), Yii2 (PHP views), plain PHP templates
+   - Check `package.json` dependencies, config files (`next.config.*`, `astro.config.*`, `svelte.config.*`, `angular.json`), and `composer.json` (`laravel/framework`, `livewire/livewire`, `symfony/twig-bundle`, `yiisoft/yii2`)
+   - A Laravel/Symfony app with Inertia (`inertiajs/inertia-laravel`) or a Vue/React bundle in `resources/js` / `assets/` has BOTH surfaces: audit the server templates and the components
 2. **Detect component library:** MUI, Chakra, Radix, Headless UI, shadcn, Mantine, Ant Design, none
    - Check `package.json` dependencies
 3. **Detect existing a11y tooling:**
@@ -334,7 +347,21 @@ If `eslint-plugin-jsx-a11y` is detected:
 3. **Run baseline scan:** `npx eslint --no-eslintrc --plugin jsx-a11y --rule '{...}' [scope]` — captures ALL violations including intentionally suppressed ones
 4. **Diff the two runs** — suppressions found in config but not in baseline are intentional exceptions. Report them as `[SUPPRESSED]` findings (user decided to allow this) vs `[ACTIVE]` findings (violations the project config also flags)
 
-If not available: skip, rely on manual scan.
+If not available: skip, rely on manual scan. jsx-a11y does not read Blade/Twig/PHP views: for those,
+the batch scans plus pa11y/axe on a running page (Phase 2) are the tools.
+
+### 1.2b Server-rendered PHP templates
+
+Helpers generate markup, so judge what they produce, not the raw tag count:
+
+| Check | Counts as present | Still a finding |
+|-------|-------------------|-----------------|
+| A5 labels | Symfony `form_row` / `form_label` (a bare `form_widget` renders no label: pair it with `form_label`); Yii2 `ActiveForm` `->field($model, 'x')` (renders `<label for>`); Laravel `<x-input-label for=…>` / Breeze/Jetstream components; `Html::activeLabel` | `->label(false)` / `'label' => false` with no `aria-label`; a bare `<input>` in Blade with no `<label for>`, wrapping `<label>`, `aria-label` or `aria-labelledby` |
+| A6 alt text | `alt="{{ $post->title }}"`, Twig `alt="{{ … }}"`, Yii `Html::img($src, ['alt' => …])` | `Html::img($src)` with no `alt`; `alt=""` on an informative image; `alt="{{ $image->filename }}"` |
+| A9 lang (3.1.1) | `<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">`, Twig `lang="{{ app.request.locale }}"`, Yii `lang="<?= Yii::$app->language ?>"` | layout `<html>` with no `lang` |
+| A1 landmarks | landmarks in the layout (`resources/views/layouts/*.blade.php`, `templates/base.html.twig`, `views/layouts/main.php`) cover every page that extends it | a page that does not extend the layout and has no `<main>` |
+| A2/A3 interactivity | Livewire `wire:click` / Alpine `@click` on `<button>`; Alpine `x-trap`, `aria-expanded` bound with `:aria-expanded` | `wire:click` / `@click` / `x-on:click` on a `<div>`/`<span>` without `role` + `tabindex` + key handler |
+| A9 link text (2.4.4) | descriptive link text, read through the helper: resolve `__('…')`, `trans()`, `{{ 'key'\|trans }}`, `Yii::t()` keys in the locale files | "click here" / "read more" in the template or in any locale file the links use (a translation helper proves i18n, not descriptive text) |
 
 ### 1.3 Per-Component Scoring
 
@@ -354,7 +381,7 @@ Component type: [PAGE | FEATURE | SHARED]
 | A7  | [N]   | 6   | [summary] |
 | A8  | [N]   | 5   | [summary] |
 | A9  | [N]   | 5   | [summary] |
-Critical gates: A2=[N]/12 A4=[N]/10 -- [PASS/FAIL]
+Critical gates: A2=[N]/12 [PASS/FAIL/CANNOT DETERMINE] A4=[N]/10 [PASS/FAIL/CANNOT DETERMINE]
 ```
 
 **Scoring per dimension:** Each check within a dimension scores proportionally. Example: A1 has 5 checks, each worth 2 points (total 10). A check scores 0 (fail), 1 (partial), or full points (pass).
@@ -413,12 +440,12 @@ For each dimension, verify against WCAG 2.2 success criteria:
    - **PASS** -- criterion satisfied with evidence
    - **FAIL** -- criterion violated with evidence
    - **CANNOT DETERMINE** -- requires manual verification (e.g., screen reader testing, cognitive assessment)
-3. For CANNOT DETERMINE items, describe what manual test is needed
+3. For CANNOT DETERMINE items, describe what manual test is needed. A CANNOT DETERMINE check earns no points; its maximum stays in the dimension and in the total `possible` (5.2).
 
 **WCAG Level mapping:**
-- Level A (minimum): 1.1.1, 1.2.1, 1.3.1, 1.4.1, 2.1.1, 2.1.2, 2.2.2, 2.3.1, 2.4.1, 2.4.2, 2.4.3, 2.4.4, 3.1.1, 3.2.1, 3.3.1, 3.3.2, 4.1.2
-- Level AA (standard target): Level A + 1.3.5, 1.4.3, 1.4.4, 1.4.10, 1.4.11, 2.4.7, 3.1.2, 3.2.3, 3.3.3, 4.1.3
-- Level AAA (if `--standard AAA`): Level AA + 1.4.6 (7:1 contrast), 2.3.3, 2.4.9, 2.5.8, 3.1.5, 3.1.6
+- Level A (minimum): 1.1.1, 1.2.1, 1.2.2, 1.3.1, 1.4.1, 1.4.2, 2.1.1, 2.1.2, 2.2.2, 2.3.1, 2.4.1, 2.4.2, 2.4.3, 2.4.4, 3.1.1, 3.2.1, 3.2.6, 3.3.1, 3.3.2, 3.3.7, 4.1.2
+- Level AA (standard target): Level A + 1.3.5, 1.4.3, 1.4.4, 1.4.10, 1.4.11, 2.4.7, 2.4.11, 2.5.7, 2.5.8, 3.1.2, 3.2.3, 3.3.3, 3.3.8, 4.1.3
+- Level AAA (if `--standard AAA`): Level AA + 1.4.6 (7:1 contrast), 2.3.3, 2.4.9, 2.5.5 (44x44 target), 3.1.5, 3.1.6
 
 ---
 
@@ -477,20 +504,27 @@ Read deferred files:
 
 **Per-dimension scoring:** Each dimension has a max weight. Score = sum of check scores within dimension.
 
-**Overall score:** `(total earned / total possible) * 100`, where *possible* is the sum of the maxima of the dimensions in scope: `full` = 76 (A1-A9; A10 is the legal risk section and is never scored), `--quick` = 22 (A2 12 + A4 10).
+**Overall score:** `(total earned / total possible) * 100`, where *possible* is the sum of the maxima of the dimensions in scope (`full` = 76: A1-A9; A10 is the legal risk section and is never scored; `--quick` = 22: A2 12 + A4 10), with a CANNOT DETERMINE check earning 0 and staying in `possible` (undecided never raises the score; the grade of such a run is provisional).
 
-**Critical gates (explicit pass thresholds):**
-- A2 (Keyboard Navigation) < 6/12 --> automatic FAIL regardless of overall score
-- A4 (Color & Contrast) < 5/10 --> automatic FAIL regardless of overall score
+**Critical gates are decided by evidence, never by a score threshold.** Static analysis cannot prove keyboard operability or rendered contrast, so it may only FAIL a gate on a proven violation; PASS needs live evidence.
+
+| Gate | FAIL (proven) | PASS | Otherwise |
+|------|---------------|------|-----------|
+| A2 Keyboard | a keyboard trap (2.1.2); `outline: none`/`0` with no replacement focus style anywhere in the audited sources (global `:focus-visible`, ring utilities, `box-shadow`) (2.4.7); live evidence that a control cannot be operated by keyboard (2.1.1); a click handler on a non-interactive element (not a modal backdrop, presentational wrapper or delegation container) with no `tabindex`/`role`, no key handler and no keyboard-reachable control for the same action (2.1.1) | live evidence: `audit_keyboard` or a tab-through that exercises every custom widget and modal (Enter/Space included; name any unexercised one and the gate stays `CANNOT DETERMINE`) finds none of these and no other failing A2 check | `CANNOT DETERMINE` |
+| A4 Contrast | the effective foreground/background pair of one enabled text element (not an overridden rule or a disabled control) under the selected standard's ratio (AA 4.5:1, 3:1 large; AAA 7:1, 4.5:1 large), or an axe contrast violation (non-text contrast, 1.4.11, is checked separately) | an axe scan of the live URL over the audited states with the contrast rule of the selected standard (`color-contrast`; AAA `color-contrast-enhanced`) run, zero violations and no `incomplete` contrast nodes | `CANNOT DETERMINE` (tokens, themes, CSS-in-JS, inherited or overlaid backgrounds) |
+
+Across components a gate is FAIL if any component fails, PASS only if all pass, else `CANNOT DETERMINE`; an undecided gate makes the checks that need the missing evidence (focus order and operability for A2, rendered contrast for A4) `CANNOT DETERMINE`. `--quick` never has live evidence: its gates end FAIL or `CANNOT DETERMINE` (INCOMPLETE).
+
+A keyboard trap is **proven** when a focus lock (custom trap, `Tab` keydown `preventDefault`, blur-to-refocus) has no keyboard exit of any kind (Escape, a close control, another documented key) in the audited sources, including global handlers and native `<dialog>`. A positive `tabindex` (2.4.3) is a finding, not a gate FAIL. A proven trap is a CRITICAL finding and fails A2. A library dialog (MUI, Radix, Headless UI) supplies Escape and focus handling: it is neither proof of a trap nor proof that none exists elsewhere.
 
 **Grade thresholds:**
 | Grade | Score | Condition |
 |-------|-------|-----------|
-| A | >= 85% | All critical gates pass |
-| B | >= 70% and < 85% | All critical gates pass |
-| FAIL | < 70% | OR any critical gate fails |
+| A | >= 85% | No gate FAIL |
+| B | >= 70% and < 85% | No gate FAIL |
+| FAIL | < 70% | OR any gate FAIL |
 
-VERDICT: `../../shared/includes/audit-postamble.md` §1 first: a failing A2/A4 gate (row 1) or ≥4 critical findings (row 2) → FAIL at any score; a grade of FAIL (< 70%) is also FAIL, and outranks row 3 (INCOMPLETE never upgrades a FAIL); validity gate FAIL (row 3) → INCOMPLETE. Otherwise the grade decides, capped by row 4: **A → PASS, B → WARN**, and 1-3 critical findings make an A a WARN (a skill is never looser than row 4).
+VERDICT: `../../shared/includes/audit-postamble.md` §1 first: a failing A2/A4 gate (row 1) or ≥4 critical findings (row 2) → FAIL at any score; a grade of FAIL (< 70%) is also FAIL, and outranks row 3 (INCOMPLETE never upgrades a FAIL); a gate `CANNOT DETERMINE` is this skill's coverage-gate FAIL (row 3) and, like a validity gate FAIL, → INCOMPLETE, so the grade of such a run is provisional and never certifies PASS or WARN; a grade of FAIL that comes only from `CANNOT DETERMINE` checks earning 0 (the score is >= 70% counting them as earned) is INCOMPLETE, not FAIL. Otherwise the grade decides, capped by row 4: **A → PASS, B → WARN**, and 1-3 critical findings make an A a WARN (a skill is never looser than row 4).
 
 ### 5.3 Report Output
 
@@ -507,12 +541,12 @@ Standard: WCAG 2.2 [AA|AAA]
 Legal: [ADA Title II | EAA | Section 508 | N/A]
 A11y Tooling: [detected tools or "none"]
 
-SCORE: [N]% -- Grade [A/B/C/FAIL]
+SCORE: [N]% -- Grade [A/B/FAIL]
 ===============================================
 
 ## Critical Gate Status
-  A2 (Keyboard Navigation): [PASS/FAIL] ([N]/12)
-  A4 (Color & Contrast):    [PASS/FAIL] ([N]/10)
+  A2 (Keyboard Navigation): [PASS/FAIL/CANNOT DETERMINE] ([N]/12)
+  A4 (Color & Contrast):    [PASS/FAIL/CANNOT DETERMINE] ([N]/10)
 
 ## Dimension Scores
 | # | Dimension | Score | Max | Key WCAG Criteria |
@@ -583,6 +617,7 @@ Save to: `zuvo/audits/a11y-audit-YYYY-MM-DD.md` — at the **project root** (`zu
 |---------|--------|---------|
 | Critical gate A2 failure | Fix keyboard navigation | `zuvo:build fix keyboard traps in [component]` |
 | Critical gate A4 failure | Fix contrast | `zuvo:build update color tokens for WCAG contrast` |
+| Gate `CANNOT DETERMINE` | Supply the live evidence | `zuvo:a11y-audit --live-url <url>` (axe + keyboard pass) |
 | Multiple A3 ARIA issues | Fix ARIA patterns | `zuvo:build add ARIA attributes to [component]` |
 | A5 form issues | Fix form accessibility | `zuvo:build add form labels and error association` |
 | No a11y tooling | Add eslint-plugin-jsx-a11y | `zuvo:build add eslint-plugin-jsx-a11y` |
@@ -614,8 +649,8 @@ A11Y-AUDIT COMPLETE
 -----
 Components audited: [N]
 Standard: WCAG 2.2 [AA|AAA]
-Score: [N]% -- Grade [A/B/C/FAIL]
-Critical gates: A2=[PASS/FAIL] A4=[PASS/FAIL]
+Score: [N]% -- Grade [A/B/FAIL]
+Critical gates: A2=[PASS/FAIL/CANNOT DETERMINE] A4=[PASS/FAIL/CANNOT DETERMINE]
 Findings: [N] CRITICAL, [N] HIGH, [N] MEDIUM
 Fixes generated: [N] (if --fix)
 Legal: [status summary]
