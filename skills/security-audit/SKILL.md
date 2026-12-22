@@ -390,12 +390,21 @@ redacted when one is assigned in the file.)
 ### 2.1 Semgrep (if available)
 
 ```bash
-semgrep --config auto --json . 2>/dev/null | python3 -c "import json,sys;d=json.load(sys.stdin);[r['extra'].pop('lines',None) for r in d.get('results',[])];json.dump(d,sys.stdout)" > zuvo/audits/artifacts/security/semgrep.json
+mkdir -p zuvo/audits/artifacts/security \
+  && rm -f zuvo/audits/artifacts/security/semgrep.json zuvo/audits/artifacts/security/semgrep.json.tmp \
+  && ( set -o pipefail; semgrep --config auto --json . 2>/dev/null | ~/.zuvo/semgrep-scrub > zuvo/audits/artifacts/security/semgrep.json.tmp ) \
+  && mv zuvo/audits/artifacts/security/semgrep.json.tmp zuvo/audits/artifacts/security/semgrep.json \
+  || { rm -f zuvo/audits/artifacts/security/semgrep.json.tmp zuvo/audits/artifacts/security/semgrep.json; echo "SEMGREP: failed, treat as not run"; }
 ```
 
-Parse results, cross-reference with confidence model, deduplicate against grep findings. Semgrep's
-`extra.lines` holds the matched source (it can carry a secret on the same line as any rule's match), so it is
-dropped before the file is written, for every rule; report the rule id, `file:line` and the key name only.
+Parse results, cross-reference with confidence model, deduplicate against grep findings. Semgrep copies matched
+source text into several fields: `extra.lines`, `extra.fixed_lines` / `extra.fix` (autofix text),
+`extra.metavars.*.abstract_content` (what each metavariable bound to), `extra.dataflow_trace`, the metavariable
+values interpolated into `extra.message`, and the text quoted in `errors[]`. Any of them can carry a secret, for
+any rule, so `~/.zuvo/semgrep-scrub` keeps only an allowlist of fields (rule id, path, positions, severity, metadata, message with bound values redacted) before the file is written, and it fails closed: on input
+it cannot scrub it writes nothing, and the command above then deletes `semgrep.json`. `pipefail` makes a failing semgrep count as a failure too. A missing `semgrep.json` means
+semgrep did NOT run or failed (never "no findings"): say so in the report. Report the rule id, `file:line` and the
+key name only. If `~/.zuvo/semgrep-scrub` is missing, skip semgrep and delete any `semgrep.json` left by an earlier run (`rm -f zuvo/audits/artifacts/security/semgrep.json`): never write the raw `--json` output to disk.
 
 ### 2.2 Headers and Transport (S8)
 
