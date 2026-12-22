@@ -144,11 +144,20 @@ def corpus(name, content):
 corpus("write-tests", "// PLANTED bug\nexport const a = 1;\n")
 corpus("other", "export const a = 1;\n")
 PY
-out="$(python3 "$LINT" --evals-dir "$EX_DIR" 2>&1)"; rc=$?
+# EXEMPT is empty in the shipped lint (no corpus is owned by an open PR), so the test patches in one entry.
+lint_with_exempt() {
+  python3 -c 'import importlib.util, sys
+spec = importlib.util.spec_from_file_location("lint_eval_fixtures", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+mod.EXEMPT = {"write-tests.evals.json": "test exemption"}
+sys.exit(mod.main(sys.argv[2:]))' "$LINT" "$@"
+}
+out="$(lint_with_exempt --evals-dir "$EX_DIR" 2>&1)"; rc=$?
 if [ "$rc" -eq 0 ] && printf '%s' "$out" | python3 -c "import sys; sys.exit(0 if '1 corpus file(s) clean, 1 exempt skipped' in sys.stdin.read() else 1)"; then
   pass "exempt corpus skipped on a default run, the other one scanned"
 else bad "default run over exempt dir: rc=$rc out=$out"; fi
-out="$(python3 "$LINT" "$EX_DIR/write-tests.evals.json" 2>&1)"; rc=$?
+out="$(lint_with_exempt "$EX_DIR/write-tests.evals.json" 2>&1)"; rc=$?
 if [ "$rc" -eq 1 ] && printf '%s' "$out" | python3 -c "import sys; sys.exit(0 if 'write-tests.evals.json eval 1 fixture src/a.ts:1: PLANTED marker' in sys.stdin.read() else 1)"; then
   pass "exempt corpus linted when named explicitly"
 else bad "explicit lint of exempt corpus: rc=$rc out=$out"; fi

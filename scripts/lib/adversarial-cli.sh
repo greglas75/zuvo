@@ -32,6 +32,7 @@ CONTEXT_HINT=""
 DIFF_REF=""
 FILES=""
 ARTIFACT_PATH=""
+REVIEW_SKIPPED=""   # set by _ar_write_skip_record: why a run that reviewed nothing (exit 5) did
 TAMPER_NOTE=""   # set by _tamper_verify when the tree changed under the reviewers
 INPUT_MODE="stdin"  # stdin | diff | files
 DRY_RUN=false
@@ -51,6 +52,7 @@ APPEND_ARTIFACT_PATH="" # optional path given to --append-artifact (legacy doc f
 KNOWN_FINDINGS=""      # --known-finding FP (repeatable): fingerprints already dispositioned
 RECORD_ROWS=""         # --record-disposition FP VERDICT (repeatable): "fp<TAB>verdict" lines; append, then exit
 EFFECTIVENESS=false    # --effectiveness: per-model precision over the findings ledger, then exit
+WITH_CITED_FILES=false # --with-cited-files: a report (--mode audit|tests) is reviewed together with the files it cites
 NO_CHUNK=false         # --no-chunk / ZUVO_ADV_NO_CHUNK=1: disable auto-chunking, fall back to truncation
 BA_PRODUCTION=""; BA_TEST=""; BA_PROTOCOL=""; BA_PROMPT=""; BA_PROMPT_BYTES=0; BA_AGY_ARG_BYTES=0; BA_ARGV_DROP=""   # --mode blind-audit only
 return 0
@@ -111,6 +113,7 @@ while [[ $# -gt 0 ]]; do
       _need_value set 'a path' "${@:1:2}"
       FILES="${FILES:+$FILES$'\n'}$2"; INPUT_MODE="files"; shift 2 ;;
     --artifact)  _need_value any 'a path' "${@:1:2}"; ARTIFACT_PATH="$2"; shift 2 ;;
+    --with-cited-files) WITH_CITED_FILES=true; shift ;;
     --append-artifact)
       # `--append-artifact "$PATH"` was the form documented in skills/review/SKILL.md §1.3 from
       # the day the flag shipped, while the parser took no value — so every copied rotation pass
@@ -236,7 +239,21 @@ Input:
   --files "f1\nf2"  Review specific files (newline-separated, supports spaces in paths)
   --file PATH      Review one file; REPEAT --file for multiple. Prefer this over --files —
                    no shell quoting ambiguity (a mis-quoted newline list reads as ONE filename)
-  --artifact PATH  Save review output + metadata to PATH for downstream gates
+  --with-cited-files
+                   --mode audit|tests only: review the report TOGETHER WITH the files it cites
+                   (`path` or `path:line`, resolved from the repository root), appended under a
+                   `CONTEXT FILES` header. A short report (e.g. a narrowed test-audit re-audit)
+                   then reaches the minimum on report + context words instead of exiting 5.
+                   Paths outside the repository, symlinks that leave it, directories, binary or
+                   secret-looking files (.env*, *.pem, *.key, names with token/secret/password, git-ignored
+                   files, files holding a private key …) are ignored; needs a git repository; at most 20 files and
+                   what fits under the mode's input cap (MAX_CHARS) are added, whole or not at all.
+                   Only paths written whole, without spaces and with an extension are found.
+                   The artifact records `context_files=` and each `context_file=`.
+  --artifact PATH  Save review output + metadata to PATH for downstream gates. A run that exits 5
+                   (no reviewable material) writes `REVIEW SKIPPED: <why>` there too, e.g.
+                   `REVIEW SKIPPED: below-min-words words=<n> min=<m>` (appended when the file already holds a pass, i.e. a `REVIEW BY:` line; not on --dry-run);
+                   it has no `REVIEW BY:` line
   --append-artifact [PATH]
                    Append this pass to an existing artifact instead of overwriting it
                    (use for sequential --rotate passes so pass 1 is not lost). Canonical

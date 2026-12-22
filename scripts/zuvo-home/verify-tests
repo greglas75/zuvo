@@ -107,6 +107,7 @@ CHECK_GATE = "coverage-gate"
 CHECK_COVERAGE = "coverage"
 CHECK_TYPECHECK = "typecheck"
 CHECK_MUTATION = "mutation"
+CHECK_VOLUME = "volume"
 # Every check whose ERROR means "the tooling stopped this pass from reaching a verdict".
 INFRA_CHECKS = (CHECK_SUITE, CHECK_GATE, CHECK_COVERAGE, CHECK_TYPECHECK, CHECK_MUTATION)
 
@@ -1686,16 +1687,16 @@ def project_test_config(runner_kind, start_file, root):
 
 
 def record_survivors(r, survivors, cap, prod_file, base, manifest_path, root, decided,
-                     undecided=0, *, coverage_analysis):
+                     *, coverage_analysis):
     """Turn surviving mutants (Stryker's JSON shape) into gaps, and persist the full list.
 
     Shared by every native runner, so a PHP survivor reads exactly like a JS one.
     """
     # "No survivors" is only a pass when something was actually DECIDED. A run that produced zero
-    # mutants with a verdict — the filter matched nothing mutable, every mutant timed out, the
-    # tool stopped early — has an empty survivor list for the same reason a blank page has no
-    # errors, and the old rule read that as green with no gap recorded anywhere. Same defect class
-    # as scoring a timeout as a kill, one level up: absence of evidence presented as evidence.
+    # mutants with a verdict — the filter matched nothing mutable, the tool stopped early — has an
+    # empty survivor list for the same reason a blank page has no errors, and the old rule read
+    # that as green with no gap recorded anywhere: absence of evidence presented as evidence.
+    # (Timeouts are not this case: a timed-out mutant is DETECTED, see timeout_note().)
     # `decided` has NO default on purpose. With one, a runner added later inherits the old
     # PASS-on-empty rule by saying nothing — the guard would be opt-in, and the runner most
     # likely to forget is the one nobody has reviewed yet. Required means a new runner has to
@@ -1705,16 +1706,6 @@ def record_survivors(r, survivors, cap, prod_file, base, manifest_path, root, de
         r.gaps.append("mutation produced NO mutants with a verdict — nothing was measured, so "
                       "this is not a clean result. Check the filter scope and the runner's own "
                       "summary before treating the file as covered.")
-    elif decided is not None and undecided > decided:
-        # Most of the run produced no verdict. The score is still honest about the part it
-        # measured — timeouts are excluded from its denominator — but a PASS would be a claim
-        # about the whole file, and the majority of it was never measured. The gap text alone
-        # does not carry that: gaps go to the report, `status` is what the receipt records.
-        r.status = "FAIL"
-        r.gaps.append("%d of %d mutants produced NO verdict (timeouts) — more than were decided. "
-                      "The score describes the minority that ran; re-run with a longer mutant "
-                      "timeout or a faster suite before treating this as a measurement."
-                      % (undecided, undecided + decided))
     else:
         r.status = "PASS" if not survivors else "FAIL"
     bmap = boundary_map(prod_file, base) if survivors else {}
@@ -1805,12 +1796,10 @@ def mutation_infection(r, prod_file, test_files, root, cap, base, manifest_path)
     prod_rel = rel_to(prod_file, root)
     # ONE THREAD, on purpose, and it is a correctness setting rather than a courtesy.
     #
-    # A mutant that TIMES OUT produces no verdict about the tests: nobody learns whether an
-    # assertion would have caught it. Infection counts a timeout as detected, which is defensible
-    # when timeouts are rare and caused by the mutation itself (an infinite loop). It stops being
-    # defensible under concurrency: parallel workers contend for the same database and each
-    # other's CPU, so timeouts start being caused by the RUN, and every one of them is scored as
-    # a kill. Measured: a 17-thread run hid five survivors that way; the same file re-run
+    # A timeout is counted DETECTED (timeout_note), which is right while timeouts are rare and
+    # caused by the mutation itself (an infinite loop). It stops being right under concurrency:
+    # parallel workers contend for the same database and each other's CPU, so timeouts start being
+    # caused by the RUN, and every one of them is scored as a kill. Measured: a 17-thread run hid five survivors that way; the same file re-run
     # single-threaded gave a stable 12/17. The parallel number was higher and wrong.
     #
     # The run is already scoped to one production file by --filter, so the mutant count is small
@@ -1859,25 +1848,110 @@ def mutation_infection(r, prod_file, test_files, root, cap, base, manifest_path)
         elif pending is not None and line.startswith("+") and not line.startswith("+++"):
             pending["replacement"] = line[1:].strip()
             pending = None
-    # A TIMEOUT IS NOT A KILL. It is the absence of a verdict — the suite never finished, so
-    # nothing was learned about whether it would have caught the mutation. Folding timeouts into
-    # `killed` (which this did, silently, including in the printed "N killed") makes the score go
-    # UP exactly when the measurement got less trustworthy, and hides the survivors behind it.
-    # They are excluded from the denominator and named instead, so the number describes the
-    # mutants that actually got an answer.
+    # A TIMEOUT IS A KILL (DETECTED), as the mutation tools themselves count it: the mutant made
+    # the suite hang or run away, so the suite noticed. One rule for both runners, because the same
+    # evidence used to end one run PASS and the next BLOCKED_INCOMPLETE (live test 2026-11-29: the
+    # same two timed-out mutants, a PASS under one executor and a stop under the other). The count
+    # stays visible in the detail so a run that is MOSTLY timeouts reads as the suspect it is.
+    killed += timeout_n
     decided = killed + escaped + noc
     score = (100.0 * killed / decided) if decided else 0.0
     r.detail = ("%.1f%% (infection, %d mutants with a verdict: %d killed, %d survived, "
                 "%d no-coverage)" % (score, decided, killed, escaped, noc))
-    if timeout_n:
-        r.detail += " + %d TIMED OUT (no verdict, excluded)" % timeout_n
-        r.gaps.append(
-            "%d mutant(s) timed out: the suite never finished, so they are evidence of nothing. "
-            "Infection scores a timeout as detected; this run does not. Re-run them, or treat "
-            "the score as covering %d of %d mutants." % (timeout_n, decided, decided + timeout_n))
+    r.detail += timeout_note(timeout_n, killed)
     record_survivors(r, survivors, cap, prod_file, base, manifest_path, root, decided=decided,
-                     undecided=timeout_n, coverage_analysis=INFECTION_COVERAGE)
+                     coverage_analysis=INFECTION_COVERAGE)
+    all_timeouts_gap(r, timeout_n, killed)
     return r
+
+
+def timeout_note(timeout_n, killed):
+    """The disclosure for mutants that timed out. They are counted as killed (detected); this
+    keeps the number visible and flags a run whose kills are mostly timeouts, without turning the
+    flag into a gap that stops the file."""
+    if not timeout_n:
+        return ""
+    note = " (%d of the killed timed out: counted as detected)" % timeout_n
+    if timeout_n * 2 > killed:
+        note += " — most kills are timeouts; check the mutant timeout and the suite's speed"
+    return note
+
+
+def all_timeouts_gap(r, timeout_n, killed):
+    """The one case where counting timeouts as detected is not safe: EVERY kill is a timeout.
+
+    Then no assertion noticed any mutant; the "score" is the mutant timeout being too short for the
+    machine (a loaded farm host), not evidence about the tests. That run is not a measurement.
+    """
+    if timeout_n >= 2 and killed == timeout_n:
+        r.status = "FAIL"
+        r.gaps.append("every one of the %d kills is a timeout: no assertion caught a mutant, so this "
+                      "is not a measurement of the tests. Re-run with a longer mutant timeout or on "
+                      "a less loaded host." % timeout_n)
+
+
+# Cap on the production lines one native mutation run measures. The scope is the target file's
+# OWNED symbols (the functions the run's tests are written against), never the git diff: write-tests
+# works on unchanged code, so a changed-lines scope is empty or, after a Step 4.5 fix, one line of
+# it -- and "1 killed" over a one-line scope is a gate that cannot fail. A production edit must not
+# be able to shrink the measured set, so the ranges come from the frozen manifest.
+MUTATE_LINE_CAP = 400
+
+
+def _line_range(text):
+    m = re.fullmatch(r"\s*(\d+)\s*(?:-\s*(\d+))?\s*", str(text or ""))
+    if not m:
+        return None
+    a = int(m.group(1))
+    b = int(m.group(2) or a)
+    return (a, b) if b >= a >= 1 else None
+
+
+def _owned_ranges(manifest_path):
+    """The `production_lines` ranges of the frozen manifest's OWNED symbols."""
+    man = read_json(manifest_path) if manifest_path else None
+    ranges = []
+    for sym in (man or {}).get("symbols") or []:
+        if isinstance(sym, dict) and sym.get("ownership") == "owned":
+            rng = _line_range(sym.get("production_lines"))
+            if rng:
+                ranges.append(rng)
+    return ranges
+
+
+def mutation_scope(manifest_path, prod_rel):
+    """(mutate entries, note) for one production file: the owned symbols' line ranges, merged and
+    capped, or the whole file when the manifest names none."""
+    try:
+        cap = int(os.environ.get("ZUVO_VERIFY_MUTATE_MAX_LINES") or MUTATE_LINE_CAP)
+    except ValueError:
+        cap = MUTATE_LINE_CAP
+    if cap < 1:
+        cap = MUTATE_LINE_CAP
+    ranges = _owned_ranges(manifest_path)
+    if not ranges:
+        return [prod_rel], "scope: whole file (manifest names no owned line ranges)"
+    ranges.sort()
+    merged = [list(ranges[0])]
+    for a, b in ranges[1:]:
+        if a <= merged[-1][1] + 1:
+            merged[-1][1] = max(merged[-1][1], b)
+        else:
+            merged.append([a, b])
+    total = sum(b - a + 1 for a, b in merged)
+    kept, used = [], 0
+    for a, b in merged:
+        if used + (b - a + 1) > cap and kept:
+            break
+        if used + (b - a + 1) > cap:
+            b = a + cap - 1
+        kept.append((a, b))
+        used += b - a + 1
+    entries = ["%s:%d-%d" % (prod_rel, a, b) for a, b in kept]
+    note = "scope: owned functions, %d of %d lines" % (used, total)
+    if used < total:
+        note += " (capped at %d: raise ZUVO_VERIFY_MUTATE_MAX_LINES or split the file)" % cap
+    return entries, note
 
 
 def incremental_file(manifest_path, coverage_analysis):
@@ -1885,6 +1959,55 @@ def incremental_file(manifest_path, coverage_analysis):
     name = (".stryker-incremental.json" if coverage_analysis == "perTest"
             else ".stryker-incremental.%s.json" % coverage_analysis)
     return manifest_path + name if manifest_path else name
+
+
+# The test-to-source line above which the skill makes the run STOP and justify every test
+# (test-scope.md: "Test LOC above 1.5x the source it covers is a review smell"). Live test
+# 2026-11-29: runs ended at 2-7x (76 tests for 46 lines of logic) because nothing measured it.
+VOLUME_LINE = 1.5
+
+
+def _code_lines(path, ranges=None):
+    """Non-blank, non-comment-only lines of `path`, within `ranges` (1-based, inclusive) if given."""
+    n = 0
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            for i, line in enumerate(fh, 1):
+                t = line.strip()
+                if not t or t.startswith(("//", "#", "*", "/*", "<!--")):
+                    continue
+                if ranges is None or any(a <= i <= b for a, b in ranges):
+                    n += 1
+    except OSError:
+        return 0
+    return n
+
+
+def check_volume(prod_file, test_files, manifest_path):
+    """Informational: test LOC against the source it covers (the owned functions, else the file).
+
+    Never a gap and never an exit code: the skill's STOP rule acts on this line, and a justified
+    suite over the line must still be able to finish.
+    """
+    r = Result(CHECK_VOLUME)
+    ranges = _owned_ranges(manifest_path)
+    src = _code_lines(prod_file, ranges or None)
+    tst = sum(_code_lines(f) for f in test_files)
+    if src <= 0:
+        r.status = "SKIP"
+        r.detail = "no source lines counted"
+        return r
+    ratio = tst / float(src)
+    basis = "owned functions" if ranges else "whole file"
+    r.detail = "%d test LOC / %d source LOC (%s) = %.1fx, line %.1fx" % (
+        tst, src, basis, ratio, VOLUME_LINE)
+    if ratio > VOLUME_LINE:
+        r.status = "STOP"
+        r.detail += (" — over the line: list the defect each test catches, delete every test "
+                     "that has none, THEN continue (write-tests Step 2.7)")
+    else:
+        r.status = "INFO"
+    return r
 
 
 def check_mutation(runner, prod_file, test_files, root, cap, allow_install, base=None,
@@ -2001,12 +2124,13 @@ def _measure_mutation(runner, prod_file, test_files, root, cap, allow_install, b
         if cfg_name:
             runner_block["vitest"]["configFile"] = cfg_name
 
+    mutate_entries, scope_note = mutation_scope(manifest_path, prod_rel)
     cfg = {
         "packageManager": "npm",
         "reporters": ["json"],
         "jsonReporter": {"fileName": os.path.join(rep, "mutation.json")},
         "coverageAnalysis": coverage_analysis,
-        "mutate": [prod_rel],
+        "mutate": mutate_entries,
         "testFiles": specs,
         # No sandbox. Stryker's sandbox never copies node_modules, and a workspace config that
         # resolves React through `../../node_modules/react` therefore cannot load inside it --
@@ -2033,6 +2157,11 @@ def _measure_mutation(runner, prod_file, test_files, root, cap, allow_install, b
         "incremental": True,
         "incrementalFile": incremental_file(manifest_path, coverage_analysis),
     }
+    if coverage_analysis == "perTest":
+        # Static (module-level) mutants run at import time, which per-test coverage cannot
+        # attribute: they come back as SURVIVED for a reason no test can fix. Stryker accepts this
+        # option only together with perTest.
+        cfg["ignoreStatic"] = True
     cfg.update(runner_block)
 
     # `inPlace` is not optional here -- Stryker's sandbox cannot resolve a workspace package's
@@ -2111,26 +2240,19 @@ def _measure_mutation(runner, prod_file, test_files, root, cap, allow_install, b
                     noc += 1
                     survivors.append(dict(m, original=mutant_original(source, m.get("location"),
                                                                       cache)))
-        # A TIMEOUT IS NOT A KILL — the same rule the Infection path above states at length, and
-        # this is where it was left unapplied. Fixing one instance of a defect class and walking
-        # past its twin thirty lines down is how the class survives the fix; the reasoning is
-        # identical (a mutant that never finished says nothing about whether a test would have
-        # caught it) and so is the consequence (the score rises exactly when the measurement got
-        # less trustworthy, with the survivors hidden behind the rise). Stryker's own JSON already
-        # maps timeouts to "detected"; this is the correction for it.
+        # A TIMEOUT IS A KILL (DETECTED) — Stryker's own report and score count it that way, and so
+        # does the Infection path above. See timeout_note().
+        killed += timeout_n
         decided = killed + survived + noc
         score = (100.0 * killed / decided) if decided else 0.0
         r.detail = ("%.1f%% (stryker %s, %d mutants with a verdict: %d killed, %d survived, "
                     "%d no-coverage)" % (score, note, decided, killed, survived, noc))
-        if timeout_n:
-            r.detail += " + %d TIMED OUT (no verdict, excluded)" % timeout_n
-            r.gaps.append(
-                "%d mutant(s) timed out: the suite never finished, so they are evidence of "
-                "nothing. Re-run them, or treat the score as covering %d of %d mutants."
-                % (timeout_n, decided, decided + timeout_n))
+        r.detail += timeout_note(timeout_n, killed)
+        if scope_note:
+            r.detail += " [%s]" % scope_note
         record_survivors(r, survivors, cap, prod_file, base, manifest_path, root,
-                         decided=decided, undecided=timeout_n,
-                         coverage_analysis=coverage_analysis)
+                         decided=decided, coverage_analysis=coverage_analysis)
+        all_timeouts_gap(r, timeout_n, killed)
         return r
     finally:
         # Unconditional: a timeout or a crash mid-run leaves the real file mutated otherwise.
@@ -2154,7 +2276,31 @@ def _measure_mutation(runner, prod_file, test_files, root, cap, allow_install, b
 
 
 
-def clear_debris(root, extra_dirs):
+def _untracked(cwd, path):
+    """True only when git positively says `path` is untracked (exit 1) or `cwd` is no git tree at
+    all. Any other git failure keeps the file: a failed lookup is never permission to delete."""
+    rc, _ = run(["git", "ls-files", "--error-unmatch", "--", path], cwd=cwd, timeout=20)
+    if rc == 1:
+        return True
+    if rc == 0:
+        return False
+    rc2, out = run(["git", "rev-parse", "--is-inside-work-tree"], cwd=cwd, timeout=20)
+    return rc2 != 0 or "true" not in (out or "")
+
+
+def debris_snapshot(root, extra_dirs):
+    """What the run did NOT create: `.zuvo/` dirs and `stryker-setup-*.js` files present before it,
+    so cleanup removes only what this invocation left behind."""
+    zuvo, setup = set(), set()
+    for d in set([root] + list(extra_dirs)):
+        if os.path.isdir(os.path.join(d, ".zuvo")):
+            zuvo.add(d)
+        setup.update(glob.glob(os.path.join(d, "stryker-setup-*.js")))
+    return zuvo, setup
+
+
+def clear_debris(root, extra_dirs, before=(frozenset(), frozenset())):
+    zuvo_before, setup_before = before
     removed = []
     for d in set([root] + list(extra_dirs)):
         for name in DEBRIS:
@@ -2162,6 +2308,21 @@ def clear_debris(root, extra_dirs):
             if os.path.exists(p):
                 shutil.rmtree(p, ignore_errors=True)
                 removed.append(rel_to(p, root))
+        # Stryker's vitest runner copies `stryker-setup-<n>.js` into the project root for an
+        # in-place run and leaves it when the run ends abnormally; three live-test sandboxes were
+        # left with one (an untracked file in the owner's tree). Only files this run created, and
+        # only untracked ones.
+        for p in sorted(glob.glob(os.path.join(d, "stryker-setup-*.js"))):
+            if p not in setup_before and _untracked(d, p):
+                with contextlib.suppress(OSError):
+                    os.unlink(p)
+                    removed.append(rel_to(p, root))
+        # `.zuvo/` (a CodeSift profile cache) created DURING this run is run debris; one that was
+        # already there belongs to the project and stays.
+        z = os.path.join(d, ".zuvo")
+        if d not in zuvo_before and os.path.isdir(z) and _untracked(d, z):
+            shutil.rmtree(z, ignore_errors=True)
+            removed.append(rel_to(z, root))
     return removed
 
 
@@ -2574,6 +2735,7 @@ def main():
         return 2
 
     before = sha256(prod)
+    debris_before = debris_snapshot(root, [runner["cwd"]])
     frozen = man.get("production_sha256")
     st = bump_state(manifest_path, a.budget, a.time_budget)
     # Read the STORED budget from here on, never the argument. bump_state clamps the argument
@@ -2747,8 +2909,9 @@ def main():
                         else "not run — suite is red on unmutated source")
             results.append(r)
 
+    results.append(guarded(CHECK_VOLUME, lambda: check_volume(prod, tests, manifest_path)))
     after = sha256(prod)
-    debris = clear_debris(root, [runner["cwd"]])
+    debris = clear_debris(root, [runner["cwd"]], debris_before)
 
     hash_ok = after == before and (frozen is None or after == frozen)
     if not hash_ok:

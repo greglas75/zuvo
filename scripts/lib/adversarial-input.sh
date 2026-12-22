@@ -4,9 +4,9 @@
 # truncation as the last resort, and the tree tamper-check around the providers.
 # Sourced by scripts/adversarial-review.sh only; never executed.
 #
-# Phases: ar_guard_file_list, ar_collect_input, ar_set_input_cap, ar_set_chunk_boundary,
+# Phases: ar_guard_file_list, ar_collect_input, ar_set_input_cap, ar_append_cited_files, ar_set_chunk_boundary,
 # ar_check_material, ar_omit_oversized_content, ar_chunk_input, ar_truncate_input. Functions: build_file_list,
-# collect_input, collect_files_input, _no_material, _ck_count_units, _ck_count_hunks, _ck_split_hunks,
+# collect_input, collect_files_input, _ar_dir_of, _ar_phys_path, _no_material, _ar_write_skip_record, _ck_count_units, _ck_count_hunks, _ck_split_hunks,
 # _ck_split_oversized_sections, _ck_omit_oversized, _ck_part_omissions, _ck_merge_part_note, _ck_build_chunk_note,
 # _tamper_capture (called from Main), _tamper_verify.
 #
@@ -356,6 +356,118 @@ if [[ "$REVIEW_MODE" == blind-audit ]]; then MAX_CHARS=$AR_NUM_CAP; fi
 return 0
 }
 
+# ─── A short report, reviewed with the files it cites (--with-cited-files) ──────────────────────────────────
+#
+# A narrowed re-audit (shared/includes/test-quality-gate.md step 4) is a few lines long: under the report minimum it
+# exits 5 and no provider sees it, so the pass was recorded as skipped. The report's own claims ("Q7 fails at
+# src/a.test.ts:42") are about files, and a reviewer who has those files has material to check them against.
+# So the files the report names are appended, as REFERENCE material under their own header, and the minimum is then
+# measured on report + context (ar_check_material, less the words of the driver's own headers). Only what a reviewer
+# may safely be sent is added:
+#   * a path from the repository root (or a path:line / path:a-b form of one); a path that resolves OUTSIDE the root
+#     is ignored, and a symlink — the file or any directory above it — whose target leaves the root is refused;
+#   * not a directory, not empty or binary, not under .git/, not the report itself (--files; a report piped on stdin has no path to compare), not a key/credential file name;
+#   * at most CITED_FILES_MAX files, and only what fits the mode's own input cap (MAX_CHARS, less the chunk-note
+#     headroom): a file is added whole or not at all, never cut mid-way.
+# The cited files are context, not the thing under review: they are never recorded as reviewed_blob=. The artifact
+# lists them as context_file=. Not for a code diff (exit 2): there the diff IS the material.
+CITED_FILES_MAX=20
+CITED_FILES=""            # repo-relative paths appended, one per line (the artifact's context_file= lines)
+CITED_SCAFFOLD_WORDS=0    # words of the headers this phase added: ar_check_material does not count them
+# Matched against the lowercased repo-relative path. A name list, so it errs wide: a file whose name says secret/credential/
+# password/token, key and certificate stores, dot-env and rc files, cloud/ssh/kube config directories, terraform state
+# and variables. A file git ignores (a local, untracked config) and one whose content holds a private key or an AWS
+# key id are skipped as well: the name list cannot know every secret's name.
+CITED_SECRET_RE='(^|/)(\.env|\.npmrc$|\.netrc$|\.pgpass$|\.pypirc$|\.htpasswd$|\.git-credentials$|\.vault-token$|auth\.json$|kubeconfig$|id_(rsa|dsa|ecdsa|ed25519))|\.env$|secret|credential|passw(or)?d|token|service.?account|\.(pem|key|p8|p12|pfx|keystore|jks|kdbx|gpg|asc|tfvars|tfstate(\.backup)?)$|(^|/)\.(aws|ssh|gnupg|kube|docker)/'
+
+# _ar_dir_of <path> — its directory: `.` for a bare name, `/` for a top-level one.
+_ar_dir_of() { case "$1" in */*) printf '%s' "${1%/*}"; [[ -n "${1%/*}" ]] || printf '/' ;; *) printf '.' ;; esac; }
+
+# _ar_phys_path <path> — <path> with every symlink resolved (the file's own and those of its directories), absolute;
+# status 1 when it cannot be resolved (a loop, a dangling link). Builtins plus readlink, so it runs on a stock Mac.
+_ar_phys_path() {
+  local p="$1" n=0 t d
+  while [[ -L "$p" ]]; do
+    n=$((n + 1)); [[ "$n" -le 40 ]] || return 1
+    t="$(readlink -- "$p")" || return 1
+    case "$t" in /*) p="$t" ;; *) p="$(_ar_dir_of "$p")/$t" ;; esac
+  done
+  d="$(CDPATH= cd -P -- "$(_ar_dir_of "$p")" 2>/dev/null && pwd -P)" || return 1
+  printf '%s/%s' "${d%/}" "${p##*/}"
+}
+
+# ar_append_cited_files — see above. Runs after ar_set_input_cap (it needs MAX_CHARS) and before the minimum is checked.
+ar_append_cited_files() {
+[[ "$WITH_CITED_FILES" == true ]] || return 0
+[[ "$DOCTOR" != true && "$LIST_PROVIDERS" != true && -z "${ZUVO_ADV_CHUNK:-}" ]] || return 0
+if [[ ! "$REVIEW_MODE" =~ ^(audit|tests)$ || "$INPUT_MODE" == diff ]]; then
+  echo "ERROR: --with-cited-files reviews a REPORT with the files it cites: use it with --mode audit or --mode tests and --files/stdin (got --mode $REVIEW_MODE, input from $INPUT_MODE)." >&2
+  exit 2
+fi
+local root tokens tok cand phys rel lower seen="" report_phys="" f sz len used budget section hdr body
+local added=0 outside=0 escaped=0 over=0 skipped=0 prefix
+prefix=$'\n\n'"=== CONTEXT FILES CITED BY THE REPORT — reference material for checking its claims; the report above is what is under review ==="$'\n'
+# The git top level only: ar_repo_root falls back to the current directory outside a repository, which would make
+# `$HOME` the "repository" whose files may be sent to the providers.
+root="$(git rev-parse --show-toplevel 2>/dev/null)" && root="$(CDPATH= cd -P -- "$root" 2>/dev/null && pwd -P)" || root=""
+if [[ -z "$root" ]]; then echo "  NOTE: --with-cited-files: not inside a git repository — nothing was appended" >&2; return 0; fi
+if [[ "$INPUT_MODE" == files ]]; then
+  while IFS= read -r f; do
+    [[ -n "$f" && -f "$f" ]] || continue
+    phys="$(_ar_phys_path "$f")" && report_phys="$report_phys$phys"$'\n'
+  done <<< "$FILE_LIST"
+fi
+budget=$(( MAX_CHARS - CHUNK_NOTE_HEADROOM_CHARS - ${#INPUT} - ${#prefix} ))
+tokens="$(printf '%s\n' "$INPUT" | LC_ALL=C grep -oE '[A-Za-z0-9_@./+-]+\.[A-Za-z0-9]{1,10}(:[0-9]+(-[0-9]+)?)?' \
+  | sed 's/:[0-9][0-9-]*$//; s|^\./||' | awk '!seen[$0]++ && ++n <= 2000')" || tokens=""
+used=0
+while IFS= read -r tok; do
+  [[ -n "$tok" ]] || continue
+  case "$tok" in
+    # An absolute path may spell the root through a symlink (/tmp → /private/tmp): compare it resolved.
+    /*) [[ -f "$tok" ]] || continue; cand="$(_ar_phys_path "$tok")" || { skipped=$((skipped + 1)); continue; } ;;
+    *) cand="$root/$tok" ;;
+  esac
+  [[ -f "$cand" ]] || continue                       # no such file, or a directory
+  # Outside by its own spelling: an absolute path elsewhere, or any `..` (not normalised: a `..` that stays inside
+  # is dropped too — cite the plain path).
+  case "$cand" in "$root"/*) ;; *) outside=$((outside + 1)); continue ;; esac
+  case "$cand" in */../*|*/..) outside=$((outside + 1)); continue ;; esac
+  if ! phys="$(_ar_phys_path "$cand")"; then skipped=$((skipped + 1)); continue; fi
+  case "$phys" in
+    "$root"/*) ;;
+    *) escaped=$((escaped + 1)); echo "  WARN: --with-cited-files: $tok is a symlink (or sits under one) that leaves the repository — refused" >&2; continue ;;
+  esac
+  rel="${phys#"$root"/}"
+  lower="$(printf '%s' "$rel" | LC_ALL=C tr 'A-Z' 'a-z')"
+  case "$rel" in .git|.git/*|*/.git|*/.git/*) skipped=$((skipped + 1)); continue ;; esac
+  if [[ "$lower" =~ $CITED_SECRET_RE ]]; then skipped=$((skipped + 1)); continue; fi
+  if git -C "$root" check-ignore -q -- "$rel" 2>/dev/null; then skipped=$((skipped + 1)); continue; fi
+  if LC_ALL=C grep -qE -- '-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}' "$phys" 2>/dev/null; then skipped=$((skipped + 1)); continue; fi
+  case $'\n'"$report_phys$seen" in *$'\n'"$phys"$'\n'*) continue ;; esac   # the report itself, or already added
+  seen="$seen$phys"$'\n'
+  [[ "$added" -lt "$CITED_FILES_MAX" ]] || { over=$((over + 1)); continue; }
+  grep -qI . "$phys" 2>/dev/null || { skipped=$((skipped + 1)); continue; }          # empty or binary
+  sz="$(wc -c < "$phys" | tr -d ' ')" || { skipped=$((skipped + 1)); continue; }
+  hdr="=== CONTEXT FILE: $rel ==="
+  len=$(( ${#hdr} + sz + 2 ))
+  if [[ $(( used + len )) -gt "$budget" ]]; then over=$((over + 1)); continue; fi
+  body="$(head -c "$sz" -- "$phys" 2>/dev/null && printf x)" || { skipped=$((skipped + 1)); continue; }
+  section="$hdr"$'\n'"${body%x}"$'\n'
+  [[ "$added" -gt 0 ]] || { INPUT+="$prefix"; CITED_SCAFFOLD_WORDS=$(( CITED_SCAFFOLD_WORDS + $(printf '%s' "$prefix" | wc -w | tr -d ' ') )); }
+  INPUT+="$section"
+  CITED_SCAFFOLD_WORDS=$(( CITED_SCAFFOLD_WORDS + $(printf '%s' "$hdr" | wc -w | tr -d ' ') ))
+  used=$(( used + len ))
+  CITED_FILES="${CITED_FILES:+$CITED_FILES$'\n'}$rel"
+  added=$((added + 1))
+done <<< "$tokens"
+echo "  NOTE: --with-cited-files: appended $added cited file(s)$([[ "$added" -eq 0 ]] || printf ' (%s chars)' "$used")${CITED_FILES:+: $(printf '%s' "$CITED_FILES" | tr '\n' ' ')}" >&2
+if [[ $((outside + escaped + over + skipped)) -gt 0 ]]; then
+  echo "  NOTE: --with-cited-files: not appended — $outside outside the repository, $escaped escaping symlink(s), $over over the file/size cap, $skipped unreadable, binary, empty or secret-named" >&2
+fi
+return 0
+}
+
 # ar_set_chunk_boundary — where oversized input is split: file headers for diffs, h2+ headings for documents.
 ar_set_chunk_boundary() {
 # ─── Auto-chunk oversized input at FILE boundaries (2026-08-01) ───────────────
@@ -424,11 +536,36 @@ return 0
 # is not a short document — applying the per-mode minimum to parts is precisely how the tail of a
 # long plan went unreviewed while the Review Trail recorded it as covered.
 
-_no_material() {   # $1 = reason
+# $2, when given, is the machine-checkable record of WHY nothing was reviewed — `<code> key=value …`, e.g.
+# `below-min-words words=120 min=500`. It goes to stderr as `REVIEW SKIPPED: <$2>` and, when an artifact was asked
+# for, into it (_ar_write_skip_record): a caller recording `adversarial: below-min-words` can then cite the file the
+# DRIVER wrote instead of attesting to it itself. A chunk child writes none (its parent owns the artifact).
+_no_material() {   # $1 = reason, $2 = skip record (optional)
   echo "Adversarial review: NO REVIEWABLE MATERIAL — $1." >&2
   echo "  Nothing was sent to any provider. This is NOT a completed review: do not record coverage," >&2
   echo "  do not tick an adversarial gate, and do not treat an absent finding as a clean result." >&2
+  [[ -z "${_NM_HINT:-}" ]] || echo "  HINT: $_NM_HINT" >&2
+  if [[ -n "${2:-}" ]]; then
+    echo "REVIEW SKIPPED: $2" >&2
+    [[ -n "${ZUVO_ADV_CHUNK:-}" ]] || _ar_write_skip_record "$1" "$2"
+  fi
   exit 5
+}
+
+# _ar_write_skip_record <reason> <record> — the artifact of a run that reviewed nothing: write_artifact's own
+# format with `status=no_material`, `REVIEW SKIPPED: <record>` and NO `REVIEW BY:` / `reviewed_blob=` line (nothing
+# was reviewed, so no gate may read it as a proof of review). Best effort: an unwritable path warns, exit 5 stands.
+_ar_write_skip_record() {
+  [[ -n "$ARTIFACT_PATH" && "$DRY_RUN" != true && "$CHUNK_PLAN" != true ]] || return 0   # a plan or dry run writes no artifact
+  # An artifact that already holds a pass (the proof of an earlier review under the same path) is never replaced by
+  # a record of nothing: the skip is appended to it, as a rotation pass is. Any other file is written as usual.
+  if [[ -s "$ARTIFACT_PATH" ]] && LC_ALL=C grep -q '^REVIEW BY:' "$ARTIFACT_PATH" 2>/dev/null; then APPEND_ARTIFACT=true; fi
+  REVIEW_SKIPPED="$2"; FINAL_STATUS=no_material
+  PROVIDERS_USED=""; PROVIDER_COUNT=0; ATTEMPTED_COUNT=0; PROVIDER_OUTCOMES=none; COLLECTED_BLOBS=""
+  TOTAL_FINDINGS=0; CRITICAL_COUNT=0; WARNING_COUNT=0; INFO_COUNT=0; COUNT_STATUS=unavailable
+  write_artifact "$ARTIFACT_PATH" "Adversarial review: NO REVIEWABLE MATERIAL — $1." \
+    || echo "  WARN: the skip record could not be written to $ARTIFACT_PATH" >&2
+  return 0
 }
 
 # ar_check_material — nothing to judge exits 5 before anything is sent (a chunk child skips only the length minimums).
@@ -456,13 +593,17 @@ fi
 if [[ "$DOCTOR" != "true" && "$LIST_PROVIDERS" != "true" && "$REVIEW_MODE" != blind-audit ]]; then
   if [[ "$REVIEW_MODE" =~ ^(spec|article)$ ]]; then
     word_count=$(printf '%s' "$INPUT" | wc -w | tr -d ' ')
-    [[ "$_is_chunk_child" == "false" && "$word_count" -lt $MIN_DOC_WORDS ]] && _no_material "$REVIEW_MODE too short (${word_count} words, minimum $MIN_DOC_WORDS)"
+    [[ "$_is_chunk_child" == "false" && "$word_count" -lt $MIN_DOC_WORDS ]] && _no_material "$REVIEW_MODE too short (${word_count} words, minimum $MIN_DOC_WORDS)" "below-min-words words=$word_count min=$MIN_DOC_WORDS"
   elif [[ "$REVIEW_MODE" == "plan" ]]; then
     task_count=$(printf '%s' "$INPUT" | grep -c '^### Task' || true)
-    [[ "$_is_chunk_child" == "false" && "$task_count" -lt $MIN_PLAN_TASKS ]] && _no_material "plan too short (${task_count} tasks, minimum $MIN_PLAN_TASKS)"
+    [[ "$_is_chunk_child" == "false" && "$task_count" -lt $MIN_PLAN_TASKS ]] && _no_material "plan too short (${task_count} tasks, minimum $MIN_PLAN_TASKS)" "below-min-tasks tasks=$task_count min=$MIN_PLAN_TASKS"
   elif [[ "$REVIEW_MODE" =~ ^(audit|tests)$ ]]; then
-    word_count=$(printf '%s' "$INPUT" | wc -w | tr -d ' ')
-    [[ "$_is_chunk_child" == "false" && "$word_count" -lt $MIN_REPORT_WORDS ]] && _no_material "report too short (${word_count} words, minimum $MIN_REPORT_WORDS)"
+    # Report + the files it cites (--with-cited-files), less the words of the headers the driver put around them.
+    word_count=$(( $(printf '%s' "$INPUT" | wc -w | tr -d ' ') - CITED_SCAFFOLD_WORDS ))
+    if [[ "$_is_chunk_child" == "false" && "$word_count" -lt $MIN_REPORT_WORDS ]]; then
+      [[ "$WITH_CITED_FILES" == true ]] || _NM_HINT="a report that cites files can be reviewed together with them: --with-cited-files"
+      _no_material "report too short (${word_count} words, minimum $MIN_REPORT_WORDS)" "below-min-words words=$word_count min=$MIN_REPORT_WORDS"
+    fi
   else
     # Code-ish modes. Material = a diff header, a hunk header, or a `=== FILE:` section from
     # --files — the three shapes every caller in this repo actually produces. Applies to chunk
@@ -478,7 +619,7 @@ if [[ "$DOCTOR" != "true" && "$LIST_PROVIDERS" != "true" && "$REVIEW_MODE" != bl
     # counted as code and the guard passed payloads with no code at all — the false negative that
     # mirrors the false positive above.
     if ! grep -qE '^(diff --git |@@ |=== FILE: )' <<< "$INPUT"; then
-      _no_material "no diff hunks and no '=== FILE:' sections — pipe a diff or use --files (payload was ${#INPUT} chars)"
+      _no_material "no diff hunks and no '=== FILE:' sections — pipe a diff or use --files (payload was ${#INPUT} chars)" "no-material reason=no-diff-hunks"
     fi
   fi
 fi
@@ -747,7 +888,7 @@ if _ck_should_chunk; then
   fi
 
   if [[ -n "$ARTIFACT_PATH" ]]; then
-    if [[ "$INPUT_MODE" != files && "$INPUT" == *"diff --git "* ]]; then
+    if [[ -z "${CITED_FILES:-}" && "$INPUT_MODE" != files && "$INPUT" == *"diff --git "* ]]; then
       COLLECTED_BLOBS="$(_review_patch_blobs 2>/dev/null)" || COLLECTED_BLOBS=""
     fi
     {
@@ -1100,7 +1241,7 @@ _tamper_capture() {
   _TAMPER_CAPTURED=1
   _TAMPER_HEAD=$(git rev-parse --verify -q HEAD 2>/dev/null || true)
   _TAMPER_BEFORE=$(_tamper_snapshot 2>/dev/null || true)
-  if [[ -n "${ARTIFACT_PATH:-}" && -z "${ZUVO_ADV_CHUNK:-}" && "${INPUT_MODE:-}" != files && "${INPUT:-}" == *"diff --git "* ]]; then
+  if [[ -n "${ARTIFACT_PATH:-}" && -z "${ZUVO_ADV_CHUNK:-}" && -z "${CITED_FILES:-}" && "${INPUT_MODE:-}" != files && "${INPUT:-}" == *"diff --git "* ]]; then
     COLLECTED_BLOBS="$(_review_patch_blobs 2>/dev/null)" || COLLECTED_BLOBS=""
   fi
 }

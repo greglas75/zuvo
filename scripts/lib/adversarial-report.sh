@@ -38,7 +38,7 @@ write_artifact() {
   # a deliberate --single, everyone-else-excluded, or three providers dying quietly; a gate that
   # cannot tell them apart treats a collapsed review as a passing one.
   local single_note=""
-  if [[ "$PROVIDER_COUNT" -le 1 ]]; then
+  if [[ -z "${REVIEW_SKIPPED:-}" && "$PROVIDER_COUNT" -le 1 ]]; then
     if [[ "$MULTI_MODE" == "single" || "$MULTI_MODE" == "rotate" ]]; then
       single_note="by design (--${MULTI_MODE})"
     elif [[ "$ATTEMPTED_COUNT" -le 1 ]]; then
@@ -54,6 +54,9 @@ write_artifact() {
     printf 'status=%s\n' "${FINAL_STATUS:-ok}"
     printf 'mode=%s\n' "$REVIEW_MODE"
     printf 'output_format=%s\n' "$OUTPUT_FORMAT"
+    # A run that reviewed NOTHING (exit 5, _ar_write_skip_record) says why in a line the DRIVER wrote — the record a
+    # caller cites for `adversarial: below-min-words`; it carries no REVIEW BY: line, so no gate reads it as a review.
+    [[ -z "${REVIEW_SKIPPED:-}" ]] || printf 'REVIEW SKIPPED: %s\n' "$REVIEW_SKIPPED"
     printf 'providers_used=%s\n' "$PROVIDERS_USED"
     printf 'provider_count=%s\n' "$PROVIDER_COUNT"
     printf 'providers_attempted=%s\n' "${ATTEMPTED_COUNT:-0}"
@@ -83,11 +86,16 @@ write_artifact() {
     local _zar_oid
     _zar_oid="$(printf '%s\n' "$INPUT" | git hash-object --stdin 2>/dev/null)" || _zar_oid=unavailable
     printf 'review_input_oid=%s\n' "$_zar_oid"
-    if [[ "${FINAL_STATUS:-}" =~ ^(ok|partial)$ && "$PROVIDER_COUNT" -gt 0 && -n "$PROVIDERS_USED" &&
+    if [[ -z "${REVIEW_SKIPPED:-}" && "${FINAL_STATUS:-}" =~ ^(ok|partial)$ && "$PROVIDER_COUNT" -gt 0 && -n "$PROVIDERS_USED" &&
           "${INPUT_TRUNCATED:-false}" == false && -z "${INPUT_OMITTED:-}" ]]; then
       while IFS= read -r _zar_oid; do
         [[ -n "$_zar_oid" ]] && printf 'reviewed_blob=%s\n' "$_zar_oid"
       done <<< "${COLLECTED_BLOBS:-}"
+    fi
+    # --with-cited-files: the files appended as CONTEXT (not reviewed as such, so never a reviewed_blob=).
+    if [[ -n "${CITED_FILES:-}" ]]; then
+      printf 'context_files=%s\n' "$(printf '%s\n' "$CITED_FILES" | grep -c .)"
+      printf '%s\n' "$CITED_FILES" | sed 's/^/context_file=/'
     fi
     printf 'input_chars=%s\n' "${#INPUT}"
     printf 'input_chars_original=%s\n' "${ORIG_CHARS:-${#INPUT}}"
