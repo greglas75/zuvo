@@ -67,10 +67,7 @@ GATE_ID = re.compile(
 
 # Corpora owned by an open PR; their answer keys are removed there, not here.
 # Delete an entry the moment its PR merges (the lint then covers the file).
-EXEMPT = {
-    "write-tests.evals.json": "owned by PR #419 (fixture comment `// BUG:` in eval 1)",
-    "debug.evals.json": "owned by PR #419",
-}
+EXEMPT: dict[str, str] = {}
 
 PROSE_EXT = {".md", ".markdown", ".txt", ".rst", ".mdx"}
 

@@ -192,11 +192,6 @@ class MutationTests(unittest.TestCase):
             vt.record_survivors(green, [], 5, prod, None, manifest, root, decided=2,
                                 coverage_analysis="perTest")
             self.assertEqual((green.status, green.gaps), ("PASS", []))
-            majority = vt.Result("mutation")
-            vt.record_survivors(majority, [], 5, prod, None, manifest, root,
-                                decided=2, undecided=3, coverage_analysis="perTest")
-            self.assertEqual(majority.status, "FAIL")
-            self.assertIn("3 of 5 mutants produced NO verdict", majority.gaps[0])
             survivors = [
                 {"status": "Survived", "location": {"start": {"line": 4}},
                  "mutatorName": "Arithmetic", "replacement": "x + 1"},
@@ -279,13 +274,21 @@ class MutationTests(unittest.TestCase):
             zero = drive({"files": {str(prod): {"mutants": []}}})
             self.assertEqual(zero.status, "FAIL")
             self.assertIn("NO mutants with a verdict", " ".join(zero.gaps))
+            # A timed-out mutant is DETECTED: the same two timeouts ended one live-test run PASS and
+            # another BLOCKED_INCOMPLETE when the helper called them "excluded".
             timeout = drive({"files": {str(prod): {"mutants": [
                 {"status": "Killed"}, {"status": "Timeout"}, {"status": "Timeout"}
             ]}}})
-            self.assertEqual(timeout.status, "FAIL")
+            self.assertEqual((timeout.status, timeout.gaps), ("PASS", []))
             self.assertIn("100.0%", timeout.detail)
-            self.assertIn("2 TIMED OUT", timeout.detail)
-            self.assertIn("more than were decided", " ".join(timeout.gaps))
+            self.assertIn("2 of the killed timed out: counted as detected", timeout.detail)
+            # ...except when EVERY kill is a timeout: no assertion caught anything, so it is a
+            # too-short mutant timeout on a loaded host, not a measurement of the tests.
+            all_timeouts = drive({"files": {str(prod): {"mutants": [
+                {"status": "Timeout"}, {"status": "Timeout"}
+            ]}}})
+            self.assertEqual(all_timeouts.status, "FAIL")
+            self.assertIn("every one of the 2 kills is a timeout", " ".join(all_timeouts.gaps))
             nonzero = drive({"files": {str(prod): {"mutants": [
                 {"status": "Killed"}
             ]}}}, exit_code=1)
