@@ -216,6 +216,9 @@ MOCK_FAIL=1 record_patch full; rc=$?
 ( cd "$R" && git add f.txt && write_proof "$(git hash-object f.txt)" )
 A="$R/zuvo/context/adversarial-task-3.txt"
 MOCK_QUOTE="$A" record_patch cropped || exit 1
+grep -Fxq '> === APPENDED PASS 2026-12-22T01:00:00Z ===' "$ART" &&
+  grep -Fxq "reviewed_blob=$(git -C "$R" rev-parse :f.txt)" "$ART" ||
+  { t_no "mock did not supply the quoted pass and matching staged blob"; exit 1; }
 cp "$ART" "$A" || exit 1
 [ "$(gate_rc "$R")" = 1 ] && t_ok "a provider quoting an appended pass cannot extend coverage" || t_no "quoted pass accepted"
 printf 'new content without a final newline' > "$R/new file.txt"
