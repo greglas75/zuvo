@@ -239,10 +239,14 @@ Take the UNION of all matched groups + `always`. Build one `select:` query with 
 
 ### MANDATORY — Use the deterministic preload helper
 
-**Do NOT compute the matching trace by hand.** A deterministic Bash helper exists at `~/.zuvo/compute-preload` that:
+**Do NOT compute the matching trace by hand.** A deterministic helper exists at `~/.zuvo/compute-preload` that:
 
 1. Reads the active `SKILL.md`. In Codex it uses `$CODEX_HOME/skills` (default `~/.codex/skills`).
-   Claude Code uses its plugin root, then the registered Zuvo `installPath`, then its plugin cache.
+   An explicit Claude plugin root takes precedence over client detection. Otherwise Claude Code
+   selects the closest registered project installation for the target directory or the user installation.
+   A selected installation missing the skill or an unreadable registry stops the command.
+   Cache lookup supports older installations with no applicable registration.
+   For other clients and nested sessions, pin the active file as shown below.
    For a skill without a `codesift_tools` key it emits the six tools listed above. An empty declaration is an error.
 2. Scans the project filesystem (root + monorepo workspaces, dep manifests, prisma schema, .sql files, Gradle, etc.).
 3. Applies all 7 matching rules deterministically.

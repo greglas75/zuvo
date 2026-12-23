@@ -85,5 +85,24 @@ reject 'a pinned skill cannot preload the wrong skill' 'review/SKILL.md' \
 printf '%s\n' '---' 'name: review' 'codesift_tools:' '  always: []' '---' > "$home/.codex/skills/review/SKILL.md"
 reject 'empty declared manifest cannot trigger the legacy fallback' 'codesift_tools' \
   CODEX_THREAD_ID=test "$helper" review "$project"
+printf '{"plugins":{"zuvo@zuvo-marketplace":[{"installPath":"%s/active","projectPath":"~"},{"installPath":"%s/custom profile","projectPath":"~/project"}]}}\n' "$home" "$home" > "$home/.claude/plugins/installed_plugins.json"
+check 'the most specific registered project wins even from a different directory' mcp__codesift__profile \
+  CLAUDECODE=1 "$helper" review "$project"
+printf '{' > "$home/.claude/plugins/installed_plugins.json"
+reject 'an unreadable registry cannot select a stale cache' 'installed_plugins.json' \
+  CLAUDECODE=1 "$helper" review "$project"
+check 'explicit plugin root wins over inherited sandbox markers' mcp__codesift__active \
+  CLAUDE_PLUGIN_ROOT="$home/active" CODEX_SANDBOX=seatbelt "$helper" review "$project"
+manifest="$home/.codex/skills/review/SKILL.md"
+printf '%s\n' '---' 'name: review' '"codesift_tools" : ' '  by_stack:' '    react: []' '---' > "$manifest"
+reject 'an empty stack group cannot masquerade as a missing manifest' 'codesift_tools' \
+  CODEX_THREAD_ID=test "$helper" review "$project"
+printf '%s\n' '---' 'name: review' 'codesift_tools:' '  always: ["search_text",' "    'get_symbol']" '  by_stack:' '    react: ["trace_component_tree"]' '---' > "$manifest"
+check 'quoted names survive multiline and stack lists without literal quotes' \
+  mcp__codesift__search_text,mcp__codesift__get_symbol,mcp__codesift__trace_component_tree \
+  CODEX_THREAD_ID=test "$helper" review "$project"
+printf '%s\n' '---' 'name: design' '---' > "$manifest"
+reject 'a pinned file under the right path cannot declare another skill' 'name' \
+  "$helper" review "$project" --skill-md="$manifest"
 [ "$fails" -eq 0 ] || { echo "$fails FAILED"; exit 1; }
 echo 'ALL PASS'
