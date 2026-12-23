@@ -239,16 +239,27 @@ Take the UNION of all matched groups + `always`. Build one `select:` query with 
 
 ### MANDATORY — Use the deterministic preload helper
 
-**Do NOT compute the matching trace by hand.** A deterministic Bash helper exists at `~/.zuvo/compute-preload` that:
+**Do NOT compute the matching trace by hand.** A deterministic helper exists at `~/.zuvo/compute-preload` that:
 
-1. Reads the calling skill's `codesift_tools` frontmatter from the plugin cache.
+1. Reads the active `SKILL.md`. In Codex it uses `$CODEX_HOME/skills` (default `~/.codex/skills`).
+   An explicit Claude plugin root takes precedence over client detection. Otherwise Claude Code
+   selects the closest registered project installation for the target directory or the user installation.
+   A selected installation missing the skill or an unreadable registry stops the command.
+   Cache lookup supports older installations without a Zuvo registration. A registration for a different
+   project cannot supply the active skill. Use two-space indentation in the manifest as in the source skills.
+   For other clients and nested sessions, pin the active file as shown below.
+   For a skill without a `codesift_tools` key it emits the six tools listed above. An empty declaration is an error.
 2. Scans the project filesystem (root + monorepo workspaces, dep manifests, prisma schema, .sql files, Gradle, etc.).
 3. Applies all 7 matching rules deterministically.
 4. Emits the verbatim `[CodeSift matching trace]` block + the exact `ToolSearch(query="select:...")` line + the expected tool count.
 
 **The agent's only job is:**
 
-1. Run: `~/.zuvo/compute-preload <skill_name> "$PWD"` (or pass an explicit project path).
+1. Run `~/.zuvo/compute-preload <skill_name> "$PWD"`. For a trace used to enforce the preload, always append
+   `--skill-md "/absolute/path/to/<skill_name>/SKILL.md"` to select that exact copy, including
+   standalone installs and nested clients. A missing pinned file or a mismatched skill name stops
+   the command. Verify that the printed `skill_file` resolves to the file the client loaded. Auto-detection
+   alone cannot establish provenance when nested shells inherit another client’s environment.
 2. Copy the output trace block VERBATIM into the audit output.
 3. Issue the helper's three printed steps in order, no edits:
    - **Step A** — `ToolSearch(query="select:mcp__codesift__describe_tools")` to bootstrap `describe_tools`. **If Step A returns 0 matches, do NOT conclude CodeSift is absent** — the `mcp__codesift__*` namespace may just be unrevealed in this session. Run the namespace-reveal fallback FIRST: a general *keyword* `ToolSearch(query="codesift plan_turn search_text search_symbols get_file_tree")`, then retry `select:mcp__codesift__describe_tools`. Only a 0 result AFTER the keyword fallback means genuine absence → Degraded Mode. (This closes the false-alarm where a first negative `select:` before namespace reveal wrongly forced degraded mode — 2026-07-01.)
