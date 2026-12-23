@@ -6,7 +6,7 @@
 
 | Capability | Claude Code | Kimi Code | Codex | Antigravity | Cursor |
 |-----------|-------------|-----------|-------|-------------|--------|
-| Sub-agent dispatch | `Agent` tool — parallel, model-routed | `Agent` tool — parallel, flat skill-prefixed profile names | Native dispatch when available and authorized by execution-policy; fresh context is not proof of model independence. | `define_subagent` / `invoke_subagent` when the `agy` CLI exposes them (same model), else sequential | Sequential (no spawning) |
+| Sub-agent dispatch | `Agent` tool — parallel, model-routed | `Agent` tool — parallel, flat skill-prefixed profile names | Native dispatch when available and authorized by execution-policy; fresh context is not proof of model independence. | `define_subagent` / `invoke_subagent` when the `agy` CLI exposes them (same model); not guaranteed (the 2026-11-30 live test saw it dispatch in some runs and not in others), so never rely on it: run roles inline when it is absent or no dispatch happens | Sequential (no spawning) |
 | Concurrency | Unrestricted background tasks | Background tasks (`run_in_background`) | Limited | Sequential | Sequential |
 | User interaction | Native interactive prompts | Native interactive prompts (`AskUserQuestion`) | `[AUTO-DECISION]` | `[AUTO-DECISION]` | `[AUTO-DECISION]` |
 | Install root | `~/.claude/plugins/cache/zuvo-marketplace/zuvo/*/` | `~/.kimi-code/` | `~/.codex/` | `~/.gemini/antigravity/` | `~/.cursor/` |
@@ -295,7 +295,7 @@ No agent spawning capability. When a skill references an agent:
 <!-- PLATFORM:ANTIGRAVITY -->
 ### Antigravity
 
-Google Antigravity is an agent-first IDE (VS Code fork, released Nov 2025 with Gemini 3). The `agy` CLI agent exposes `define_subagent` / `invoke_subagent` (same model, so `degraded:same-model`): when that tool is in your tool list, dispatch the skill's agents with it. Only when it is absent, execute sequentially like Cursor.
+Google Antigravity is an agent-first IDE (VS Code fork, released Nov 2025 with Gemini 3). The `agy` CLI agent exposes `define_subagent` / `invoke_subagent` (same model, so `degraded:same-model`): when that tool is in your tool list, dispatch the skill's agents with it. Sub-agent spawning is NOT guaranteed, though: `agy` may or may not dispatch one (the 2026-11-30 live test saw it dispatch in some runs, run inline in others, and a headless `agy -p` turn end while waiting for one). A skill must work either way: when the tool is absent or nothing was started, run every role inline, sequentially, in the same turn, like Cursor, and never end a turn on "dispatching" or on the plan. If a dispatch does happen, use its result; never wait for one that was not started.
 
 **Install paths:** `~/.gemini/antigravity/` (skills, shared, rules, scripts)
 
@@ -371,11 +371,13 @@ STEP: Phase 1 — Code Exploration [DONE]
 
 ## User Interaction
 
-| Gate | Interactive (Claude Code) | Non-interactive (Codex App, Cursor) |
+| Gate | Interactive (Claude Code) | Non-interactive (Codex App, Cursor, Antigravity) |
 |------|---------------------------|--------------------------------------|
 | Plan/spec approval | Ask user | Proceed, annotate `[AUTO-APPROVED]` |
 | Commit | Ask user | Commit, NEVER push (except the two allowlisted skills below) |
 | Clarifying question | Ask user | Best-judgment `[AUTO-DECISION]` |
+
+**A non-interactive turn that ends is a run that ends.** Never end a turn on a plan, on "proceeding to…" or on "dispatching…": print the plan (or the dispatch note) and continue in the same turn until the skill's own completion block or a printed `BLOCKED` reason (live test 2026-11-30: two headless `agy -p` runs of `zuvo:build` stopped right after the plan and right after "Dispatching … in parallel", with the code written and nothing committed).
 
 **Hard rule:** Never push to a remote repository without explicit user confirmation, regardless of environment.
 

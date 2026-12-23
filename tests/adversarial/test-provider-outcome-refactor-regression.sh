@@ -192,7 +192,6 @@ for oc12_mode in --multi --single; do
 done
 
 # ─── Old lane names in history (hl_load): defect caught below — a renamed lane loses its cooldown history ───
-LN_NOW=$(date +%s)
 ln_hf() { printf '%s/health.tsv' "$(home_for "$1")"; }
 # ln_write <case> — one review over two mock lanes (one alone is the single-provider refusal): a ledger write,
 # which rewrites every row of the ledger. Output is appended to $OUTCOME_HOME/<case>.log; a driver that exits

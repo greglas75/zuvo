@@ -858,18 +858,49 @@ expect_eq "5c (4) the WARN quotes the first non-empty stderr line" \
 # (5) Exclusion is a per-lane FLAG, not the unlink: a stub whose result file cannot be removed (the
 # user-immutable flag; rm fails with EPERM) stays excluded — nowhere in the output, the counts or the
 # tally — and the failed rm does not end the run (it used to, under set -e).
+# Linux lacks chflags. Deny directory writes just for the real unlink and
+# restore them before the driver builds its JSON. Record the kernel refusal
+# separately so a missing file or an unused fixture cannot pass the test.
+pin_kind=darwin
 if ! command -v chflags >/dev/null 2>&1; then
-  skip_case "5c (5), a result file rm cannot remove," "chflags is not available on this machine (the user-immutable flag the case pins a file with)"
+  pin_kind=directory
+  fd_mock mock-pinned "test -s" "Please run login"
+  cat > "$MOCK_BIN/rm" <<'PIN'
+#!/bin/sh
+case "$#" in
+  3) if [ "$1" = -f ] && [ "$2" = -- ] && [ "$3" = "$(cat "$PIN_TARGET" 2>/dev/null)" ]; then
+       parent=${3%/*}
+       chmod u-w "$parent" || exit 1
+       trap 'chmod u+w "$parent"' EXIT
+       /bin/rm "$@"
+       rc=$?
+       if [ "$rc" -ne 0 ] && [ -s "$3" ]; then printf '%s\n' "$rc" > "$PIN_DENIED"; fi
+       exit "$rc"
+     fi ;;
+esac
+exec /bin/rm "$@"
+PIN
+  chmod +x "$MOCK_BIN/rm"
+fi
+if [ "$pin_kind" = directory ] && [ "$(id -u)" = 0 ]; then
+  skip_case "5c (5), a result file rm cannot remove," "root can unlink files from read-only directories"
 else
   rm -f "$T"/fd.mock-*
-  ALONE_ENV=(ZUVO_RUN_ID=golden-5c-pinned)
+  ALONE_ENV=(ZUVO_RUN_ID=golden-5c-pinned "PIN_TARGET=$T/fd.mock-pinned" "PIN_DENIED=$T/pin-denied")
   rc=0; alone_run alone-pinned "mock-ok mock-pinned" --json || rc=$?
   ALONE_ENV=()
   _pf="$(cat "$T/fd.mock-pinned" 2>/dev/null)"
-  if [ -n "$_pf" ]; then ok "5c premise: mock-pinned made its own result file immutable"
-  else bad "5c premise: mock-pinned could not find/pin its result file (no /proc, no lsof?) — case (5) proves nothing"; fi
-  # The driver cannot delete its temp dir around a pinned file (mktemp's default dir may lie outside $T).
-  [ -z "$_pf" ] || { chflags nouchg "$_pf" 2>/dev/null; rm -rf "${_pf%/*}"; }
+  if [ "$pin_kind" = directory ]; then
+    rm -f "$MOCK_BIN/rm"
+    if [ -s "$T/pin-denied" ]; then ok "5c premise: the OS refused to unlink the result"
+    else bad "5c premise: the protected result was never refused by rm"; fi
+  elif [ -n "$_pf" ]; then
+    ok "5c premise: mock-pinned made its own result file immutable"
+    chflags nouchg "$_pf" 2>/dev/null
+    rm -rf "${_pf%/*}"
+  else
+    bad "5c premise: mock-pinned could not find or pin its result file"
+  fi
   expect_eq "5c (5) a stub whose result file cannot be removed, beside a real review: exit 0" "0" "$rc"
   _oc="$(jq -r '.provider_outcomes // empty' "$T/alone-pinned.out" 2>/dev/null)"
   expect_has "5c (5) …the stub is excluded (unverified)" "mock-pinned:unverified" "$_oc"

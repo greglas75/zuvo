@@ -212,7 +212,7 @@ NAMED fields; it BUILDS the canonical 17-column line, self-resolves DATE
 (`date -u`) / PROJECT (`basename` of the git root, ignoring any inherited
 `$PROJECT`) / SHA7, validates every enum, rejects TAB/newline/future-date,
 appends to **both** retros.log and retros.md, and is idempotent per
-skill+project+SHA7. Drift is impossible because the agent never formats the line.
+skill+project+SHA7+content (identical retry = no-op). Drift is impossible because the agent never formats the line.
 (2026-05-29 fix: hand-built `echo >> retros.log` lines drifted to NF==1 prose /
 `skill=review` key=value, which the `append-runlog` `NF==17 && $2==skill` gate
 could never match → 12 execute runs left zero telemetry; the 2026-05-28
@@ -249,7 +249,7 @@ RETRO_EOF
 rm -f "$RETRO_MD_BLOCK"
 ```
 
-Exit 0 = appended (or idempotent no-op if this run's retro already exists);
+Exit 0 = appended (or idempotent no-op if this exact retro already exists);
 exit 2 = a field failed validation (the per-field error tells you what to fix);
 exit 3 = lock busy (retry). The wrapper handles header creation and markdown coupling — there is nothing else to run for retros. `ran:unknown` (fields 14-15) is accepted for fleet import only; a skill never passes it.
 

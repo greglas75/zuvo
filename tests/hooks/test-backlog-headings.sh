@@ -2880,13 +2880,13 @@ fam_n="$(printf '%s\n' "$FAMILY" | grep -c .)"
 # it" and "the derivation covers its spelling" are two different facts, and a derivation that silently
 # stops matching a spelling is a coverage hole created by a rename rather than by an edit.
 for hy in "$GROOM_PY" "$CENSUS_PY"; do
-  if printf '%s\n' "$FAMILY" | grep -qxF "$hy"; then
+  if grep -qxF -- "$hy" <<< "$FAMILY"; then
     ok "(H19c) $(basename "$hy") is IN the derived family — the hyphen-named spelling is covered by the glob, not by a hardcode"
   else
     no "(H19c) $(basename "$hy") is NOT in the derived family — a hyphen-named entry point is invisible to the pin guard in all four dimensions, which is exactly the hole the \`backlog-*.py\` glob was added to close"
   fi
 done
-if printf '%s\n' "$FAMILY" | grep -qxF "$IO_MOD"; then
+if grep -qxF -- "$IO_MOD" <<< "$FAMILY"; then
   ok "(H19c) zuvo_backlog_io.py is IN the derived family — it imports the parser, so the guard scans it by existing"
 else
   no "(H19c) zuvo_backlog_io.py is NOT in the derived family ($FAMILY) — it no longer matches '^import zuvo_backlog_parse', so an iter_entries call added to the io layer would go unscanned in all four dimensions; either restore the import or widen the derivation AND add an explicit per-file expectation below"

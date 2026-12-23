@@ -20,11 +20,14 @@ import sys
 from importlib import util as _importlib_util
 
 # A model label read from the verdict files may still carry an old lane name; the lane table (loaded by path,
-# so no same-named module shadows it) maps it to the current one. Without the table the run stops, rather than count one lane twice.
+# so no same-named module shadows it) maps it to the current one. Stop if the table is unavailable
+# to avoid counting one lane twice.
 for _cand in (os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "zuvo-home", "zuvo_lanes.py"),
               os.path.expanduser("~/.zuvo/zuvo_lanes.py")):
     if os.path.isfile(_cand):
         _spec = _importlib_util.spec_from_file_location("zuvo_lanes", _cand)
+        if _spec is None or _spec.loader is None:
+            sys.exit("ERROR: cannot load zuvo_lanes.py — reinstall (./scripts/install.sh)")
         lanes = _importlib_util.module_from_spec(_spec)
         _spec.loader.exec_module(lanes)
         break
@@ -33,8 +36,11 @@ else:
 
 BENCH = os.path.expanduser(os.environ.get("BENCH_HOME", "~/.zuvo/bench"))
 PKG = os.path.join(BENCH, "judge2")
-# Canonical by construction: each name goes through the lane table, so a rename cannot drop a lane from the set.
-OTHERS = {lanes.canon(m) for m in ("cursor-agent", "gpt-terra", "gpt-5.4", "kimi", "z-ai/glm-5.3", "qwen/qwen3.8-flash")}
+# Resolve every name through the lane table so a rename cannot drop a lane from the set.
+OTHERS = {
+    lanes.canon(m)
+    for m in ("cursor-agent", "gpt-terra", "gpt-5.4", "kimi", "z-ai/glm-5.3", "qwen/qwen3.8-flash")
+}
 PACKET_SOURCES = ("VERDICT_OPUS.tsv", "VERDICT_TOPUP.tsv")
 
 # The driver wraps every CLI-lane answer in a report header/footer. A wrapped "NO ISSUES FOUND."

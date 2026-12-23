@@ -619,6 +619,20 @@ A `PASS` beside any tier below A (Tier B, or Tier C with no critical gate = 0) o
 
 If `adversarial-review` is not in PATH: `~/.zuvo/adversarial-review` (stable; the versioned cache path breaks after any release)
 
+**A short report never skips the pass (exit 5 = `no_material`; "report too short" = below the minimum word count).** The
+adversarial call is made on every audit report, clean or not. A report of one or two small files that
+found nothing (all tier A, no Q-gate at 0, no out-of-scope gap) can be under the 500-word minimum;
+`adversarial-review` then exits **5**, its message names the minimum, and no provider is called. Do not
+pad the report (extra prose, repeated tables, filler per-file narrative) to cross the minimum, do not
+re-run the call on an unchanged report, and do not skip it (a report that cites files is reviewed with `--with-cited-files`, which counts the cited files toward the minimum). Record `adversarial: below-min-words`
+(driver exit 5, citing the `REVIEW SKIPPED:` line the driver wrote into the artifact) in the report and the completion block. The gate line stays valid with that value:
+tick it as `below-min-words`, never as "ran". An exit 5 whose message names another reason is
+recorded as `adversarial: no_material (<reason>)`. A short report that carries a finding or a tier
+below A gets the evidence the reviewer needs written into it, which normally lifts it over the minimum
+honestly, and the call is re-made exactly once on the longer report; if it still exits 5, record
+`adversarial: below-min-words, findings-present` and the completion block says plainly that no
+provider reviewed the report.
+
 Wait for complete output. Verify each actionable finding against the actual source/test branches
 and artifact scope before changing scores. Record rejected false positives with source evidence;
 severity alone does not establish validity. Then, for confirmed findings:
@@ -720,7 +734,7 @@ COMPLETION GATE CHECK
 [ ] Red flag pre-scan ran on every batch
 [ ] Phantom mock detection ran: unused mocks listed
 [ ] Untested behaviours (with the defect), Removals and No-test-needed listed per file
-[ ] Adversarial review ran on audit report
+[ ] Adversarial pass recorded: `ran`, or `adversarial: below-min-words` (driver exit 5: call made, no provider called, report not padded, never ticked as ran), or `adversarial: below-min-words, findings-present`, or `adversarial: no_material (<reason>)` (exit 5 for another reason)
 [ ] Coverage registry updated: memory/coverage.md rows written, or N/A under --read-only
 [ ] Findings recorded through backlog-add (Phase 5), each B- or F-id reported or named under NOT PERSISTED (<reason>), or N/A under --read-only; the closing commit made, or none: nothing to stage, or not committed with the paths listed, or the `Backlog writes:` line printed (run by another skill)
 [ ] Report saved to zuvo/audits/
@@ -760,7 +774,7 @@ VALIDITY GATE
 
 ### Run line — VERDICT per `../../shared/includes/audit-postamble.md` §1, closing order §2
 
-A file with Q7, Q11, Q13, Q15 or Q17 = 0 trips that critical gate (§1 row 1), and `<N-critical>` counts those failures. A per-file `Tier: INCOMPLETE` is not a run verdict.
+A file with Q7, Q11, Q13, Q15 or Q17 = 0 trips that critical gate (§1 row 1), and `<N-critical>` counts those failures. A per-file `Tier: INCOMPLETE` is not a run verdict. An AUTO TIER-D file is reported in the SHORT format, which scores no Q: its line reads `Critical gate: not evaluated (SHORT)`, so the bare line trips nothing and certifies nothing, and the report never writes `Critical gate: none` or PASS for it. A SHORT file that lists a gate as seen at 0 (the `; seen at 0 ...` suffix, with `path:line`) has evidence for that gate: it trips it like any FULL-format failure, counts toward `<N-critical>`, and §1 computes the verdict over those tripped gates and the scored FULL-format files. A line that reads `none` or PASS is a prompt violation: treat the file as `not evaluated (SHORT)` and do not count it as a held gate.
 
 Append via the retro-gated wrapper, never `>> runs.log`:
 

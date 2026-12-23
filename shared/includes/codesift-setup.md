@@ -205,6 +205,8 @@ Before issuing the ToolSearch, run `analyze_project()` ONCE. It returns:
 }
 ```
 
+**Profile file.** If `analyze_project()` wrote `.zuvo/project-profile.json` into the repository, move it to `$ZUVO_DIR/project-profile.json` (`report-output-location.md`, which resolves `ZUVO_DIR`; `mkdir -p` it first; `hooks/session-start` reads that path first) and remove the `.zuvo/` directory if it is empty. Do it after the run's last `analyze_project()` call. A hidden `.zuvo/` left in the repo root shows up as an untracked path after every run (5 of 8 Gemini live-test runs). Never stage it.
+
 ### Match `by_stack` keys against detected stack
 
 For each key in the calling skill's `codesift_tools.by_stack`, include its tool group if ANY of the following match:

@@ -38,7 +38,7 @@ write_artifact() {
   # a deliberate --single, everyone-else-excluded, or three providers dying quietly; a gate that
   # cannot tell them apart treats a collapsed review as a passing one.
   local single_note=""
-  if [[ "$PROVIDER_COUNT" -le 1 ]]; then
+  if [[ -z "${REVIEW_SKIPPED:-}" && "$PROVIDER_COUNT" -le 1 ]]; then
     if [[ "$MULTI_MODE" == "single" || "$MULTI_MODE" == "rotate" ]]; then
       single_note="by design (--${MULTI_MODE})"
     elif [[ "$ATTEMPTED_COUNT" -le 1 ]]; then
@@ -54,6 +54,9 @@ write_artifact() {
     printf 'status=%s\n' "${FINAL_STATUS:-ok}"
     printf 'mode=%s\n' "$REVIEW_MODE"
     printf 'output_format=%s\n' "$OUTPUT_FORMAT"
+    # A run that reviewed NOTHING (exit 5, _ar_write_skip_record) says why in a line the DRIVER wrote — the record a
+    # caller cites for `adversarial: below-min-words`; it carries no REVIEW BY: line, so no gate reads it as a review.
+    [[ -z "${REVIEW_SKIPPED:-}" ]] || printf 'REVIEW SKIPPED: %s\n' "$REVIEW_SKIPPED"
     printf 'providers_used=%s\n' "$PROVIDERS_USED"
     printf 'provider_count=%s\n' "$PROVIDER_COUNT"
     printf 'providers_attempted=%s\n' "${ATTEMPTED_COUNT:-0}"
@@ -78,51 +81,21 @@ write_artifact() {
     # so it is recorded IN the artifact, next to the REVIEW BY: lines a gate reads — not only on a
     # stderr stream that nobody keeps.
     [[ -n "$TAMPER_NOTE" ]] && printf 'tree_modified_during_review=%s\n' "$TAMPER_NOTE"
-    # CONTENT BINDING (B-noverify-hardening #3). The pre-commit gate used to decide whether this
-    # artifact was fresh by comparing FILE MTIMES: artifact vs the newest staged path in the
-    # working tree. Those are two different things. A commit stages BLOBS from the index, and a
-    # path's working-tree mtime says nothing about what its index entry contains — stage an older
-    # file's content, or restore a mtime, and a review of entirely different bytes passes the gate.
-    # So record what was actually reviewed, by content. `build-review-patch` feeds this a
-    # `git diff HEAD` snapshot (worktree vs HEAD, plus untracked), so the reviewed bytes are the
-    # WORKING TREE — hash exactly those.
-    #
-    # Matching is on the blob-OID SET, not on path->oid pairs: a set needs no filename encoding, so
-    # paths with spaces or newlines cannot break it. Residue: content reviewed at path A and staged
-    # at path B passes. The bytes were still reviewed, and this is the best-effort layer — CI is
-    # the server-side guarantee.
-    # WHAT WAS REVIEWED, not what happens to be dirty. The first cut always enumerated the whole
-    # working tree — so under `--files <subset>` any OTHER file that was dirty at review time got
-    # its blob written into reviewed_blob=, and pre-commit-adversarial-gate.sh treats that list as
-    # a WHITELIST. Content no reviewer ever saw could then be staged and pass the content-binding
-    # gate: the exact bypass this feature exists to close, reintroduced by the recorder's scope.
-    # Reproduced with a mock provider (`--files A.txt`, B.txt dirty → both blobs recorded).
-    #
-    # So when the caller named the files, record those. Only the stdin/whole-diff path — where the
-    # input genuinely IS the working-tree diff — falls back to enumerating the tree.
-    if _zar_top="$(git rev-parse --show-toplevel 2>/dev/null)"; then
-      _zar_paths=()
-      # Files mode records ONLY what reached the providers: COLLECTED_BLOBS, the ids collect_files_input
-      # took of the bytes it put into the input — never the tree-walk below, even if that list came out
-      # empty (an empty list claims nothing, a tree walk would claim files no provider was shown), and never
-      # the named files hashed again now (an edit made during the review would be recorded as reviewed).
-      if [[ "${INPUT_MODE:-}" == "files" ]]; then
-        while IFS= read -r _zar_oid; do
-          [[ -n "$_zar_oid" ]] && printf 'reviewed_blob=%s\n' "$_zar_oid"
-        done <<< "$COLLECTED_BLOBS"
-      else
-      while IFS= read -r -d '' _zar_p; do
-        [[ -n "$_zar_p" && -f "$_zar_top/$_zar_p" ]] && _zar_paths+=("$_zar_top/$_zar_p")
-      done < <( { git -C "$_zar_top" -c core.quotePath=false diff HEAD --name-only -z --diff-filter=ACMR 2>/dev/null
-                  git -C "$_zar_top" -c core.quotePath=false ls-files --others --exclude-standard -z 2>/dev/null; } )
-      fi
-      if [[ "${#_zar_paths[@]}" -gt 0 ]]; then
-        # One call for all paths — N forks on a large changeset would show up as review latency.
-        git hash-object -- "${_zar_paths[@]}" 2>/dev/null \
-          | while IFS= read -r _zar_oid; do
-              [[ -n "$_zar_oid" ]] && printf 'reviewed_blob=%s\n' "$_zar_oid"
-            done
-      fi
+    # The proof describes this normalized input, including when no working-tree
+    # blob matches it. A later edit or another dirty file cannot extend its scope.
+    local _zar_oid
+    _zar_oid="$(printf '%s\n' "$INPUT" | git hash-object --stdin 2>/dev/null)" || _zar_oid=unavailable
+    printf 'review_input_oid=%s\n' "$_zar_oid"
+    if [[ -z "${REVIEW_SKIPPED:-}" && "${FINAL_STATUS:-}" =~ ^(ok|partial)$ && "$PROVIDER_COUNT" -gt 0 && -n "$PROVIDERS_USED" &&
+          "${INPUT_TRUNCATED:-false}" == false && -z "${INPUT_OMITTED:-}" ]]; then
+      while IFS= read -r _zar_oid; do
+        [[ -n "$_zar_oid" ]] && printf 'reviewed_blob=%s\n' "$_zar_oid"
+      done <<< "${COLLECTED_BLOBS:-}"
+    fi
+    # --with-cited-files: the files appended as CONTEXT (not reviewed as such, so never a reviewed_blob=).
+    if [[ -n "${CITED_FILES:-}" ]]; then
+      printf 'context_files=%s\n' "$(printf '%s\n' "$CITED_FILES" | grep -c .)"
+      printf '%s\n' "$CITED_FILES" | sed 's/^/context_file=/'
     fi
     printf 'input_chars=%s\n' "${#INPUT}"
     printf 'input_chars_original=%s\n' "${ORIG_CHARS:-${#INPUT}}"
@@ -140,7 +113,8 @@ write_artifact() {
     printf 'count_status=%s\n' "${COUNT_STATUS:-unavailable}"
     printf 'known_findings_supplied=%s\n' "$(printf '%s' "$KNOWN_FINDINGS" | grep -c . || true)"
     printf -- '---\n'
-    printf '%s\n' "$final_output"
+    # A quoted pass in a provider response must remain in the body.
+    printf '%s\n' "$final_output" | sed 's/^=== APPENDED PASS /> &/'
   } > "$tmp_out"
 
   if [[ "$APPEND_ARTIFACT" == true ]]; then

@@ -445,6 +445,52 @@ else
   fi
 fi
 
+# ══ Phase 1 record on single-agent hosts (D5) ═══════════════════════════════
+# Regression: Codex Sol skipped the Architect / Tech Lead / QA pass ("condensed at the
+# user's request") because a host without dispatch had no concrete inline path. The skill
+# must (1) name the three allowed `**phase1:**` values, (2) carry the field in the plan
+# header template, (3) check it in the completion gate, (4) give the inline path its three
+# labelled sections, and (5) forbid writing a plan without the record.
+echo "---- phase1 record (D5) ----"
+P1_PHASE="$(awk '/^## Phase 1: Architecture Analysis/{f=1;next} f && /^## /{exit} f{print}' "$FILE")"
+P1_TMPL="$(awk '/^### Plan Document Structure/{s=1} s && /^```markdown/{f=1;next} f && (/^## Architecture Summary/ || /^```$/){exit} f{print}' "$FILE")"
+for tok in '`dispatched`' '`inline`' '`light-mode(<criteria>)`' '`### Architect`' '`### Tech Lead`' '`### QA`' 'no `**phase1:**` record, no final plan' 'Phase 1: files read'; do
+  # `case`, not `printf | grep -q`: the section is ~11 KB and `grep -q` exits on the first hit; on a loaded
+  # farm host (pipe buffers shrunk to 4 KB) printf then dies of SIGPIPE and, under pipefail, every
+  # token read as missing (full run 1797915917-30606-17794).
+  case "$P1_PHASE" in *"$tok"*) tok_found=1 ;; *) tok_found=0 ;; esac
+  if [ "$tok_found" = 1 ]; then
+    pass "(P1-a) Phase 1 section carries [$tok]"
+  else
+    bad "(P1-a) Phase 1 section is missing [$tok] — a host without dispatch has no inline path"
+  fi
+done
+if printf '%s\n' "$P1_TMPL" | grep -q '^\*\*phase1:\*\* \['; then
+  pass "(P1-b) plan header template has a **phase1:** line"
+else
+  bad "(P1-b) plan header template has no **phase1:** line"
+fi
+if printf '%s\n' "$GATE" | grep -qF '`**phase1:** dispatched | inline | light-mode(<criteria>)`'; then
+  pass "(P1-c) Completion Gate Check requires the **phase1:** record"
+else
+  bad "(P1-c) Completion Gate Check does not require the **phase1:** record"
+fi
+
+if grep -qF 'a missing record is a FAIL (Phase 1 was skipped)' "$ROOT/skills/plan/agents/plan-reviewer.md"; then
+  pass "(P1-d) plan-reviewer fails a plan with no **phase1:** record"
+else
+  bad "(P1-d) plan-reviewer has no **phase1:** check — a skipped Phase 1 reaches Reviewed unchallenged"
+fi
+
+# Regression: a voided light mode was routed to `inline` unconditionally, which the reviewer
+# fails on a host that may dispatch and which has no legal blocker.
+case "$P1_PHASE" in *'light mode is void: pick `dispatched` or `inline` as the table says'*) p1e_found=1 ;; *) p1e_found=0 ;; esac
+if [ "$p1e_found" = 1 ]; then
+  pass "(P1-e) a voided light mode returns to the normal Phase 1 choice, not straight to inline"
+else
+  bad "(P1-e) voided light mode has no route back to dispatched/inline-with-blocker"
+fi
+
 echo "----"
 if [ "$fail" -eq 0 ]; then
   echo "ALL PASSED"

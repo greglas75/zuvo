@@ -356,3 +356,16 @@ for flag in blind-audit adversarial; do
     assert_exit_code 0 "$?" "--$flag=$c accepted"
   done <<< "$listed"
 done
+
+# ─── idempotency is per CONTENT, not per skill+project+sha7 alone ────────────────────────────────
+# Defect caught (live test 2026-11-29, debug d4): a first retro with a wrong --adversarial value was
+# "reused" by the second call at the same sha7, so the wrong value could not be corrected; and two
+# runs of one skill on an unchanged HEAD collapsed into one row.
+start_test "append-retro: an identical retry is a no-op, a corrected value is appended"
+Z=$(_z)
+run_retro "$Z" --adversarial=clean "--date=2026-05-29T00:00:00Z"
+run_retro "$Z" --adversarial=clean "--date=2026-05-29T00:05:00Z"
+assert_eq 1 "$(grep -c '^RETRO:' "$Z/retros.log")" "same fields, later date: still one row"
+run_retro "$Z" --adversarial=2findings "--date=2026-05-29T00:06:00Z"
+assert_eq 2 "$(grep -c '^RETRO:' "$Z/retros.log")" "a differing --adversarial at the same sha7 is appended"
+assert_contains "$(tail -1 "$Z/retros.log")" "2findings" "and the corrected value is the last row"

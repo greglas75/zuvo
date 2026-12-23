@@ -136,6 +136,23 @@ If the wrapper script does not exist on the host (e.g., Codex CLI / Cursor witho
 
 **Strong-signal match (2026-05-18 retro-checkpoint).** The gate is satisfied **only by a full retro** (canonical predicate in `retrospective.md`: `^RETRO:` AND field-5 ∉ {abandoned,context-out,partial-recovery}) for the **same skill + exact project** AND for **this run window** (retro `SHA7` == HEAD, or retro timestamp ≥ the run line's DATE). A stale retro or a checkpoint stub does NOT satisfy a fresh completed run. Documented relax: `ZUVO_MATCH_LOOSE=1` (any matching full retro, any date — audited). `ZUVO_SKIP_RETRO_GATE=1` still bypasses, but now also appends a rotated, parseable `SKIP:` line to `$ZUVO_HOME/skip-retro-gate.log` (consumed by `zuvo:context-audit`). The runs.log/skip-log append is serialized by a portable mkdir-lock; on lock-busy the wrapper exits non-zero (`runs.log NOT appended; retry`) — never a silent drop, never an indefinite hang. State dir is `ZUVO_HOME` (default `$HOME/.zuvo`); `ZUVO_BIN` resolves helper executables independently.
 
+### Order relative to the run's last commit (SHA7 trap, live test 2026-11-29)
+
+The retro's SHA7 is the HEAD at the moment it is written, and `append-runlog` matches the retro to
+the run line by that SHA7 or by timestamp. Two rules keep that from forcing a second retro:
+
+1. **Make the run's last commit FIRST** (the closing backlog commit, the fix commit), then write the
+   retro, then print the run line. A skill that commits after its retro must not write another
+   retro for the same run.
+2. If a commit still lands between retro and run line, `append-runlog` accepts a retro whose SHA7 is
+   an ancestor of HEAD and was written within `ZUVO_RETRO_AFTER_COMMIT_SEC` (default 1800) of that
+   commit. An older retro (an earlier run) fails the time bound and is still refused, so the gate
+   keeps its meaning. Never answer `RETRO_REQUIRED` with `ZUVO_SKIP_RETRO_GATE=1` or by writing a
+   duplicate; run the retro once with the real answers.
+
+A retro written for a different executor on the same commit is not this run's retro: the writer
+appends a second row when the content differs, so each run records its own.
+
 ### Audit skill example (TASKS=`-`, NOT skipped)
 
 Audits don't produce tasks — **TASKS field must be `-`**, not omitted. Never merge TASKS into DURATION.
