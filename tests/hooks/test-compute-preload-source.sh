@@ -104,5 +104,17 @@ check 'quoted names survive multiline and stack lists without literal quotes' \
 printf '%s\n' '---' 'name: design' '---' > "$manifest"
 reject 'a pinned file under the right path cannot declare another skill' 'name' \
   "$helper" review "$project" --skill-md="$manifest"
+printf '%s\n' '---' '"name" : review' 'codesift_tools:' '  always: [index_status]' '  by_stack:' '    "react": [get_symbol]' '---' > "$manifest"
+check 'quoted stack and name keys preserve the active group' mcp__codesift__index_status,mcp__codesift__get_symbol \
+  "$helper" review "$project" --skill-md "$manifest"
+preload CODEX_THREAD_ID=test "$helper" review "$project" > "$home/trace"
+grep -Fxq "  skill_file: $(cd "$(dirname "$manifest")" && pwd -P)/SKILL.md" "$home/trace" ||
+  { echo 'FAIL trace lacks selected manifest'; fails=$((fails+1)); }
+printf '%s\n' '---' 'name: review' 'codesift_tools:' '  always: [one]' 'codesift_tools:' '  always: [two]' '---' > "$manifest"
+reject 'duplicate manifests cannot silently replace each other' 'codesift_tools' \
+  CODEX_THREAD_ID=test "$helper" review "$project"
+printf '{"plugins":{"zuvo@zuvo-marketplace":[{"installPath":"%s/active","projectPath":"~/other"}]}}\n' "$home" > "$home/.claude/plugins/installed_plugins.json"
+reject 'a different project registration cannot supply a cached manifest' 'project' \
+  CLAUDECODE=1 "$helper" review "$project"
 [ "$fails" -eq 0 ] || { echo "$fails FAILED"; exit 1; }
 echo 'ALL PASS'

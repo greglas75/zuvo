@@ -63,11 +63,17 @@ def claude_install(plugins: Path, project: Path) -> Optional[Path]:
         scope = record.get("projectPath")
         if not isinstance(root, str) or not root or (scope is not None and not isinstance(scope, str)):
             sys.exit(f"ERROR: invalid Zuvo paths in {path}")
+        install = Path(root).expanduser()
+        if not install.is_absolute() or (scope and not Path(scope).expanduser().is_absolute()):
+            sys.exit(f"ERROR: relative Zuvo path in {path}. Pass --skill-md.")
         key = Path(scope).expanduser().resolve() if scope else None
-        roots.setdefault(key, Path(root).expanduser())
+        if roots.setdefault(key, install) != install:
+            sys.exit(f"ERROR: ambiguous Zuvo installation in {path}. Pass --skill-md.")
     for directory in (project, *project.parents):
         if directory in roots:
             return roots[directory]
+    if roots and None not in roots:
+        sys.exit("ERROR: no Zuvo registration for this project. Pass --skill-md.")
     return roots.get(None)
 
 
@@ -82,11 +88,11 @@ def find_skill_md(skill_name: str, project: Path, explicit: Optional[str] = None
 
     env = os.environ
     relative = Path("skills") / skill_name / "SKILL.md"
-    codex = Path(env.get("CODEX_HOME") or Path.home() / ".codex") / relative
+    codex = Path(env.get("CODEX_HOME") or Path.home() / ".codex").expanduser() / relative
     # A plugin root selects a concrete installation. For nested clients the
     # caller can remove any ambiguity by pinning the skill file.
     if env.get("CLAUDE_PLUGIN_ROOT"):
-        return require_file(Path(env["CLAUDE_PLUGIN_ROOT"]) / relative)
+        return require_file(Path(env["CLAUDE_PLUGIN_ROOT"]).expanduser() / relative)
     claude = env.get("CLAUDECODE") == "1"
     sandbox = env.get("CODEX_SANDBOX", "").lower() not in ("", "0", "false")
     if env.get("CODEX_THREAD_ID") or (not claude and (
@@ -96,14 +102,20 @@ def find_skill_md(skill_name: str, project: Path, explicit: Optional[str] = None
     )):
         return require_file(codex)
 
-    plugins = Path(env.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "plugins"
+    plugins = Path(env.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude").expanduser() / "plugins"
     root = claude_install(plugins, project)
     if root:
         return require_file(root / relative)
     cache = plugins / "cache/zuvo-marketplace/zuvo"
     # Keep the old lookup for cache-only installations without a registry.
-    versions = (d for d in cache.glob("*") if d.is_dir())
-    for version in sorted(versions, key=lambda d: d.stat().st_mtime, reverse=True):
+    versions = []
+    for directory in cache.glob("*"):
+        try:
+            if directory.is_dir():
+                versions.append((directory.stat().st_mtime, directory))
+        except FileNotFoundError:
+            continue  # A concurrent plugin update removed this version.
+    for _, version in sorted(versions, reverse=True):
         if (version / relative).is_file():
             return version / relative
     if not claude and codex.is_file():
@@ -120,7 +132,10 @@ def require_file(path: Path) -> Path:
 # ----- frontmatter parsing (minimal YAML, no external deps) ----------------
 
 def read_frontmatter(skill_md: Path) -> str:
-    text = skill_md.read_text(encoding="utf-8-sig")
+    try:
+        text = skill_md.read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeError):
+        sys.exit(f"ERROR: cannot read UTF-8 frontmatter from {skill_md}")
     if not text.startswith("---\n"):
         sys.exit(f"ERROR: {skill_md} has no YAML frontmatter")
     end = text.find("\n---\n", 4)
@@ -146,7 +161,8 @@ def tool_name(value: str) -> str:
 def inline_tools(value: str) -> list[str]:
     if not value.endswith("]"):
         sys.exit("ERROR: unterminated list in codesift_tools")
-    return [tool_name(tool) for tool in value[1:-1].split(",") if tool.strip()]
+    inner = value[1:-1].strip()
+    return [tool_name(tool) for tool in inner.removesuffix(",").split(",")] if inner else []
 
 
 def manifest_lines(fm: str) -> list[str]:
@@ -161,9 +177,11 @@ def manifest_lines(fm: str) -> list[str]:
         if not line[0].isspace():
             inside = bool(re.fullmatch(r"""(['"]?)codesift_tools\1\s*:.*""", line))
             if inside:
+                if lines or line.partition(":")[2].strip():
+                    sys.exit("ERROR: duplicate or unsupported codesift_tools declaration")
                 lines.append("codesift_tools:")
-            elif lines:
-                break
+            elif pending:
+                sys.exit("ERROR: unterminated list in codesift_tools")
             continue
         if inside:
             line = pending + " " + line.strip() if pending else line
@@ -223,9 +241,11 @@ def parse_codesift_tools(fm: str) -> ToolManifest:
         if in_by_stack and indent == 4:
             # `key: [tool, tool]` or `key:` (list follows)
             if ":" not in stripped:
-                continue
+                sys.exit("ERROR: invalid codesift_tools.by_stack entry")
             key_part, _, val_part = stripped.partition(":")
-            key = key_part.strip()
+            key = key_part.strip().strip("'\"")
+            if not key or key in out["by_stack"]:
+                sys.exit("ERROR: invalid or duplicate codesift_tools.by_stack key")
             val_part = val_part.strip().split("#", 1)[0].strip()
             if val_part.startswith("[") and val_part.endswith("]"):
                 out["by_stack"][key] = inline_tools(val_part)
@@ -454,12 +474,13 @@ def match_groups(by_stack: dict, sig: dict) -> list[tuple[str, str, list[str]]]:
 
 # ----- output --------------------------------------------------------------
 
-def emit(skill: str, project: Path, ct: dict, sig: dict, matched: list):
+def emit(skill: str, project: Path, ct: dict, sig: dict, matched: list, skill_md: Path):
     always = ct["always"]
     by_stack = ct["by_stack"]
     skipped_keys = sorted(set(by_stack.keys()) - {k for k, _, _ in matched})
     print("[CodeSift matching trace]")
     print(f"  skill: {skill}")
+    print(f"  skill_file: {skill_md.resolve()}")
     print(f"  project: {project}")
     print("  analyze_project (best-effort from filesystem):")
     print(f"    language={sig['language']} framework={sig['framework']} "
@@ -555,8 +576,8 @@ def main():
     skill_md = find_skill_md(skill, project, explicit)
     fm = read_frontmatter(skill_md)
     if explicit is not None:
-        name = next((line.partition(":")[2] for line in fm.splitlines() if line.startswith("name:")), "")
-        if name.partition("#")[0].strip().strip("'\"") != skill:
+        names = re.findall(r"""^(?:name|'name'|"name")[ \t]*:([^\n#]*)""", fm, re.MULTILINE)
+        if len(names) != 1 or names[0].strip().strip("'\"") != skill:
             sys.exit(f"ERROR: expected skill name {skill} in {skill_md}")
     ct = parse_codesift_tools(fm)
     if not ct["always"] and not any(ct["by_stack"].values()):
@@ -565,7 +586,7 @@ def main():
     if lang:
         apply_lang(sig, lang)
     matched = match_groups(ct["by_stack"], sig)
-    emit(skill, project, ct, sig, matched)
+    emit(skill, project, ct, sig, matched, skill_md)
 
 
 if __name__ == "__main__":
