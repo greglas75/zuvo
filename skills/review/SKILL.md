@@ -652,6 +652,7 @@ Each agent receives: diff, tech stack, change intent, PRECOMPUTED_DATA, PROJECT_
 
 ### Result Merging (after agents complete)
 
+0. Run the HEAD check (Working-Tree Staleness Check below)
 1. Collect BEHAV-N, STRUCT-N, and CQ findings
 2. Deduplicate -- same file:line + same issue = keep the one with more evidence
 3. Renumber sequentially as R-1, R-2, R-3...
@@ -686,6 +687,8 @@ Issues NOT introduced by the current diff: always report critical CQ gate violat
 **Scope fence (severity).** A defect on lines this diff did not add or change (code moved or extracted verbatim counts as unchanged) is PRE-EXISTING: tier NIT whatever its gate or source (this overrides the CQ critical-gate and Adversarial CRITICAL bypasses), listed in its own "Pre-existing (outside changed lines)" block with its true severity named, recorded as Backlog Persistence says (drive-by-tagged ones; the rest are only reported), never fixed — not even by `fix` — and so outside the localized-deferral gate (a latent `formatCents` bug carried into an extracted function was once rated MUST-FIX). The exception is a defect the diff CAUSED (broken caller, consumer of a removed export), which is in scope. Findings scored RECORD (confidence below the fix threshold) are recorded, never fixed.
 
 ### Working-Tree Staleness Check
+
+**HEAD check (every scope).** Print `HEAD_SEEN=<sha>` (`git rev-parse HEAD`) when the scope is resolved, and again after the run's own commits, once you have checked that they start on the previous value. Compare HEAD with it before Result Merging and before Report Persistence. A difference means another session committed: print `[HEAD-MOVED] <seen7>..<head7>` (`git rev-parse --short=7`) and follow item 2 of "Two ways HEAD moves after a review".
 
 When reviewing a commit range rather than the current working tree, verify that HEAD has not already changed a file after `REVIEWED_THROUGH` before reporting a finding against it:
 
@@ -970,7 +973,7 @@ filename. So finish ALL commits first — including any late CQ/complexity clean
 write the report and the retro, then — once the Validity Gate is not INCOMPLETE — the artifact and the tags. The one exception is the closing commit
 for `backlog-add`'s writes: it holds only `memory/` and `knowledge/` paths, which the pipeline gate classes as
 non-production (`pg_is_production`: `*.md`, `memory/findings/*.jsonl`, `knowledge/*.jsonl`), so it leaves the
-`Verified-against:` stamp and the `<head7>` artifact valid. If any other commit lands after persistence,
+`Verified-against:` stamp and the `<head7>` artifact valid. If this run makes any other commit after persistence,
 the stamp and the `<head7>` are stale: re-stamp and rewrite the artifact for the new head rather
 than shipping a report the verifier will reject. Do the final complexity/structure checks
 *before* this section, not after it.
@@ -982,10 +985,18 @@ than shipping a report the verifier will reject. Do the final complexity/structu
    fix as usual but write the report, artifact and tags **after ship's release commit**, keyed on it
    (ask ship for the post-commit SHA rather than reading HEAD).
 
-2. **Another session commits into the branch while the review runs.** Freeze the range: record
-   `REVIEWED_THROUGH` once, before the first gate, and review that SHA. When HEAD has moved by
-   persistence time, either re-run the gates over the tail and widen the range, or write the artifact
-   for the frozen range and state the uncovered commits in it. **Do not silently widen to HEAD:** the
+2. **Another session commits into the branch while the review runs** (the HEAD check). Freeze the range:
+   `REVIEWED_THROUGH` stays the SHA recorded before the first gate, or this run's last fix commit. Two
+   SHAs then differ on purpose, as they do for a range that never ended at HEAD:
+   - `Verified-against:` names the current HEAD, because `verify-audit` resolves citations in the current
+     tree. First re-read, at HEAD, every finding in a file `git diff --name-only "$REVIEWED_THROUGH" HEAD`
+     lists: correct its line, or drop it as `[ALREADY-PATCHED]`.
+   - The artifact name, its `range:` and the tags end at `REVIEWED_THROUGH`; the report lists the later
+     commits under `Uncovered commits:`.
+   - A foreign commit INSIDE the range (below a fix commit) needs the gates and an adversarial pass over
+     the files it changed; without them those files are not in `files:`.
+
+   To cover the later commits, re-run the gates over them and widen the range. **Do not silently widen to HEAD:** the
    sub-agents never saw those commits, and `files:` would claim coverage nobody has.
 
 Whichever applies, the artifact must describe what was reviewed, not what happens to be at HEAD

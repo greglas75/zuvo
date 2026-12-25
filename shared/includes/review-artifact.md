@@ -16,8 +16,10 @@ a review of files X never grants coverage to unrelated files Y.
 memory/reviews/<base7>..<head7>-<slug>.md
 ```
 
-- `<base7>` — short (7-char) SHA of the **merge-base with the default branch** (range start)
-- `<head7>` — short (7-char) SHA of `HEAD` at completion (range end)
+- `<base7>` — 7-char SHA (`git rev-parse --short=7`) where the reviewed range starts: the **merge-base with the
+  default branch** for a branch review, the named start for an explicit range (`A..B`, `HEAD~N`)
+- `<head7>` — 7-char SHA of the last commit **reviewed**: `HEAD` at completion, unless the range ended earlier or
+  another session committed during the review (review SKILL "Two ways HEAD moves after a review")
 - `<slug>`  — kebab-case feature / scope slug
 
 **Where `memory/reviews/` is.** The checkout's own, when it has a `memory/` directory. A linked
@@ -33,9 +35,10 @@ from any checkout of the repo):
 ```bash
 repo_root=$(git rev-parse --show-toplevel)
 default_branch=$(git -C "$repo_root" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's@^origin/@@' || echo main)
-base=$(git -C "$repo_root" merge-base HEAD "$default_branch" 2>/dev/null || git -C "$repo_root" rev-parse HEAD)
-head=$(git -C "$repo_root" rev-parse HEAD)
-base7=$(git -C "$repo_root" rev-parse --short "$base"); head7=$(git -C "$repo_root" rev-parse --short "$head")
+# REVIEWED_FROM / REVIEWED_THROUGH: the reviewed range, when it is not merge-base..HEAD
+base=${REVIEWED_FROM:-$(git -C "$repo_root" merge-base HEAD "$default_branch" 2>/dev/null || git -C "$repo_root" rev-parse HEAD)}
+head=${REVIEWED_THROUGH:-$(git -C "$repo_root" rev-parse HEAD)}
+base7=$(git -C "$repo_root" rev-parse --short=7 "$base"); head7=$(git -C "$repo_root" rev-parse --short=7 "$head")
 reviews="$repo_root/memory/reviews"
 if [ ! -d "$repo_root/memory" ]; then   # a linked worktree with no memory/: the main checkout's
   main=$(git -C "$repo_root" worktree list --porcelain | sed -n '1s/^worktree //p')
