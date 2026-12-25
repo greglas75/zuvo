@@ -478,6 +478,12 @@ MODEL INVENTORY
 
 ## Phase 2: Code-Level Analysis (DB1-DB13)
 
+**MongoDB engine:** the SQL-only tools (`sql_audit`, `migration_lint`, `trace_query`, `search_columns`) see no
+collections, so their empty result is "not applicable", never a pass. Instead: DB2 lists every
+`createIndex`/`createIndexes`/`createCollectionIndex` call in code, scripts and runbooks before reporting a
+missing index (with `autoIndex`/`synchronize` off, schema index decorators build nothing); DB12 takes its PII
+field inventory from the schemas and entities; DB3 also flags arrays that grow without bound (`$push`).
+
 ### 2.0 CodeSift Pre-Scan
 
 Before dispatching agents or running manual analysis, run these automated checks when CodeSift is available. They replace ~20 manual Grep calls and provide TOOL-VERIFIED findings.
@@ -731,9 +737,17 @@ without `take`, `$transaction` with long-running operations.
 | SQL injection | All queries parameterized, no string concatenation | `$queryRawUnsafe` or string-built SQL | CRITICAL |
 | Least privilege | Application user has minimal permissions | App connects as superuser | HIGH |
 | Connection encryption | SSL/TLS required in connection string | Plaintext database connection | HIGH |
-| Sensitive data | PII encrypted at rest, column-level encryption for secrets | Plaintext passwords or tokens in DB | CRITICAL |
+| Sensitive data | Passwords and tokens hashed or column-encrypted; PII encrypted at rest (disk or column) | Plaintext at rest (see the gate) | CRITICAL |
 
-Critical gate: SQL injection → triggers FAIL. The gate fires on that FINDING; a DB12 score of 0 also fires it but is not required.
+Critical gate (the one definition; 4.4 refers here): injection (SQL built from request data, or on MongoDB a
+request value reaching a filter as an operator object or `$where`), or **plaintext at rest**, means:
+
+- passwords or tokens the code writes unhashed and unencrypted (disk encryption does not clear this), or
+- PII with evidence of neither disk nor column encryption at rest (storage config or schema shows it off).
+
+Encryption at rest that the repository cannot show either way is not proof of plaintext: report it HIGH,
+"unverified on host", with the command that would settle it. The gate fires on the FINDING; a DB12 score of
+0 also fires it but is not required.
 
 ### DB13: Migration Deployment Safety -- Weight 8, Max 8
 
@@ -883,7 +897,7 @@ Score each dimension per the rubric. Calculate weighted total.
 | DB1 | an N+1 query in a hot path |
 | DB4 | no connection pooling (PHP-FPM: a connection opened per call/loop, or a worker budget already above `max_connections` — never the mere absence of a pool) |
 | DB5 | a multi-table mutation with no transaction |
-| DB12 | SQL built by concatenation / `$queryRawUnsafe`, or plaintext credentials or PII at rest |
+| DB12 | injection, or plaintext at rest, as defined under DB12 |
 
 Any one of them overrides the overall grade to **FAIL**.
 
