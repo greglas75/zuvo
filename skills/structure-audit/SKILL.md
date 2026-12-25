@@ -312,13 +312,16 @@ config. If `vendor/bin/phpstan` exists with a dead-code extension configured, us
 **Gate:** `package.json` exists AND JS/TS stack detected. Otherwise: `N/A`.
 
 ```bash
-tr '\n' '\0' < "$CODE_DIR_LIST" | xargs -0 npx --yes dependency-cruiser \
-  --no-config --output-type err \
+tr '\n' '\0' < "$CODE_DIR_LIST" | xargs -0 npx --yes -p dependency-cruiser -p typescript@5 depcruise \
+  --no-config --output-type json \
   --do-not-follow "node_modules" \
   --exclude "^(dist|docs|coverage|\.next)"
 ```
 Feeds: SA6 (layer violations), SA8 (circular deps, orphans).
-**Verify output:** check for "modules.*cruised" or violation text. `0 modules cruised` = TOOL_EMPTY.
+**Verify output:** `summary.totalCruised` of 0, or below half of the JS/TS files in scope, = `TOOL_EMPTY`
+(use `npx --yes madge --circular --extensions ts,tsx,js,jsx`); it is never "no cycles". Print that module
+count next to every zero. Without a config no rule reports cycles: read `modules[].dependencies[]` where
+`circular` is true, and the `dependencyTypes` of each edge in its `cycle`.
 
 **PHP:** if `deptrac.yaml` exists and `vendor/bin/deptrac` is installed, run
 `vendor/bin/deptrac analyse --formatter=json --no-progress` (exit 1 = violations found, not a tool failure) for SA6 layer violations — only on a checkout the user
@@ -530,6 +533,10 @@ For each SA1-SA13:
 | SA6 = 0 | ORM in UI components, no service layer | FAIL |
 | SA7 = 0 | 3+ production files exceed 3x category limit | FAIL |
 | SA8 = 0 | Circular deps in core production modules (confirmed) | FAIL |
+
+SA8 = 0 needs a cycle whose every edge is a static runtime import. One that closes only through
+`import type` or `import()` is reported (LOW/MEDIUM) and does not trip the gate; madge reports both, so
+read the import lines before counting its cycles.
 
 Any gate = 0 means overall grade = FAIL regardless of total score.
 In LIMITED/NO-CODE mode, gates are N/A.
