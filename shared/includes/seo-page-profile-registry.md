@@ -70,7 +70,7 @@
 
 ## Gate applicability
 
-A gate a profile exempts is `N/A`, not FAIL and not PROVISIONAL (`seo-audit` Phase 4.1). Every other cell: the gate applies in full. An exempt gate's own blocking check (its row in `seo-check-registry.md`) is `N/A`: excluded from scoring, no finding.
+A gate a profile exempts is `N/A`, not FAIL and not PROVISIONAL (`seo-audit` Phase 4.1). **The table applies only to a profile the user set with an explicit `--profile` / `--content-profile <p>` flag, and the exemption is recorded in the report.** An auto-detected profile never exempts a gate: the detection is a guess, and a wrong guess must not turn a blocking FAIL into `N/A`. Every other cell: the gate applies in full. An exempt gate's own blocking check (its row in `seo-check-registry.md`) is `N/A`: excluded from scoring, no finding.
 
 | Gate | marketing | blog | ecommerce | docs | app-shell |
 |------|-----------|------|-----------|------|-----------|

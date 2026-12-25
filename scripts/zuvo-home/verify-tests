@@ -1799,7 +1799,8 @@ def mutation_infection(r, prod_file, test_files, root, cap, base, manifest_path)
     # A timeout is counted DETECTED (timeout_note), which is right while timeouts are rare and
     # caused by the mutation itself (an infinite loop). It stops being right under concurrency:
     # parallel workers contend for the same database and each other's CPU, so timeouts start being
-    # caused by the RUN, and every one of them is scored as a kill. Measured: a 17-thread run hid five survivors that way; the same file re-run
+    # caused by the RUN, and every one of them is scored as a kill. Measured: a 17-thread run hid
+    # five survivors that way; the same file re-run
     # single-threaded gave a stable 12/17. The parallel number was higher and wrong.
     #
     # The run is already scoped to one production file by --filter, so the mutant count is small

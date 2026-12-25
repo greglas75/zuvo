@@ -745,7 +745,7 @@ def defect_at(ts: str, run: str, lanes: list[str], verdict_: str) -> str:
 
 
 class LaneNames(BillTestCase):
-    """A lane is named after its model; rows written under the old name (agy, codex-5.3 ...) are the same lane."""
+    """A model and its former names (agy, codex-5.3 ...) belong to the same lane."""
 
     def table(self, flag: str, fixture: str) -> dict[str, list[str]]:
         self.write(os.path.join(self.zuvo, "bill-data", "defects.jsonl"), fixture)
@@ -799,7 +799,8 @@ class LaneNames(BillTestCase):
         self.diff("r-1")
         self.fake_exe("claude", 'cat >/dev/null; echo "{}"\n')
         _, judged_rows = zuvo_bill_judge.judge(
-            (old, "r-1", self.tmp, [{**FINDING_ROW, "id": "a.py:1:x", "file": "a.py:1", "lane": row.provider}]))
+            (old, "r-1", self.tmp,
+             [{**FINDING_ROW, "id": "a.py:1:x", "file": "a.py:1", "lane": row.provider}]))
         self.assertEqual({x["lane"] for x in judged_rows}, {"gemini"})
         fixture = defect_at(old, "r1", ["gemini"], "real") + defect_at(old, "r2", ["agy"], "real")
         self.assertEqual(self.table("--by-lane", fixture), {"gemini": ["2", "2", "2", "0", "0", "1.00"]})
@@ -810,10 +811,12 @@ class LaneNames(BillTestCase):
         import zuvo_bill_judge
         self.diff("r-1")
         self.fake_exe("claude", 'cat >/dev/null; echo "{}"\n')
-        rows = [{**FINDING_ROW, "id": "a.py:1:x", "file": "a.py:1", "lane": None},
-                {**FINDING_ROW, "id": "a.py:2:y", "file": "a.py:2", "lane": 7},
-                {k: v for k, v in FINDING_ROW.items() if k != "lane"} | {"id": "a.py:3:z", "file": "a.py:3"},
-                {**FINDING_ROW, "id": "a.py:4:w", "file": "a.py:4", "lane": "agy"}]
+        rows: list[dict[str, Any]] = [
+            {**FINDING_ROW, "id": "a.py:1:x", "file": "a.py:1", "lane": None},
+            {**FINDING_ROW, "id": "a.py:2:y", "file": "a.py:2", "lane": 7},
+            {k: v for k, v in FINDING_ROW.items() if k != "lane"} | {"id": "a.py:3:z", "file": "a.py:3"},
+            {**FINDING_ROW, "id": "a.py:4:w", "file": "a.py:4", "lane": "agy"},
+        ]
         rec, judged_rows = zuvo_bill_judge.judge((ago(hours=2), "r-1", self.tmp, rows))
         self.assertEqual([x["lane"] for x in judged_rows], ["", "7", "", "gemini"])
 

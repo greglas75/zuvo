@@ -1,6 +1,6 @@
 # Skills Reference
 
-Zuvo includes 58 skills organized into 13 categories. Each skill is invoked via the Skill tool with the `zuvo:` namespace prefix (e.g., `zuvo:review`). The skill router auto-matches your intent, so explicit invocation is optional.
+Zuvo includes 59 skills organized into 13 categories. Each skill is invoked via the Skill tool with the `zuvo:` namespace prefix (e.g., `zuvo:review`). The skill router auto-matches your intent, so explicit invocation is optional.
 
 ---
 
@@ -82,6 +82,7 @@ Scoped task execution for common development work.
 |-------|-------------|-------------|-----------|
 | `zuvo:design` | Intent-first UI design with traceable decisions. Persists design system in `.interface-design/`. Domain exploration, component construction with checkpoints, craft validation. | Creating new UI, building design systems | `init`, `[component]`, `improve [path]`, `extract [path]`, `status`, `--quick`, `--dry-run` |
 | `zuvo:design-review` | UI/UX consistency audit with DX1-DX20 checklist. Code-based + optional visual audit via chrome-devtools + WCAG accessibility via axe-core. DAP1-DAP12 anti-patterns. | After adding UI views, when UI feels inconsistent | `[path]`, `visual`, `--fix-critical`, `--dry-run`, `--max-files`, `--quick`, `loop` |
+| `zuvo:typography` | Align role-based font sizes, weights and line heights across screens and guard them in CI. | Normalize an existing UI or prevent new local font sizes | `audit`, `standardize`, `fix`, `enforce`, `[path]`, `--dry-run` |
 | `zuvo:ui-design-team` | Multi-agent UI review with 4 specialists: UX Researcher, Visual Designer, i18n/Multilingual QA, Accessibility/Performance Auditor. Lead Designer synthesizes into prioritized fixes. | Comprehensive UI review from multiple perspectives | `[file/path]`, `--screenshot`, `--mobile`, `--fix` |
 
 ---
@@ -144,13 +145,13 @@ Scoped task execution for common development work.
 | Infra audits | 7 | performance-audit, db-audit, dependency-audit, ci-audit, env-audit, infra-audit, container-audit |
 | Structure/SEO/GEO | 6 | structure-audit, seo-audit, seo-fix, geo-audit, geo-fix, architecture |
 | Content | 5 | content-audit, content-fix, content-migration, write-article, content-expand |
-| Design | 3 | design, design-review, ui-design-team |
+| Design | 4 | design, design-review, ui-design-team, typography |
 | Testing | 5 | write-tests, fix-tests, write-e2e, tests-performance, mutation-test |
 | Accessibility | 1 | a11y-audit |
 | Release | 5 | ship, deploy, canary, release-docs, retro |
 | Utility | 10 | docs, presentation, backlog, incident, benchmark, agent-benchmark, using-zuvo, context-audit, skill-eval, profile-session |
 | Lead Generation | 1 | leads |
-| **Total** | **58** | |
+| **Total** | **59** | |
 
 ## Shared Infrastructure
 

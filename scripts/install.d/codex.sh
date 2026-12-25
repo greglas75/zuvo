@@ -36,6 +36,9 @@ install_codex() {
   fi
   ok "Build complete"
 
+  # A fresh Codex profile has no destinations for the multi-source copies below.
+  mkdir -p "$HOME/.codex/skills" "$HOME/.codex/agents" || return 1
+
   # Step 2: Clean old toolkit symlinks (from claude-code-toolkit era)
   local old_codex_links=(
     "$HOME/.codex/CLAUDE.md"

@@ -259,7 +259,8 @@ def judge(item: Item) -> tuple[dict[str, Any], list[Row]]:
     _ts, run, project, rows = item
     if not C.RUN_ID.fullmatch(run):
         raise ValueError(f"bad-run-id: {run[:80]!r}")
-    # One lane, whatever name the finding carried: two names of one reviewer must not read as two lanes agreeing.
+    # One lane, whatever name the finding carried: two names of one reviewer must not read as two
+    # lanes agreeing.
     rows = [{**x, "lane": canon(str(x.get("lane") or ""))} for x in rows]
     path = os.path.join(C.inputs_dir(), run + ".diff")
     diff = read_diff(path)

@@ -289,6 +289,17 @@ else
   t_no "real install.sh run: the cross-provider check never ran, the planted destination is not named, or a FAILED install printed DONE / wrote .installed-from [$(_ri_tail "$IH_BAD")] (P3C-37)"
 fi
 
+# --- 6c. A fresh Codex profile has neither destination for the multi-source copies. ---
+IH_CODEX="$TMP/first-codex-install"
+mkdir -p "$IH_CODEX/.codex" || exit 1
+run_install "$IH_CODEX"; ih_codex_rc=$?
+if [ "$ih_codex_rc" -eq 0 ] && [ -s "$IH_CODEX/.codex/skills/review/SKILL.md" ] \
+   && [ -s "$IH_CODEX/.codex/agents/write-tests-blind-coverage-auditor.toml" ]; then
+  t_ok "an empty Codex profile receives both skills and agents"
+else
+  t_no "first Codex install lost skills or agents (exit $ih_codex_rc)"
+fi
+
 # --- 7. install must refuse to carry test debris out of the repo (B-REFGUARD) -------------------
 # skills/* is copied into FIVE destinations. When the references-guard test still built its fixture
 # in the real tree, an overlapping install carried it out and left it in the Claude Code plugin

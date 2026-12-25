@@ -121,7 +121,8 @@ FINDING_LINE_RE = re.compile(
     re.IGNORECASE,
 )
 FINDING_HEADER_RE = re.compile(
-    r"^(?:(?:#{2,4}\s+|[*_]{2}\s*|[-*]\s+|\d+\.\s+)|(?=[A-Z]{1,8}-?\d+(?:\.\d+)?\s*[—–:.-]*\s*" + SEVERITY_TAG + r"))"
+    r"^(?:(?:#{2,4}\s+|[*_]{2}\s*|[-*]\s+|\d+\.\s+)|(?=[A-Z]{1,8}-?\d+(?:\.\d+)?\s*[—–:.-]*\s*"
+    + SEVERITY_TAG + r"))"
     r"(?:[HMLC]\d+\b|(?:HIGH|MEDIUM|LOW|CRITICAL)-\d+\b|[A-Z]{1,8}-?\d+(?:\.\d+)?(?:[-:][A-Z0-9-]+)*\b)",
     re.IGNORECASE,
 )
@@ -194,7 +195,8 @@ def unparsed_tagged_lines(text: str, parsed_ids: frozenset | set = frozenset()) 
             continue
         # a summary or body line that names an already-parsed finding (`- [MUST-FIX] fixed R-1 in a.ts:12`)
         # restates it; its citation was checked under its own header
-        if any(re.search(r"(?<![A-Za-z0-9])" + re.escape(i) + r"(?![0-9])", ln, re.IGNORECASE) for i in parsed_ids):
+        if any(re.search(r"(?<![A-Za-z0-9])" + re.escape(i) + r"(?![0-9])", ln, re.IGNORECASE)
+               for i in parsed_ids):
             continue
         if FINDING_HEADER_RE.match(ln.strip()) and looks_like_finding(ln.strip()):
             continue

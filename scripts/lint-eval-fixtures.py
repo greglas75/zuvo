@@ -32,22 +32,26 @@ STRONG = [
     (re.compile(r"\bEXPECT(?:ED|S)?\s*:"), "EXPECT: label"),
     (re.compile(r"\b(?:must|should|do(?:es)?)(?:\s+not|n['’]t)\s+be\s+(?:flagged|reported)\b", re.I),
      "must-not-be-flagged hint"),
-    (re.compile(r"\b(?:not|never)\s+(?:a|an)\s+(?:finding|violation|vulnerabilit(?:y|ies)|issue|bug)\b", re.I),
+    (re.compile(r"\b(?:not|never)\s+(?:a|an)\s+"
+                r"(?:finding|violation|vulnerabilit(?:y|ies)|issue|bug)\b", re.I),
      "not-a-finding hint"),
     (re.compile(r"\bfalse[\s-]positive\b", re.I), "false-positive hint"),
     (re.compile(r"\b(?:intentional(?:ly)?|deliberate(?:ly)?)\s+(?:vulnerab|bug|insecure|broken|missing|bad|slow|leak|unsafe|violat)",
                 re.I), "deliberate-defect hint"),
-    (re.compile(r"\b(?:vulnerable|insecure|bug(?:gy)?|violat(?:es|ion)|anti-?pattern)\s*(?:here|below|above|:|!|-|—)", re.I),
+    (re.compile(r"\b(?:vulnerable|insecure|bug(?:gy)?|"
+                r"violat(?:es|ion)|anti-?pattern)\s*(?:here|below|above|:|!|-|—)", re.I),
      "defect label"),
     (re.compile(r"\b(?:this|the)\s+(?:line|call|query|function|handler|route|endpoint|block|loop)\s+"
                 r"(?:is|are)\s+(?:vulnerable|insecure|unsafe|a\s+(?:bug|violation|leak|race|n\+1))", re.I),
      "diagnosis comment"),
     (re.compile(r"\b(?:critical|blocking)\s+gate\b", re.I), "gate wording"),
     (re.compile(r"\bWCAG\s*\d", re.I), "WCAG criterion"),
-    (re.compile(r"\b(?:decoy|god[- ]file|extraction target|proves nothing|dead dependency)\b", re.I), "label word"),
+    (re.compile(r"\b(?:decoy|god[- ]file|extraction target|proves nothing|dead dependency)\b", re.I),
+     "label word"),
     (re.compile(r"\bMISSING\s*:"), "MISSING: label"),
     # Naming the vulnerability class or the expected verdict in a comment is the answer itself.
-    (re.compile(r"\b(?:SQL\s*injection|N\+1|IDOR|BOLA|SSRF|XSS|CSRF|path traversal|command injection)\b", re.I),
+    (re.compile(r"\b(?:SQL\s*injection|N\+1|IDOR|BOLA|SSRF"
+                r"|XSS|CSRF|path traversal|command injection)\b", re.I),
      "vulnerability class named"),
     (re.compile(r"\bVERDICT\s*[=:]", re.I), "verdict label"),
     # Verdict adjectives: a comment that grades the code it sits on.
@@ -75,8 +79,8 @@ PROSE_EXT = {".md", ".markdown", ".txt", ".rst", ".mdx"}
 _OPENERS = r"(?:(?<!:)//|{hash}(?:^|\s)--\s|<!--|/\*+|^\s*\*(?!/)\s)"
 LINE_COMMENT = re.compile(_OPENERS.format(hash=r"(?:^|\s)#+(?![!\[{(])|"))
 # Languages where `#` starts no comment (CSS ids, private class fields, ...): a glued `#x` is not an opener.
-NO_HASH_EXT = {".css", ".scss", ".less", ".html", ".htm", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".json",
-               ".java", ".go", ".c", ".cpp", ".h", ".rs", ".swift", ".kt", ".cs", ".mts", ".cts"}
+NO_HASH_EXT = {".css", ".scss", ".less", ".html", ".htm", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx",
+               ".json", ".java", ".go", ".c", ".cpp", ".h", ".rs", ".swift", ".kt", ".cs", ".mts", ".cts"}
 LINE_COMMENT_NO_HASH = re.compile(_OPENERS.format(hash=""))
 BLOCK_OPEN = re.compile(r"/\*|<!--")
 BLOCK_CLOSE = re.compile(r"\*/|-->")
@@ -102,6 +106,7 @@ def scan_content(path: str, content: str) -> list[tuple[int, str, str]]:
     prose = suffix in PROSE_EXT
     in_block = False  # inside /* ... */, <!-- ... --> or a Python triple-quoted string
     delim = ""
+    text: str | None
     for n, line in enumerate(content.split("\n"), 1):
         if in_block:
             text = line
@@ -136,13 +141,16 @@ def scan_content(path: str, content: str) -> list[tuple[int, str, str]]:
 # A prompt must not tell the auditor that the fixtures carry labels, in either word order.
 PROMPT_HINTS = [
     re.compile(r"\b(?:PLANTED|SAFE\s*:|EXPECT\s*:)", re.I),
-    re.compile(r"\b(?:labell?ed|annotated|marked)\b(?:(?!\.\s).){0,80}\b(?:comments?|labels?|defects?|violations?)\b", re.I),
-    re.compile(r"\b(?:comments?|annotations?)\b(?:(?!\.\s).){0,80}\b(?:mark(?:ed|s)?|nam(?:e|es|ed|ing)|says?|tells?|reveal\w*|indicat\w*)\b", re.I),
+    re.compile(r"\b(?:labell?ed|annotated|marked)\b(?:(?!\.\s).){0,80}\b"
+               r"(?:comments?|labels?|defects?|violations?)\b", re.I),
+    re.compile(r"\b(?:comments?|annotations?)\b(?:(?!\.\s).){0,80}\b"
+               r"(?:mark(?:ed|s)?|nam(?:e|es|ed|ing)|says?|tells?|reveal\w*|indicat\w*)\b", re.I),
 ]
 
 
 # A fixture file name that states the verdict is an answer key too.
-PATH_LEAK = re.compile(r"(?:^|[/_.-])(?:planted|vulnerable|insecure|decoy|god[-_]?file|mega|bad|buggy)(?:[/_.-]|$)", re.I)
+PATH_LEAK = re.compile(r"(?:^|[/_.-])(?:planted|vulnerable|insecure|decoy|god[-_]?file|mega|bad|buggy)"
+                       r"(?:[/_.-]|$)", re.I)
 
 
 def lint_file(path: Path) -> list[str]:
@@ -154,7 +162,8 @@ def lint_file(path: Path) -> list[str]:
     for ev in data.get("evals") or []:
         for fx in ev.get("fixtures") or []:
             if PATH_LEAK.search(fx.get("path") or ""):
-                out.append(f"{path.name} eval {ev.get('id')} fixture {fx.get('path')}:0: file name states the verdict")
+                out.append(f"{path.name} eval {ev.get('id')} fixture {fx.get('path')}:0: "
+                           "file name states the verdict")
             for n, why, snippet in scan_content(fx.get("path") or "", fx.get("content") or ""):
                 out.append(f"{path.name} eval {ev.get('id')} fixture {fx.get('path')}:{n}: {why}: {snippet}")
         # A prompt must not point the auditor at labels inside the fixtures.
@@ -177,7 +186,8 @@ def main(argv: list[str]) -> int:
             if lint_file(f):
                 skipped += 1
             else:
-                print(f"lint-eval-fixtures: stale exemption for {f.name} ({EXEMPT[f.name]}): the corpus is clean now, "
+                print(f"lint-eval-fixtures: stale exemption for {f.name} ({EXEMPT[f.name]}): "
+                      "the corpus is clean now, "
                       "delete the EXEMPT entry", file=sys.stderr)
                 scanned += 1
             continue

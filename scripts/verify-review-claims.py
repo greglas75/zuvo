@@ -109,6 +109,8 @@ _WRAPPER = (rf"(?:nice|nohup|env|stdbuf|command\b(?!(?:{_WS}+-[A-Za-z]+)*?{_WS}+
 ADVERSARIAL_RE = re.compile(
     r"(?:^|[|;&({]|(?<!\\)\n)"                      # command position (a continuation is not one)
     rf"(?:{_WS}*(?:{_LEAD_IN}|{_ENV_ASSIGN}|{_TIMEOUT}|{_WRAPPER}))*"
+    # Only direct script execution. -n checks syntax and -c takes a command string.
+    rf"(?:{_WS}*(?:/(?:usr/)?bin/)?bash{_WS}+(?:--{_WS}+)?)?"
     rf"{_WS}*(?:(?:[\w./~\"-]|\$(?:\{{[^}}\s]*\}}|\w+(?!\w)))*/)?adversarial-review(?:\.sh)?\b"
     r"(?P<args>(?:\\\n|[^|;&\n])*)"                 # this command's own arguments
 )

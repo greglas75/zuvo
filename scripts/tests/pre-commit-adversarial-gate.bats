@@ -65,10 +65,12 @@ run_hook() {
   cat > "$REPO/zuvo/context/adversarial-task-3.txt" <<'EOF'
 artifact_kind=adversarial-review
 created_at=2026-04-12T10:00:00Z
+status=ok
 mode=code
 output_format=text
 providers_used=gemini
 provider_count=1
+REVIEW BY: GEMINI
 input_chars=10
 total_findings=0
 critical=0
@@ -86,10 +88,12 @@ EOF
   cat > "$REPO/zuvo/context/adversarial-task-3.txt" <<'EOF'
 artifact_kind=adversarial-review
 created_at=2026-04-12T10:00:00Z
+status=ok
 mode=code
 output_format=text
 providers_used=gemini
 provider_count=1
+REVIEW BY: GEMINI
 input_chars=10
 total_findings=0
 critical=0
@@ -123,6 +127,11 @@ next-task: 3
 EOF
   cat > "$REPO/.zuvo/context/adversarial-task-3.txt" <<'EOF'
 artifact_kind=adversarial-review
+created_at=2026-04-12T10:00:00Z
+status=ok
+mode=code
+provider_count=1
+REVIEW BY: GEMINI
 ---
 NO ISSUES FOUND
 EOF

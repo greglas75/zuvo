@@ -706,7 +706,7 @@ Cross-model adversarial review using external providers. Runs **sequentially** v
 
 | Tier | Diff | Adversarial shape |
 |------|------|-------------------|
-| **TIER 0 (NANO)** | <15 prod-logic lines, 1 file, no risk signal | **ONE `--single` pass, `ZUVO_REVIEW_TIMEOUT=60`.** No rotate, no second pass. `git diff … \| ZUVO_REVIEW_TIMEOUT=60 ~/.zuvo/adversarial-review --single --mode code`. ~60s ceiling. |
+| **TIER 0 (NANO)** | <15 prod-logic lines, 1 file, no risk signal | **ONE `--single` pass, `ZUVO_REVIEW_TIMEOUT=60`.** No rotate, no second pass. `git diff … \| ZUVO_REVIEW_TIMEOUT=60 ZUVO_REVIEW_ACCESS=read ~/.zuvo/adversarial-review --single --mode code`. ~60s ceiling. |
 | **TIER 1 (LIGHT)** | 15–100 lines | ONE `--multi` pass; a second only on the fix delta, per `adversarial-loop.md` Step 5. |
 | **TIER 2–3** | larger / risk signals | ONE full `--multi` pass, then fix-delta passes only as Step 5 allows — 3 passes in all, never more. |
 
@@ -759,6 +759,10 @@ Adversarial CLI providers have ~150K char input limits (varies: codex ~200K, gem
 
 What "context budget tight" is NOT a license to do: skip the pass, mark `Adversarial: skipped (context budget)`, and proceed to a verdict. That value is on the forbidden escape hatches list above and the Validity Gate will override the verdict to `INCOMPLETE` with suffix `[ESCAPE-HATCH-VIOLATION:adversarial]`.
 
+**Protect the author's checkout in both modes.** Run the driver from the original worktree so its pass budget stays attached to the same repository, branch and session. Set `ZUVO_REVIEW_ACCESS=read` on each invocation to restrict Codex and Claude to inspection. Use `none` for those clients when the supplied input is sufficient. These options do not sandbox other clients. Keep other agents in separate scratch directories and pass the captured diff. Only the author applies fixes.
+
+If `tree_modified_during_review` appears, compare the affected files with the pre-review state before relying on the result. Preserve concurrent edits. The warning identifies a change, not its author. Never restore the checkout automatically. Exit 7 leaves the requested `unreviewed_input_oid` unjudged. Cite prior `review_input_oid` records only for their own inputs. Check every part of a chunked review and list any uncovered changes separately.
+
 #### REPORT mode — sequential finding (no fixes)
 
 Each pass uses `--multi` (every available provider runs in parallel). Prepend prior findings summary so each provider targets NEW issues.
@@ -775,7 +779,7 @@ ADV_PROOF="zuvo/proofs/${SLUG:+${SLUG}-}${RANGE_KEY}-adversarial.txt"   # range 
 # file instead of replacing it"; it takes no path.
 
 # Pass 1 (creates the proof — no --append-artifact, so an earlier run's file is replaced):
-git diff "${REVIEWED_FROM}..${REVIEWED_THROUGH}" | ~/.zuvo/adversarial-review --multi --mode code --artifact "$ADV_PROOF"
+git diff "${REVIEWED_FROM}..${REVIEWED_THROUGH}" | ZUVO_REVIEW_ACCESS=read ~/.zuvo/adversarial-review --multi --mode code --artifact "$ADV_PROOF"
 # → Read output, extract ADV-1, ADV-2
 
 # No pass 2 over the SAME diff (repeat passes mostly re-derived pass 1's false positives). Passes 2 and 3
@@ -809,7 +813,7 @@ fourth with exit 7).
 ```bash
 # Pass 1 — original scope, before any fix (creates the proof — no --append-artifact).
 _ADV_MODE=code   # or security | migrate, per Step 1; set it in EVERY Bash call that runs a pass
-git diff "${REVIEWED_FROM}..${REVIEWED_THROUGH}" | ~/.zuvo/adversarial-review --multi --mode "$_ADV_MODE" --artifact "$ADV_PROOF"
+git diff "${REVIEWED_FROM}..${REVIEWED_THROUGH}" | ZUVO_REVIEW_ACCESS=read ~/.zuvo/adversarial-review --multi --mode "$_ADV_MODE" --artifact "$ADV_PROOF"
 # Uncommitted scope: `build-review-patch` output; `staged`: `git diff --cached` — instead of git diff above.
 git rev-parse HEAD; git stash create   # PRE_FIX_HEAD, then PRE_FIX_BASE = the snapshot commit the second prints (no stash entry; empty on a clean tree or a read-only .git: use PRE_FIX_HEAD; `staged`: `git rev-parse <snap>^2`). Print both and paste the literals below (each Bash call is a fresh shell)
 # → ADV-1 → fix CONFIRMED CRITICALs and behaviour-changing WARNINGs together with the Phase 4 fixes (uncommitted)
@@ -820,13 +824,13 @@ git rev-parse HEAD; git stash create   # PRE_FIX_HEAD, then PRE_FIX_BASE = the s
 # untracked files. Name the files the fixes touched after `--`: on a tree that was dirty at the start
 # this keeps the author's original change out of the pass. Exit 3 from the helper = the fixes changed nothing: do not spend the pass.
 (echo "PRIOR FINDINGS: ADV-1 [desc] fixed in this delta — validate the fix, find what it broke";
- ~/.zuvo/build-review-patch --base "<PRE_FIX_BASE>" -- <fixed files>) | ~/.zuvo/adversarial-review --multi --mode "$_ADV_MODE" --artifact "$ADV_PROOF" --append-artifact
+ ~/.zuvo/build-review-patch --base "<PRE_FIX_BASE>" -- <fixed files>) | ZUVO_REVIEW_ACCESS=read ~/.zuvo/adversarial-review --multi --mode "$_ADV_MODE" --artifact "$ADV_PROOF" --append-artifact
 # → fix only a NEW CONFIRMED CRITICAL
 
 # Pass 3 — only for that fix. Same patch (the fixes are still uncommitted, so the delta is cumulative —
 # every later pass therefore covers the FINAL content), prompt narrowed to the new fix.
 (echo "PRIOR FINDINGS: ADV-n [desc] fixed in this delta — validate the fix only";
- ~/.zuvo/build-review-patch --base "<PRE_FIX_BASE>" -- <fixed files>) | ~/.zuvo/adversarial-review --multi --mode "$_ADV_MODE" --artifact "$ADV_PROOF" --append-artifact
+ ~/.zuvo/build-review-patch --base "<PRE_FIX_BASE>" -- <fixed files>) | ZUVO_REVIEW_ACCESS=read ~/.zuvo/adversarial-review --multi --mode "$_ADV_MODE" --artifact "$ADV_PROOF" --append-artifact
 ```
 
 - **A re-run of pass 1 because fewer than 2 providers answered counts toward the 3** (the driver counts every

@@ -59,7 +59,7 @@ def route(lane: str) -> str:
 
 
 def _before_cutoff(ts: str) -> bool:
-    """True for a full ASCII YYYY-MM-DD (then end, `T` or a space) before the cutoff; anything else is False."""
+    """True for an ASCII YYYY-MM-DD before the cutoff followed by end, `T` or a space."""
     if not _ISO_DATE.match(ts):
         return False
     return ts[:10] < GEMINI_CLI_RETIRED_BEFORE
@@ -67,7 +67,7 @@ def _before_cutoff(ts: str) -> bool:
 
 def history_canon(lane: str, ts: str) -> str:
     """`canon` for a row of history. Only the raw name `gemini` before the cutoff is the retired CLI (the old
-    name `agy` is the Antigravity lane at any date); a missing or malformed date counts as after the cutoff."""
+    name `agy` is always Antigravity). Missing or malformed dates count as after the cutoff."""
     if lane == "gemini" and _before_cutoff(ts or ""):
         return GEMINI_CLI_RETIRED
     return canon(lane)

@@ -424,7 +424,8 @@ fill
 ec stage COMPLETE >/dev/null
 printf 'export const a = 4\n' > "$E/src/a.ts"; git -C "$E" -c user.email=t@t -c user.name=t commit -qam fourth >/dev/null 2>&1
 ( cd "$E" && python3 "$BIN" init --file src/a.ts --type EXTRACT_METHODS ) > "$TMP/out" 2> "$TMP/err"; rc=$?
-[ "$rc" -eq 0 ] && [ "$(ls "$E/zuvo/contracts/archive/" | grep -c "^refactor-$KEY-.*\.json$")" -eq 2 ] \
+archives=("$E/zuvo/contracts/archive/refactor-$KEY-"*.json)
+[ "$rc" -eq 0 ] && [ "${#archives[@]}" -eq 2 ] \
   && pass "successive archives are kept side by side" || bad "the earlier archive was lost (exit=$rc)"
 ( cd "$E" && python3 "$BIN" init --file src/a.ts --type EXTRACT_METHODS --behavior-scope foo ) > "$TMP/out" 2> "$TMP/err"; rc=$?
 [ "$rc" -eq 2 ] && pass "init refuses a behavior scope without refactor_and_fix" || bad "scope without mode accepted (exit=$rc)"

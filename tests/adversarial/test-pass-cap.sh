@@ -195,8 +195,12 @@ case "$pc_proof" in */repo/zuvo/proofs/auto-main-*.txt) pass "the ledger row rec
 assert_contains "$(cat "$pc_proof" 2>/dev/null)" "REVIEW BY: MOCK-ECHO-FILES" "the proof carries the gate's REVIEW BY: line"
 assert_contains "$(cat "$PC_TMP/err")" "zuvo/proofs/auto-main-" "the run prints where its proof is"
 pc_run "$H12" mock-echo-files p.ts; pc_run "$H12" mock-echo-files p.ts
-pc_run "$H12" mock-echo-files p.ts; rc=$?
-assert_exit_code "7" "$rc" "pass 4 is refused"
+first_oid="$(pc_diff p.ts | git -C "$PC_TMP/repo" hash-object --stdin)"
+assert_contains "$(cat "$pc_proof")" "review_input_oid=$first_oid" "a proof identifies the bytes actually reviewed"
+pc_run "$H12" mock-echo-files p.ts q.ts; rc=$?
+assert_exit_code "7" "$rc" "pass 4 with an additional file is refused"
+next_oid="$(pc_diff p.ts q.ts | git -C "$PC_TMP/repo" hash-object --stdin)"
+assert_contains "$(cat "$PC_TMP/err")" "unreviewed_input_oid=$next_oid" "prior proofs do not cover the refused patch"
 assert_eq "3" "$(grep -c 'zuvo/proofs/auto-main-' "$PC_TMP/err")" "the refusal lists the proof of each of the three passes"
 assert_contains "$(cat "$PC_TMP/err")" "${pc_proof##*/repo/}" "the refusal names pass 1's proof by its repository path"
 # The content-keyed gate matches reviewed_blob= ids: a --files proof without them covers nothing.

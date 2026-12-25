@@ -1022,7 +1022,11 @@ if [[ -z "${ZUVO_ADV_CHUNK:-}" ]]; then
     echo "PASS CAP: ${n} adversarial passes already reviewed these files on ${branch} $( if [[ -n "$session" ]]; then echo "in this session"; elif [[ -n "$agent" ]]; then echo "in this agent process (${agent%%:*}, no session id)"; else echo "in the last $(( window / 3600 ))h"; fi) — the cap is ${PASS_CAP}, with no override." >&2
     echo "  Nothing was reviewed. Do not run another pass: record what is still open as known concerns" >&2
     echo "  (shared/includes/adversarial-loop.md, Step 5). A verified CRITICAL left open still means 'not complete'." >&2
-    # The passes that spent the cap left proofs: name them, so the review artifact can cite them (`adversarial:`).
+    # Overlap spends the budget. It does not establish that the current bytes were reviewed.
+    local refused_oid
+    refused_oid="$(printf '%s\n' "$INPUT" | git hash-object --stdin 2>/dev/null)" || refused_oid=unavailable
+    echo "  unreviewed_input_oid=$refused_oid" >&2
+    echo "  Earlier proofs apply only to their own input. Compare review_input_oid before claiming coverage." >&2
     if [[ -n "$proofs" ]]; then
       echo "  Proofs of those passes — cite them as \`adversarial:\` in memory/reviews/<base7>..<head7>-<slug>.md:" >&2
       printf '%s' "$proofs" | LC_ALL=C sort -n | cut -f2- | while IFS= read -r proof; do

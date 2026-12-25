@@ -84,16 +84,27 @@ sr_run --mode code --with-cited-files --files src/cited.ts
 assert_exit_code "2" "$SR_RC" "refused with exit 2"
 assert_contains "$SR_ERR" "--with-cited-files reviews a REPORT" "the error says what the option is for"
 
-start_test "SR.7 a secret-named cited file is never sent, and a skip record is appended to a proof that already exists"
+start_test "SR.7 a secret-named cited file is never sent, and a skip never leaves an earlier proof's REVIEW BY: lines valid"
 sr_words 700 SECRET-MARKER > "$SR_TMP/repo/src/secrets.yml"
 printf 'Q7 fails at src/secrets.yml:3\n' > "$SR_TMP/repo/report-secret.md"
 printf 'REVIEW BY: CLAUDE\nREVIEW BY: KIMI\nEARLIER-PASS-PROOF\n' > "$SR_TMP/art7.txt"
 sr_run --mode tests --with-cited-files --files report-secret.md --artifact "$SR_TMP/art7.txt"
 assert_exit_code "5" "$SR_RC" "the 700-word secrets file added nothing"
 art7="$(cat "$SR_TMP/art7.txt")"
-assert_contains "$art7" "EARLIER-PASS-PROOF" "the earlier proof was not overwritten"
-assert_contains "$art7" "REVIEW SKIPPED: below-min-words" "the skip was appended"
+assert_contains "$art7" "REVIEW SKIPPED: below-min-words" "the skip record is at the path"
+# Catches: the skip appended to a reused path, leaving two stale REVIEW BY: lines a push gate counts as proof of NEW content.
+if [[ "$art7" == *"REVIEW BY:"* || "$art7" == *EARLIER-PASS-PROOF* ]]; then fail "no earlier REVIEW BY: line survives at the artifact path" "$art7"; else pass "no earlier REVIEW BY: line survives at the artifact path"; fi
+assert_eq "0" "$(grep -c 'REVIEW BY:' "$SR_TMP/art7.txt")" "the gate's own count of REVIEW BY: lines is zero"
+sup7="$(ls "$SR_TMP"/art7.txt.superseded-* 2>/dev/null | head -1)"
+if [[ -n "$sup7" ]] && grep -q 'EARLIER-PASS-PROOF' "$sup7"; then pass "the earlier proof is kept beside the artifact, not at its path"; else fail "the earlier proof is kept beside the artifact, not at its path"; fi
 if [[ "$art7" == *SECRET-MARKER* ]]; then fail "no secret byte in the artifact"; else pass "no secret byte in the artifact"; fi
+
+start_test "SR.7b --append-artifact on a reused proof path does not keep the old REVIEW BY: lines on a skip either"
+printf 'REVIEW BY: CLAUDE\nREVIEW BY: KIMI\nEARLIER-PASS-PROOF\n' > "$SR_TMP/art7b.txt"
+sr_run --mode tests --files report-short.md --append-artifact "$SR_TMP/art7b.txt"
+assert_exit_code "5" "$SR_RC" "short report refused"
+assert_eq "0" "$(grep -c 'REVIEW BY:' "$SR_TMP/art7b.txt")" "no REVIEW BY: line at the path after the skip"
+assert_contains "$(cat "$SR_TMP/art7b.txt")" "REVIEW SKIPPED: below-min-words" "the skip record is there"
 
 start_test "SR.8 secret-looking cited files are not sent: env/tfvars/token names, git-ignored files, private-key content, a nested .git"
 mkdir -p "$SR_TMP/repo/sub/.git" "$SR_TMP/repo/cfg"

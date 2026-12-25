@@ -445,7 +445,7 @@ This agent evaluates these critical gates and must report explicit PASS | FAIL |
 | **CG4** | Canonical tags present | D11 | `<link rel="canonical">` found in layout/head template | -- |
 | **CG6** | AI crawler policy conscious | D5 | Explicit, non-contradictory policy for relevant bots from `seo-bot-registry.md`, with at least 3 named bots or a documented tier-based strategy plus evidence. | When code suggests host-layer overrides or policy cannot be trusted without live probing |
 
-Note: CG5 (JSON-LD SSR) is evaluated by the Assets agent (D3), not this agent. Report raw gate statuses: the dispatcher turns a gate the page profile exempts into N/A (`seo-page-profile-registry.md` "Gate applicability").
+Note: CG5 (JSON-LD SSR) is evaluated by the Assets agent (D3), not this agent. Report raw gate statuses: the dispatcher turns a gate the page profile exempts into N/A only when the profile came from an explicit `--profile` / `--content-profile <p>` flag (`<p>` not `auto`), never for an auto-detected one (`seo-page-profile-registry.md` "Gate applicability").
 
 ---
 

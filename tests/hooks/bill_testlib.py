@@ -41,7 +41,7 @@ class BillTestCase(ReviewTestCase):
 
     def install_set(self, where: str = "install", skip: str = "", api: dict[str, int] | None = None,
                     tail: dict[str, str] | None = None) -> str:
-        """A copy of the launcher and every module it imports (the lane table too) in directory `where` (what ~/.zuvo holds):
+        """Copy the launcher and imports, including the lane table, into `where` as in ~/.zuvo:
         without module `skip`, `API = n` rewritten for each module in `api`, `tail[m]` appended to m."""
         dest = os.path.join(self.tmp, where)
         os.makedirs(dest, exist_ok=True)

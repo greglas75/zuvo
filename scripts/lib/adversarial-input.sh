@@ -392,7 +392,7 @@ _ar_phys_path() {
     t="$(readlink -- "$p")" || return 1
     case "$t" in /*) p="$t" ;; *) p="$(_ar_dir_of "$p")/$t" ;; esac
   done
-  d="$(CDPATH= cd -P -- "$(_ar_dir_of "$p")" 2>/dev/null && pwd -P)" || return 1
+  d="$(CDPATH='' cd -P -- "$(_ar_dir_of "$p")" 2>/dev/null && pwd -P)" || return 1
   printf '%s/%s' "${d%/}" "${p##*/}"
 }
 
@@ -409,7 +409,7 @@ local added=0 outside=0 escaped=0 over=0 skipped=0 prefix
 prefix=$'\n\n'"=== CONTEXT FILES CITED BY THE REPORT — reference material for checking its claims; the report above is what is under review ==="$'\n'
 # The git top level only: ar_repo_root falls back to the current directory outside a repository, which would make
 # `$HOME` the "repository" whose files may be sent to the providers.
-root="$(git rev-parse --show-toplevel 2>/dev/null)" && root="$(CDPATH= cd -P -- "$root" 2>/dev/null && pwd -P)" || root=""
+root="$(git rev-parse --show-toplevel 2>/dev/null)" && root="$(CDPATH='' cd -P -- "$root" 2>/dev/null && pwd -P)" || root=""
 if [[ -z "$root" ]]; then echo "  NOTE: --with-cited-files: not inside a git repository — nothing was appended" >&2; return 0; fi
 if [[ "$INPUT_MODE" == files ]]; then
   while IFS= read -r f; do
@@ -557,9 +557,26 @@ _no_material() {   # $1 = reason, $2 = skip record (optional)
 # was reviewed, so no gate may read it as a proof of review). Best effort: an unwritable path warns, exit 5 stands.
 _ar_write_skip_record() {
   [[ -n "$ARTIFACT_PATH" && "$DRY_RUN" != true && "$CHUNK_PLAN" != true ]] || return 0   # a plan or dry run writes no artifact
-  # An artifact that already holds a pass (the proof of an earlier review under the same path) is never replaced by
-  # a record of nothing: the skip is appended to it, as a rotation pass is. Any other file is written as usual.
-  if [[ -s "$ARTIFACT_PATH" ]] && LC_ALL=C grep -q '^REVIEW BY:' "$ARTIFACT_PATH" 2>/dev/null; then APPEND_ARTIFACT=true; fi
+  # An artifact that already holds a pass (`REVIEW BY:` lines: the proof of an earlier review under the same path) must
+  # not keep it. The push gate counts `REVIEW BY:` anywhere in the file, so a skip record appended to it would leave
+  # the OLD reviewers standing as proof for the NEW content this run refused to review. The old file is moved aside
+  # (kept as evidence, but no longer at the path the gate reads) and the skip record starts a fresh artifact. A skip
+  # record never appends: it is the whole artifact of a run that reviewed nothing, so --append-artifact is ignored.
+  # The old proof is never deleted: when it cannot be moved it is copied aside and truncated in place, and when even
+  # that fails the warning says the stale proof may STILL STAND: the skip record write that follows replaces the file in
+  # place when the file itself is writable, and when it is not, the old lines remain and must not be cited for this run.
+  APPEND_ARTIFACT=false
+  if [[ -s "$ARTIFACT_PATH" ]] && LC_ALL=C grep -q 'REVIEW BY:' "$ARTIFACT_PATH" 2>/dev/null; then
+    local _ar_old
+    _ar_old="${ARTIFACT_PATH}.superseded-$(date -u +%Y%m%dT%H%M%SZ).$$.${RANDOM}"
+    if mv -n -- "$ARTIFACT_PATH" "$_ar_old" 2>/dev/null && [[ ! -e "$ARTIFACT_PATH" ]]; then
+      echo "  NOTE: the earlier proof at $ARTIFACT_PATH was moved to $_ar_old (a skipped run must not leave its REVIEW BY: lines valid for new content)" >&2
+    elif cp -p -- "$ARTIFACT_PATH" "$_ar_old" 2>/dev/null && : > "$ARTIFACT_PATH" 2>/dev/null; then
+      echo "  NOTE: the earlier proof at $ARTIFACT_PATH was copied to $_ar_old and the path truncated (a skipped run must not leave its REVIEW BY: lines valid for new content)" >&2
+    else
+      echo "  WARN: could not move the earlier proof at $ARTIFACT_PATH aside (a copy may exist at $_ar_old); if the skip record below cannot overwrite it, its REVIEW BY: lines STILL STAND at that path and must not be cited for this run" >&2
+    fi
+  fi
   REVIEW_SKIPPED="$2"; FINAL_STATUS=no_material
   PROVIDERS_USED=""; PROVIDER_COUNT=0; ATTEMPTED_COUNT=0; PROVIDER_OUTCOMES=none; COLLECTED_BLOBS=""
   TOTAL_FINDINGS=0; CRITICAL_COUNT=0; WARNING_COUNT=0; INFO_COUNT=0; COUNT_STATUS=unavailable
@@ -841,6 +858,14 @@ if _ck_should_chunk; then
       _ar_keep_pass "$ARTIFACT_PATH" "$merged" "could not be locked"
       return 1
     fi
+    if [[ "$_ck_ok" -eq "$_ck_n" && -z "${INPUT_OMITTED:-}" && -s "$_ck_dir/full-scope" ]]; then
+      # Only the complete set covers a file split across parts. Put the group
+      # evidence in the first header while keeping each part's own input ID.
+      if ! { { head -n 4 "$merged" && cat "$_ck_dir/full-scope" && tail -n +5 "$merged"; } > "$merged.all" &&
+             mv -f "$merged.all" "$merged"; }; then
+        _ar_unlock "$ARTIFACT_PATH.lock"; return 1
+      fi
+    fi
     if [[ "$APPEND_ARTIFACT" == true && -s "$ARTIFACT_PATH" ]]; then
       if ! { { cat "$ARTIFACT_PATH" && printf '\n=== APPENDED PASS %s ===\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
                && cat "$merged"; } > "$merged.all" && mv -f "$merged.all" "$merged"; }; then
@@ -877,6 +902,16 @@ if _ck_should_chunk; then
       echo "  $(basename "$_ck"): $(wc -c < "$_ck" | tr -d ' ') chars, $([[ "$_ck_fence" -eq 1 ]] && echo sections || echo files): ${_ck_units}" >&2
     done
     exit 0
+  fi
+
+  if [[ -n "$ARTIFACT_PATH" ]]; then
+    if [[ -z "${CITED_FILES:-}" && "$INPUT_MODE" != files && "$INPUT" == *"diff --git "* ]]; then
+      COLLECTED_BLOBS="$(_review_patch_blobs 2>/dev/null)" || COLLECTED_BLOBS=""
+    fi
+    {
+      printf 'review_group_oid=%s\n' "$(printf '%s\n' "$INPUT" | git hash-object --stdin 2>/dev/null || echo unavailable)"
+      printf '%s\n' "$COLLECTED_BLOBS" | sed '/^$/d; s/^/reviewed_blob=/'
+    } > "$_ck_dir/full-scope"
   fi
 
   # Rebuild the child invocation from parsed state (never forward raw "$@" — the
@@ -926,11 +961,29 @@ if _ck_should_chunk; then
   # counts at most one failure per lane per group. Minted here for every chunked review, never taken from
   # the caller: a static group would hide every later failure of a dead lane.
   _ck_strike="chunks-$$-$(date +%s)-$RANDOM"
+  _ck_interrupted() {
+    echo "CHUNKED: interrupted at chunk ${1}/${_ck_n}" >&2
+    _ck_stop
+    exit "$2"
+  }
+  _ck_check_interrupt() {
+    local at signal
+    if [[ -f "$_ck_dir/interrupted" ]] && read -r at signal < "$_ck_dir/interrupted"; then
+      _ck_interrupted "$at" "$signal"
+    fi
+  }
   # _ck_collect — wait for the oldest uncollected part, print it, count its exit code.
   _ck_collect() {
     local j=$_ck_next p="${_ck_pids[$_ck_next]:-}" crc=0
     _ck_next=$((_ck_next + 1))
     [[ -n "$p" ]] || return 0   # not started (deadline): already counted
+    # A younger part can be interrupted after the final dispatch. Waiting
+    # directly on the oldest PID would leave its provider running to timeout.
+    while [[ "$j" -lt "$_ck_i" && ! -f "$_ck_dir/rc-${j}" ]] && kill -0 "$p" 2>/dev/null; do
+      _ck_check_interrupt
+      sleep 0.1
+    done
+    _ck_check_interrupt
     # Bash can forget a completed job during dispatch. Reap it if possible, then read its own status.
     wait "$p" 2>/dev/null || crc=$?
     _ck_pids[$j]=""
@@ -942,9 +995,7 @@ if _ck_should_chunk; then
     fi
     sed "s|^|  [chunk ${j}/${_ck_n}] |" "$_ck_dir/err-${j}" >&2 || true
     if [[ "$crc" -eq 130 || "$crc" -eq 143 ]]; then
-      echo "CHUNKED: interrupted at chunk ${j}/${_ck_n}" >&2
-      _ck_stop
-      exit "$crc"
+      _ck_interrupted "$j" "$crc"
     fi
     # rc 5 (no material) is neither ok nor a failure: it means that part was never judged. It is
     # counted on its own so the CHUNKED line cannot imply coverage, and it does NOT become the
@@ -981,6 +1032,9 @@ if _ck_should_chunk; then
   for _ck in "$_ck_dir"/chunk-*; do
     _ck_i=$((_ck_i + 1))
     while [[ "$(_ck_running)" -ge "$_ck_par" ]]; do sleep 1; done
+    # Output is collected in order, but cancellation cannot wait behind a busy older
+    # part. A wrapper publishes its interruption before it gives its slot back.
+    _ck_check_interrupt
     _ck_pids[$_ck_i]=""
     _ck_env=()
     if [[ -n "$_ck_deadline" ]]; then
@@ -1007,6 +1061,10 @@ if _ck_should_chunk; then
         < "$_ck" > "$_ck_dir/out-${_ck_i}" 2> "$_ck_dir/err-${_ck_i}" &
       _ck_part_rc=0
       wait "$!" || _ck_part_rc=$?
+      if [[ "$_ck_part_rc" -eq 130 || "$_ck_part_rc" -eq 143 ]]; then
+        printf '%s %s\n' "$_ck_i" "$_ck_part_rc" > "$_ck_dir/interrupt-${_ck_i}" &&
+          mv -- "$_ck_dir/interrupt-${_ck_i}" "$_ck_dir/interrupted"
+      fi
       printf '%s\n' "$_ck_part_rc" > "$_ck_dir/rc-${_ck_i}.tmp" &&
         mv -- "$_ck_dir/rc-${_ck_i}.tmp" "$_ck_dir/rc-${_ck_i}"
     ) &
@@ -1128,12 +1186,81 @@ return 0
 _TAMPER_BEFORE=""
 _TAMPER_HEAD=""
 _TAMPER_CAPTURED=0
+# Porcelain v2 includes the index OID, but a second edit to a dirty or untracked
+# file leaves the entire record unchanged. Hash those bytes too. Keep paths
+# unambiguous in the line comparison, including paths with embedded newlines.
+_tamper_snapshot() (
+  cd "$(git rev-parse --show-toplevel)" || return 1
+  git status --porcelain=v2 -z --no-renames --untracked-files=all | python3 -c '
+import hashlib, os, stat, sys
+for row in sys.stdin.buffer.read().split(b"\0"):
+    if not row:
+        continue
+    path = row.split(b" ", {b"1": 8, b"u": 10}.get(row[:1], 1))[-1]
+    digest = hashlib.sha256(row + b"\0")
+    try:
+        mode = os.lstat(path).st_mode
+        if stat.S_ISREG(mode):
+            with open(path, "rb") as stream:
+                for block in iter(lambda: stream.read(131072), b""):
+                    digest.update(block)
+        elif stat.S_ISLNK(mode):
+            digest.update(os.readlink(path))
+    except OSError:
+        digest.update(b"unavailable")
+    print(digest.hexdigest(), path.hex())
+' 2>/dev/null || git status --porcelain --untracked-files=all
+)
+
+# A cropped patch retains Git's "index old..new" line. Rebuild the post-image
+# from the old blob and the submitted hunks before crediting its full OID.
+# Discard all path and mode headers. Git applies only to a private regular file,
+# with no inherited checkout, index, config or hooks.
+_review_patch_blobs() {
+  printf '%s\n' "$INPUT" | python3 -c '
+import os, re, subprocess, sys, tempfile
+from pathlib import Path
+
+def post_image(section, directory):
+    header, sep, hunks = section.partition(b"\n@@ ")
+    ids = re.search(rb"(?m)^index ([0-9a-f]{4,64})\.\.([0-9a-f]{4,64})(?: [0-7]+)?$", header)
+    if not sep or not ids or not re.search(rb"(?m)^--- .+\n\+\+\+ (?!/dev/null$).+", header):
+        return
+    old, new = ids.groups()
+    target = Path(directory, "subject")
+    with target.open("wb") as base:
+        if old.strip(b"0"):
+            subprocess.run(["git", "cat-file", "blob", old], stdout=base, check=True)
+    patch = b"--- a/subject\n+++ b/subject\n@@ " + hunks
+    env = {"PATH": os.environ["PATH"], "HOME": directory, "GIT_CONFIG_NOSYSTEM": "1",
+           "GIT_CEILING_DIRECTORIES": os.path.dirname(directory)}
+    subprocess.run(["git", "apply", "--no-index", "--include=subject", "--whitespace=nowarn",
+                    "--unidiff-zero", "-"], input=patch, cwd=directory, env=env, check=True)
+    if target.is_symlink() or not target.is_file():
+        return
+    with target.open("rb") as result:
+        oid = subprocess.check_output(["git", "hash-object", "--stdin"], stdin=result).strip()
+    if oid.startswith(new):
+        print(oid.decode("ascii"))
+
+for section in re.split(rb"(?m)^diff --git ", sys.stdin.buffer.read())[1:]:
+    try:
+        with tempfile.TemporaryDirectory() as directory:
+            post_image(section, directory)
+    except (OSError, subprocess.CalledProcessError):
+        # Missing base (e.g. a shallow clone), malformed or incomplete patch.
+        continue
+'
+}
+
 _tamper_capture() {
   git rev-parse --git-dir >/dev/null 2>&1 || return 0
   _TAMPER_CAPTURED=1
   _TAMPER_HEAD=$(git rev-parse --verify -q HEAD 2>/dev/null || true)
-  # --porcelain covers staged, unstaged and untracked in one stable, parseable form.
-  _TAMPER_BEFORE=$(git status --porcelain 2>/dev/null || true)
+  _TAMPER_BEFORE=$(_tamper_snapshot 2>/dev/null || true)
+  if [[ -n "${ARTIFACT_PATH:-}" && -z "${ZUVO_ADV_CHUNK:-}" && -z "${CITED_FILES:-}" && "${INPUT_MODE:-}" != files && "${INPUT:-}" == *"diff --git "* ]]; then
+    COLLECTED_BLOBS="$(_review_patch_blobs 2>/dev/null)" || COLLECTED_BLOBS=""
+  fi
 }
 # Prints nothing when the tree is untouched. Safe to call more than once.
 _TAMPER_DONE=0
@@ -1148,7 +1275,7 @@ _tamper_verify() {
   # actually catches a reviewer editing files was switched off by the half that cannot run.
   local now_head now_status
   now_head=$(git rev-parse --verify -q HEAD 2>/dev/null || true)
-  now_status=$(git status --porcelain 2>/dev/null || true)
+  now_status=$(_tamper_snapshot 2>/dev/null || true)
   # Any move counts, including the first commit of an UNBORN branch (empty -> a sha): since HEAD is read
   # with --verify, an unborn HEAD is empty rather than the literal word "HEAD", and requiring a
   # non-empty baseline would have let "edit, then commit" during the review go unseen there.
@@ -1162,8 +1289,8 @@ _tamper_verify() {
     local n
     n=$(LC_ALL=C awk 'FILENAME == ARGV[1] { if ($0 != "") before[$0] = 1; next }
                       $0 != ""            { now[$0] = 1 }
-                      END { for (l in before) if (!(l in now)) p[substr(l, 4)] = 1
-                            for (l in now) if (!(l in before)) p[substr(l, 4)] = 1
+                      END { for (l in before) if (!(l in now)) p[substr(l, index(l, " ")+1)] = 1
+                            for (l in now) if (!(l in before)) p[substr(l, index(l, " ")+1)] = 1
                             for (k in p) c++; print c + 0 }' \
           <(printf '%s\n' "$_TAMPER_BEFORE") <(printf '%s\n' "$now_status") 2>/dev/null) || n="?"
     TAMPER_NOTE="working tree changed during the review (${n} path(s) differ from the pre-review snapshot)"

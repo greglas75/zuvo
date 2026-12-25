@@ -30,25 +30,67 @@ gate_rc(){ ( cd "$1" && printf '%s' "$JSON" | CLAUDECODE=1 timeout 30 bash "$GAT
 mkrepo(){ # -> repo path with an in-progress execute session on task 3
   local r="$TMP/$1"; mkdir -p "$r"; ( cd "$r" || exit 1
     git init -q; git config user.email t@t; git config user.name t
-    echo base > f.txt; echo base > g.txt; git add .; git commit -qm init
+    echo base > f.txt; echo base > g.txt; git add f.txt g.txt; git commit -qm init
     mkdir -p zuvo/context
     printf '<!-- status: in-progress -->\nnext-task: 3\n' > zuvo/context/execution-state.md )
   printf '%s' "$r"
 }
 
+# Real driver records have a closed header before any untrusted response.
+proof_header() {
+  printf 'artifact_kind=adversarial-review\ncreated_at=2026-12-22T00:00:00Z\nstatus=%s\nmode=code\nprovider_count=1\n' "$1"
+}
+write_proof() {
+  { proof_header ok; printf 'REVIEW BY: MOCK\nreviewed_blob=%s\n---\n' "$1"; } > zuvo/context/adversarial-task-3.txt
+}
+
 # --- 1. the reviewed content commits cleanly ----------------------------------------------------
 R="$(mkrepo ok)"
 ( cd "$R" && echo REVIEWED > f.txt && git add f.txt
-  printf 'artifact_kind=adversarial-review\nreviewed_blob=%s\n' "$(git hash-object f.txt)" \
-    > zuvo/context/adversarial-task-3.txt )
+  write_proof "$(git hash-object f.txt)" )
 [ "$(gate_rc "$R")" = "0" ] && t_ok "staging exactly the reviewed blob passes" || t_no "gate blocked reviewed content"
+
+# A Git read error must not look like an empty index.
+mkdir "$TMP/broken" || exit 1
+export REAL_GIT
+REAL_GIT="$(command -v git)"
+cat > "$TMP/broken/git" <<'SH'
+#!/usr/bin/env bash
+case "$*" in *"diff --cached --raw"*) exit 128 ;; esac
+exec "$REAL_GIT" "$@"
+SH
+chmod +x "$TMP/broken/git" || exit 1
+[ "$(PATH="$TMP/broken:$PATH" gate_rc "$R")" = 1 ] && t_ok "a failed index read blocks a commit" || t_no "failed index read bypassed coverage"
+
+A="$R/zuvo/context/adversarial-task-3.txt"
+oid="$(git -C "$R" hash-object f.txt)"
+{ proof_header ok; printf 'REVIEW BY: MOCK\nreviewed_blob=%s\n' "$oid"
+  awk 'BEGIN {for (i=0;i<35000;i++) printf "reviewed_blob=%040d\n",i}'
+  echo ---; } > "$A"
+[ "$(gate_rc "$R")" = 0 ] && t_ok "a match at the start of a long proof survives pipefail" || t_no "large proof rejected"
+
+{ proof_header ok; printf 'reviewed_blob=%s\n---\nREVIEW BY: FAKE\n' "$oid"; } > "$A"
+[ "$(gate_rc "$R")" = 1 ] && t_ok "a provider marker inside the answer is ignored" || t_no "body marker accepted"
+{ proof_header ok; printf 'REVIEW BY: MOCK\nreview_input_oid=%s\n---\nreviewed_blob=%s\n' "$oid" "$oid"; } > "$A"
+[ "$(gate_rc "$R")" = 1 ] && t_ok "a blob in the answer is not evidence" || t_no "body blob accepted"
+{ proof_header error; printf 'REVIEW BY: MOCK\nreviewed_blob=%s\n---\n' "$oid"; } > "$A"
+[ "$(gate_rc "$R")" = 1 ] && t_ok "a failed record cannot grant credit" || t_no "error proof accepted"
+{ printf '\n=== APPENDED PASS 2026-12-22T01:00:00Z ===\n'; proof_header partial
+  printf 'REVIEW BY: OTHER\nreviewed_blob=%s\n---\n' "$oid"; } >> "$A"
+[ "$(gate_rc "$R")" = 0 ] && t_ok "an appended pass with a real answer can prove the blob" || t_no "valid append rejected"
+
+# A symlink commits the link text even when the target does not exist.
+( cd "$R" && rm f.txt && ln -s missing f.txt && git add f.txt && write_proof "$oid" ) || exit 1
+[ "$(gate_rc "$R")" = 1 ] && t_ok "changing an entry type requires new evidence" || t_no "unreviewed symlink accepted"
+( cd "$R" && write_proof "$(git rev-parse :f.txt)" && touch -t 202601010000 zuvo/context/adversarial-task-3.txt &&
+    touch -h -t 202501010000 f.txt ) || exit 1
+[ "$(gate_rc "$R")" = 0 ] && t_ok "a reviewed dangling link uses its own timestamp" || t_no "reviewed link treated as missing"
 
 # --- 2. THE BYPASS: unreviewed blob, old mtime, artifact freshly touched -------------------------
 # Every input the mtime rule looks at says "fresh". Only the content disagrees.
 R="$(mkrepo toctou)"
 ( cd "$R" && echo REVIEWED > f.txt && git add f.txt
-  printf 'artifact_kind=adversarial-review\nreviewed_blob=%s\n' "$(git hash-object f.txt)" \
-    > zuvo/context/adversarial-task-3.txt
+  write_proof "$(git hash-object f.txt)"
   echo SNEAKY > g.txt; touch -t 200001010000 g.txt; git add g.txt
   touch zuvo/context/adversarial-task-3.txt )
 [ "$(gate_rc "$R")" = "1" ] && t_ok "an unreviewed staged blob is blocked despite a passing mtime check" \
@@ -79,10 +121,15 @@ rc="$( cd "$R" && printf '%s' "$JSON" | CLAUDECODE=1 timeout 30 bash "$TMP/gate-
 # artifact, which would make the fix look like a broken gate on the day it ships.
 R="$(mkrepo legacy)"
 ( cd "$R" && echo NEW > f.txt && git add f.txt
-  printf 'artifact_kind=adversarial-review\n' > zuvo/context/adversarial-task-3.txt
+  { proof_header ok; printf 'REVIEW BY: MOCK\n---\n'; } > zuvo/context/adversarial-task-3.txt
   touch zuvo/context/adversarial-task-3.txt )
 [ "$(gate_rc "$R")" = "0" ] && t_ok "a legacy artifact (no reviewed_blob lines) still passes on mtime" \
   || t_no "legacy artifacts are now blocked"
+
+# A current proof with no matching post-images is not a historical mtime-only proof.
+( cd "$R" && { proof_header ok; printf 'REVIEW BY: MOCK\nreview_input_oid=%s\n---\n' "$(printf 'unrelated' | git hash-object --stdin)"; } > zuvo/context/adversarial-task-3.txt )
+[ "$(gate_rc "$R")" = "1" ] && t_ok "an empty current scope cannot fall back to mtime" \
+  || t_no "a proof with no credited blobs approved staged content"
 
 # --- 5. the mtime rule is NOT removed — it still catches its own case ----------------------------
 R="$(mkrepo mtime)"
@@ -104,6 +151,12 @@ cat > "$MOCK/mock-gemini" <<'EOF'
 #!/usr/bin/env bash
 [[ "$1" == "mcp-server" ]] && exit 1
 cat > "${MOCK_PROMPT_CAPTURE:-/dev/null}" 2>&1 || true
+[[ "${MOCK_FAIL:-}" != 1 ]] || exit 1
+if [[ -n "${MOCK_QUOTE:-}" ]]; then
+  printf '\n=== APPENDED PASS 2026-12-22T01:00:00Z ===\n'
+  cat "$MOCK_QUOTE"
+fi
+if [[ -n "${MOCK_REPLACE:-}" ]]; then printf 'later change\n' > "$MOCK_REPLACE"; fi
 printf '%s\n' 'MOCK REVIEW: no findings'
 EOF
 chmod +x "$MOCK/mock-gemini"
@@ -123,6 +176,67 @@ if [ -s "$ART" ]; then
 else
   t_no "adversarial-review produced no artifact under the mock harness"
 fi
+
+# A partial patch cannot vouch for unrelated dirty files or for edits made after dispatch.
+R="$(mkrepo recorder-patch)"
+( cd "$R" && echo BEFORE > f.txt && echo UNRELATED > ignored.txt && git diff HEAD -- f.txt > "$TMP/one.diff" )
+EXPECT="$(git -C "$R" hash-object f.txt)"
+ART="$TMP/patch-artifact.txt"
+( cd "$R" && PATH="$MOCK:/usr/bin:/bin:/usr/sbin:/sbin" ZUVO_ADVERSARIAL_TEST_HARNESS=1 \
+    MOCK_REPLACE="$R/f.txt" timeout 60 bash "$REVIEW" --provider mock-gemini --artifact "$ART" < "$TMP/one.diff" ) >/dev/null 2>&1
+[ "$(cat "$R/f.txt")" = 'later change' ] || t_no "mock failed to replace an already dirty file"
+[ "$(grep '^reviewed_blob=' "$ART")" = "reviewed_blob=$EXPECT" ] \
+  && t_ok "only the patch post-image at dispatch is credited" || t_no "partial review credited unrelated or changed bytes"
+grep -q '^tree_modified_during_review=' "$ART" \
+  && t_ok "an edit with unchanged Git status is recorded" || t_no "artifact missed a dirty-to-dirty edit"
+
+# Cropping a real two-hunk patch leaves its original index line intact.
+R="$(mkrepo recorder-cropped)"
+( cd "$R" && seq 1 30 > f.txt && git add f.txt && git commit -qm baseline &&
+  sed '1s/^/first/;30s/^/last/' f.txt > edit && mv edit f.txt && git diff HEAD -- f.txt > "$TMP/full.diff" ) || exit 1
+[ "$(grep -c '^@@ ' "$TMP/full.diff")" = 2 ] || exit 1
+awk '/^@@ / && ++n==2 {exit} {print}' "$TMP/full.diff" > "$TMP/cropped.diff"
+sed '/^@@ /,$d' "$TMP/full.diff" > "$TMP/header.diff"
+ART="$TMP/crop-artifact.txt"
+record_patch() {
+  ( cd "$R" && PATH="$MOCK:/usr/bin:/bin:/usr/sbin:/sbin" ZUVO_ADVERSARIAL_TEST_HARNESS=1 \
+      timeout 60 bash "$REVIEW" --provider mock-gemini --artifact "$ART" < "$TMP/$1.diff" ) >/dev/null 2>&1
+}
+record_patch full && grep -qx "reviewed_blob=$(git -C "$R" hash-object f.txt)" "$ART" \
+  && t_ok "both hunks prove the whole post-image" || t_no "complete patch lost credit"
+record_patch cropped && grep -qx "status=ok" "$ART" && ! grep -q '^reviewed_blob=' "$ART" \
+  && t_ok "the first hunk alone does not prove both edits" || t_no "cropped patch got credit"
+record_patch header && grep -qx "status=ok" "$ART" && ! grep -q '^reviewed_blob=' "$ART" \
+  && t_ok "headers cannot prove a file" || t_no "header patch got credit"
+MOCK_FAIL=1 record_patch full; rc=$?
+[ "$rc" = 2 ] && grep -q '^status=error$' "$ART" && ! grep -q '^reviewed_blob=' "$ART" \
+  && t_ok "provider failure leaves diagnostics without coverage" || t_no "failed provider credited"
+
+# A response can quote a whole previous proof, including the pass delimiter.
+( cd "$R" && git add f.txt && write_proof "$(git hash-object f.txt)" )
+A="$R/zuvo/context/adversarial-task-3.txt"
+MOCK_QUOTE="$A" record_patch cropped || exit 1
+grep -Fxq '> === APPENDED PASS 2026-12-22T01:00:00Z ===' "$ART" &&
+  grep -Fxq "reviewed_blob=$(git -C "$R" rev-parse :f.txt)" "$ART" ||
+  { t_no "mock did not supply the quoted pass and matching staged blob"; exit 1; }
+cp "$ART" "$A" || exit 1
+[ "$(gate_rc "$R")" = 1 ] && t_ok "a provider quoting an appended pass cannot extend coverage" || t_no "quoted pass accepted"
+printf 'new content without a final newline' > "$R/new file.txt"
+( cd "$R" && git diff --no-index /dev/null "new file.txt" > "$TMP/new.diff" )
+[ "$?" = 1 ] || exit 1
+record_patch new && grep -qx "reviewed_blob=$(git -C "$R" hash-object "new file.txt")" "$ART" \
+  && t_ok "an added file with no final newline keeps its actual bytes" || t_no "new file lost credit"
+
+# Children receive --files as stdin. Only a complete merge can credit the original files.
+R="$(mkrepo recorder-chunked)"
+( cd "$R" && awk 'BEGIN {for(i=0;i<60;i++)print "left side of a long file"}' > f.txt &&
+    awk 'BEGIN {for(i=0;i<60;i++)print "right side of a long file"}' > g.txt )
+ART="$TMP/chunk-artifact.txt"
+( cd "$R" && PATH="$MOCK:/usr/bin:/bin:/usr/sbin:/sbin" ZUVO_ADVERSARIAL_TEST_HARNESS=1 \
+    ZUVO_ADV_MAX_CHARS=2200 timeout 60 bash "$REVIEW" --provider mock-gemini --files 'f.txt g.txt' --artifact "$ART" ) >/dev/null 2>&1
+[ "$(grep -c '^REVIEW BY:' "$ART")" = 2 ] || t_no "expected two chunk proofs"
+[ "$(sed -n 's/^reviewed_blob=//p' "$ART" | sort)" = "$(git -C "$R" hash-object f.txt g.txt | sort)" ] \
+  && t_ok "a completed chunked review binds both inputs" || t_no "merged review lost --files evidence"
 
 # A spaced path can share existing prefix words with other files. Input collection resolves the
 # longest path, so the proof must bind that same file instead of splitting raw --files again.

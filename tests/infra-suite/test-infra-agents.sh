@@ -16,12 +16,14 @@ NETWORK_ANALYST="$ROOT_DIR/skills/infra-audit/agents/network-analyst.md"
 CONTAINER_ANALYST="$ROOT_DIR/skills/infra-audit/agents/container-analyst.md"
 DATA_ANALYST="$ROOT_DIR/skills/infra-audit/agents/data-analyst.md"
 
+# Read all of awk's output. An early grep exit can turn a match into SIGPIPE
+# under pipefail, including a forbidden match in the negative assertions.
 # ─── Helper: assert frontmatter field present ────────────────────────────────
 assert_frontmatter_field() {
   local file="$1"
   local field="$2"
   if ! awk '/^---/{c++} c==1 || c>=2{print} c>=2{exit}' "$file" \
-       | grep -qE "^${field}[[:space:]]*:"; then
+       | grep -E -e "^${field}[[:space:]]*:" >/dev/null; then
     fail "frontmatter field '${field}:' missing in $(basename "$file")"
   fi
 }
@@ -31,7 +33,7 @@ assert_frontmatter_contains() {
   local file="$1"
   local needle="$2"
   if ! awk '/^---/{c++} c==1 || c>=2{print} c>=2{exit}' "$file" \
-       | grep -qFe "$needle"; then
+       | grep -F -e "$needle" >/dev/null; then
     fail "frontmatter missing '$needle' in $(basename "$file")"
   fi
 }
@@ -42,7 +44,7 @@ assert_body_contains() {
   local needle="$2"
   # Skip everything up to and including the closing --- of frontmatter
   if ! awk 'BEGIN{fm=0} /^---/{fm++; next} fm>=2{print}' "$file" \
-       | grep -qF "$needle"; then
+       | grep -F -e "$needle" >/dev/null; then
     fail "body missing '$needle' in $(basename "$file")"
   fi
 }
@@ -52,7 +54,7 @@ assert_body_grep() {
   local file="$1"
   local pattern="$2"
   if ! awk 'BEGIN{fm=0} /^---/{fm++; next} fm>=2{print}' "$file" \
-       | grep -qE "$pattern"; then
+       | grep -E -e "$pattern" >/dev/null; then
     fail "body missing pattern '$pattern' in $(basename "$file")"
   fi
 }
@@ -63,8 +65,10 @@ assert_body_not_contains() {
   local needle="$2"
   local label="${3:-$needle}"
   if awk 'BEGIN{fm=0} /^---/{fm++; next} fm>=2{print}' "$file" \
-       | grep -qF "$needle"; then
+       | grep -F -e "$needle" >/dev/null; then
     fail "body must NOT mention '$label' in $(basename "$file")"
+  else
+    [[ "${PIPESTATUS[*]}" == "0 1" ]] || fail "could not check $(basename "$file")"
   fi
 }
 
@@ -74,12 +78,18 @@ assert_body_not_grep() {
   local pattern="$2"
   local label="${3:-$pattern}"
   if awk 'BEGIN{fm=0} /^---/{fm++; next} fm>=2{print}' "$file" \
-       | grep -qE "$pattern"; then
+       | grep -E -e "$pattern" >/dev/null; then
     fail "body must NOT match pattern '$label' in $(basename "$file")"
+  else
+    [[ "${PIPESTATUS[*]}" == "0 1" ]] || fail "could not check $(basename "$file")"
   fi
 }
 
 echo "=== test-infra-agents.sh ==="
+
+# A match in the first block must survive a body larger than the pipe buffer.
+assert_body_grep <(awk 'BEGIN { print "---\n---\nMATCH"; for (i=0; i<40000; i++) print "later text in another dimension" }') '^MATCH$'
+pass "an early match in a large agent body survives pipefail"
 
 # ══════════════════════════════════════════════════════════════════════════════
 # 1. FILE EXISTS
