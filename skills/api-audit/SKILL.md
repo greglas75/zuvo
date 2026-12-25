@@ -341,9 +341,13 @@ score = sum of dimension scores
 percentage = score / max x 100
 ```
 
-**Evidence ratio scoring:** For each dimension, compute `violating_endpoints / eligible_endpoints`:
+**Evidence ratio scoring:** For each dimension, compute `violating / eligible`. `eligible` is the population
+the dimension applies to, not the whole inventory: D1 = endpoints that take input, D2 = endpoints that return
+data, D3 = list endpoints, D4/D6/D8 = HTTP route handlers, D5 = cacheable GETs, D7 = client call sites,
+D9/D12 = all endpoints including server actions. If only a sample was opened, divide by the opened count and
+print `opened N of M eligible`.
 
-| Ratio | Interpretation | Score impact |
+| Ratio | Interpretation | Score impact (15-point dimension) |
 |-------|---------------|-------------|
 | 0% | No violations | Full score |
 | > 0% and <= 20% | Isolated gaps | -1 to -3 |
@@ -351,10 +355,14 @@ percentage = score / max x 100
 | > 50% and <= 80% | Pervasive failure | -8 to -12 |
 | > 80% | Absent practice | Score 0-2 |
 
-The ratio is `violations / endpoints` and is fractional — 3/18 is 16.7%, not an integer.
+**Other maxima (12, 8, 5):** multiply the deduction by `max/15` and round it UP to a whole point; in the
+`> 80%` row the score is 0 to `2 x max/15`, rounded down.
+
+The ratio is `violating / eligible` and is fractional — 3/18 is 16.7%, not an integer.
 Written as `1-20% / 21-50%`, a ratio of 20.5% belonged to no row at all.
 
-Always report ratio alongside score: `D1: 11/15 (3/18 endpoints lack validation = 17%)`.
+Always report the ratio and its population alongside the score:
+`D1: 12/15 (3/18 input-taking endpoints lack validation = 17%)`.
 
 **Health grades:**
 - >= 80%: HEALTHY
@@ -420,6 +428,7 @@ Agent: API Dimension Auditor (per batch)
   type: "general-purpose"  # read-only: Read + CodeSift only, no Edit/Write (Explore lacks mcp__codesift__*)
   instructions: evaluate endpoints in batch against D1-D11 dimensions, plus D12 (OWASP API Top 10) ONLY when D12 is active (--security or auth surface detected); if D12 is N/A, skip it
   input: batch endpoint list (one controller/module), detected stack, CODESIFT_AVAILABLE
+  returns, per dimension: violating, opened and eligible counts (the ratio is computed over all batches)
 ```
 
 ---
