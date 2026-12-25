@@ -888,7 +888,8 @@ every constraint below without exception:
    **A project whose TypeScript has no `parseConfigFileTextToJson` (TypeScript 7) runs in place.**
    Stryker's sandbox tsconfig preprocessor calls that function and dies before the first mutant
    (`ts.parseConfigFileTextToJson is not a function`). The helper detects it and writes `inPlace:
-   true` plus a `tsconfigFile` that does not exist, printing `in_place=true` and the reason. Use the
+   true` plus a `tsconfigFile` that does not exist, printing `in_place=true` and the reason (with no
+   TypeScript installed yet, the major declared in the root `package.json` decides). Use the
    config as written; do not hand-build one. `--in-place` / `--no-in-place` override the detection. In
    place, Stryker instruments the scoped files in the working tree: do not edit them during the run.
    `run_command` then passes `--in-place-files`, and the watchdog restores any file a killed run left
@@ -914,8 +915,11 @@ every constraint below without exception:
    unchanged on the farm mirror; `report_path` is printed absolute for reading it here; a `--report`
    or `--out` OUTSIDE the repo stays absolute and works only on this machine) — the watchdog, the config and the
    generated Vitest config are
-   copied into the repo for exactly that reason, so do not `.gitignore` `.stryker-scoped-*`. These
-   `.stryker-scoped-<tag>.*` files (`<tag>` is generated per run; use the paths the helper prints —
+   copied into the repo for exactly that reason. In a repo that ignores `.stryker-scoped-*`, `rt`
+   would not ship them, so the helper names them `zuvo-mutation-<tag>.*` (same suffixes; the report
+   keeps its ignored name): use the names in `run_command` for the `rt` form too, then run the
+   printed `cleanup_command` (a local `run_command` removes them itself). These
+   `.stryker-scoped-<tag>.*` / `zuvo-mutation-<tag>.*` files (`<tag>` is generated per run; use the paths the helper prints —
    there is no `--tag`) are run artifacts: never stage them (commit explicit paths only) and delete
    them once the report is read.
 
