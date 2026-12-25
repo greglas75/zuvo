@@ -873,7 +873,7 @@ Max 2 fix attempts per provider finding.
   real diffs: 57% of each model's true findings are unique to it, none sees more than 28% of the 347 distinct
   defects, so one provider per review loses about two thirds of them).
 - Strip lockfiles, snapshots, dist output, and other known noise files from the diff before piping it to `adversarial-review`.
-- When deterministic facts are already known (for example: lockfile present in diff, package ships bundled types, file already patched at HEAD), prepend a short `FACTS:` block before the diff so the adversarial provider does not rediscover settled facts.
+- **FACTS.** Give the providers what the diff does not show and a finding would turn on: unchanged guards around a hunk, the callers' checks, a producer's emit conditions, constants or regexes a hunk uses, settled facts (lockfile present, file already patched at HEAD). Paste the code verbatim with its `file:line`, marked `unchanged in this range`; a paraphrase becomes a false premise. Prepend it as a `FACTS:` block. Above 30000 characters of input the driver splits it and anything prepended reaches the first part only, also inside a `=== FILE:` section: pass the block as `--context "$FACTS"` instead, which every part receives.
 - If `PROD_LOGIC_LINES = 0`, SELF-REVIEW is not set and the run writes no content-keyed artifact, skip adversarial and log the line below. A run that writes one (a committed range, or a FIX mode that commits) makes one `--multi` pass first, because its proof must be cross-model. `[CROSS-REVIEW] Skipped — no production logic changed.`
 - **Timeout:** 60s per provider. Skip on timeout/malformed, continue with next.
 - **All unavailable:** `[CROSS-REVIEW] No external provider available.` in SKIPPED STEPS.
