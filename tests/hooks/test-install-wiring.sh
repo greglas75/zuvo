@@ -1316,6 +1316,27 @@ else
   bad "(13c) a blocked cache scripts/lib: INSTALL_VERIFY_MISSING=[$zcb_miss] (want >= $_nlib, the cache runner named) — $(printf '%s' "$zcb_log" | awk '/WARN|✗/' | head -2 | tr '\n' '|')"
 fi
 
+# (13d) An old version dir that lost shared/ and rules/ (Claude Code half-removed it) is completed by the
+# sync, as is a new version dir seeded from it. The copies used to skip a missing dir and the validation
+# after them then failed, so one leftover dir stopped the whole install, the current version included.
+ZCP="$(mktemp -d "$TMP/claude-partial.XXXXXX")"; ZCP_BASE="$ZCP/.claude/plugins/cache/zuvo-marketplace/zuvo"
+mkdir -p "$ZCP_BASE/0.0.1/skills"
+# shellcheck disable=SC2016  # expanded by the child shell
+zcp_log="$(HOME="$ZCP" "$BASH" -c '. "$1" >/dev/null 2>&1 || { echo "SOURCE FAILED"; exit 97; }
+  # Pruning drops the unused old dir at the end of a good install; keep it, so its content can be read.
+  zuvo_py_available() { return 1; }
+  _ic_rc=0; install_claude || _ic_rc=$?
+  printf "INSTALL_CLAUDE_RC=%s\n" "$_ic_rc"' _ "$INSTALL" 2>&1)"
+zcp_ver="$(cat "$INSTALL_ROOT/VERSION")"
+if [ "$(log_field "$zcp_log" INSTALL_CLAUDE_RC)" = 0 ] \
+   && diff -rq "$ZCP_BASE/0.0.1/rules" "$ZCP_BASE/$zcp_ver/rules" >/dev/null \
+   && [ -s "$ZCP_BASE/0.0.1/shared/includes/run-logger.md" ] \
+   && [ -s "$ZCP_BASE/$zcp_ver/shared/includes/run-logger.md" ] && [ -s "$ZCP_BASE/$zcp_ver/rules/cq-patterns.md" ]; then
+  pass "(13d) a version dir without shared/ and rules/ is completed and does not stop the install"
+else
+  bad "(13d) a version dir without shared/ and rules/: $(printf '%s' "$zcp_log" | awk '/WARN|✗|RC=/' | head -4 | tr '\n' '|')"
+fi
+
 # (14) Codex, Cursor, Antigravity and Kimi each get their OWN copy of the driver in <host>/scripts/ —
 # the path their skills call. The runner goes into <host>/scripts/lib/ beside it through ONE helper,
 # install_runner_lib, so a host's driver and its runner always come from the same install: `install.sh
