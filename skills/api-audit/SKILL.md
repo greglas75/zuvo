@@ -349,7 +349,8 @@ No eligible endpoint in a complete inventory: the dimension is N/A.
 
 If only a sample was opened, divide by the opened count and print `opened N of M eligible`. With fewer than half
 of the eligible opened, the dimension scores at most 75% of its maximum (rounded down); with none opened it
-scores 0 and is reported as NOT AUDITED. A clean small sample is never a full score.
+scores 0 and is reported as NOT AUDITED. That 0 does not fire an auto-fail gate: a gated dimension
+(D1, D3, D9) left NOT AUDITED makes the audit INCOMPLETE, never PASS. A clean small sample is never a full score.
 
 | Ratio | Interpretation | Score impact (15-point dimension) |
 |-------|---------------|-------------|

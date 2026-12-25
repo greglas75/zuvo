@@ -317,11 +317,14 @@ tr '\n' '\0' < "$CODE_DIR_LIST" | xargs -0 npx --yes -p dependency-cruiser -p ty
   --no-config --output-type json \
   --do-not-follow "node_modules" \
   --exclude "^(dist|docs|coverage|\.next)" > "$DEPCRUISE_JSON"
-jq -s '{documents: length, modules: (map(.summary.totalCruised) | add)}' "$DEPCRUISE_JSON"
+# modules = source files parsed; summary.totalCruised would also count packages and node built-ins
+jq -s '{documents: length, modules: (map(.modules[] | select(.coreModule or .couldNotResolve | not) | .source | select(test("(^|/)node_modules/") | not)) | unique | length)}' "$DEPCRUISE_JSON"
 ```
 Feeds: SA6 (layer violations), SA8 (circular deps, orphans).
-**Verify output:** `summary.totalCruised` of 0, or below half of the JS/TS files in scope, = `TOOL_EMPTY`
-(use `npx --yes madge --circular --json --extensions ts,tsx,js,jsx <the same directories>`); it is never "no cycles".
+**Verify output:** a non-zero exit of the pipeline or of `jq`, `documents` 0, or `modules` below half of the JS/TS files
+in scope = `TOOL_EMPTY`; it is never "no cycles". Then use
+`npx --yes madge --circular --json --extensions ts,tsx,js,jsx --ts-config tsconfig.json <the same directories>` (drop
+`--ts-config` when there is no such file). It answers cycles only: report layer violations and orphans as unverified.
 More than one document means xargs split the list and cycles between the parts are invisible: use madge too. Print that module
 count next to every zero. Without a config no rule reports cycles: read `modules[].dependencies[]` where
 `circular` is true, and the `dependencyTypes` of each edge in its `cycle`.

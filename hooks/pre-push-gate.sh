@@ -25,11 +25,14 @@
 
 set -uo pipefail   # deliberately NOT -e: a benign error must never opaque-block
 
-# git passes the remote's name and URL as arguments, so the dry run is these two exact forms only.
+# git passes the remote's name and URL as arguments, so the dry run is these two exact forms only
+# (no remote name starts with a dash).
 CHECK=0; CHECK_STDIN=0
 case "$#:${1:-}:${2:-}" in
   1:--check:) CHECK=1 ;;
   2:--check:--stdin) CHECK=1; CHECK_STDIN=1 ;;
+  # A mistyped dry run would reach the hook below, whose exit 0 reads as "would pass".
+  *:--*) echo "zuvo pre-push: NOT EVALUATED — usage: pre-push-gate.sh --check [--stdin]" >&2; exit 2 ;;
 esac
 INPUT=""
 # An open, idle pipe is normal in an agent harness: the dry run must not wait on it.

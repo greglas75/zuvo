@@ -278,7 +278,7 @@ specifier types (`^`, `~`, exact), overrides, resolutions.
 
 ### 1.2 Internal Dependency Graph
 
-**With dependency-cruiser** (parsed modules = `summary.totalCruised`):
+**With dependency-cruiser** (parsed modules = the `modules[].source` entries under TARGET_ROOT and outside `node_modules`; `summary.totalCruised` also counts packages and node built-ins):
 ```bash
 # -p typescript: without it no .ts file is parsed. The bare name "depcruise" on npm is a placeholder package.
 npx --yes -p dependency-cruiser -p typescript@5 depcruise --no-config --output-type json --metrics TARGET_ROOT

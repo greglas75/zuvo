@@ -252,7 +252,7 @@ A quick `git diff --stat` determines how deep the review goes. Filter out noise 
 | All files are binary | Print "Only binary files changed. Nothing to review." -> STOP |
 | Binary files mixed with code | Tier based on code lines only. Note binaries in report. |
 | All changed files are noise | Print "Only noise files changed (locks, snapshots, dist). Nothing to review." -> STOP |
-| The range holds commits a merge brought in (`git rev-list --count <range>` is larger than with `--first-parent`) | Interactive: warn + offer `--first-parent`. Non-interactive: auto-apply `--first-parent` with `[AUTO-DECISION]`. Applied, the scope is `git rev-list --first-parent <range>`: ordinary commits as in `commits A,B,C`, each merge as in `merge <sha>`. The brought-in commits are neither reviewed nor tagged; say so in the report. |
+| The range holds commits a merge brought in (`git rev-list --count <range>` is larger than with `--first-parent`) | Interactive: warn + offer `--first-parent`. Non-interactive: auto-apply `--first-parent` with `[AUTO-DECISION]`. Applied, the scope is `git rev-list --first-parent <range>`: ordinary commits as in `commits A,B,C`, each merge as in `merge <sha>` (one with empty `FILES` is skipped, not a stop). Give the adversarial pass that concatenated payload, never `git diff` over the span, which contains what the merges brought in. The brought-in commits are neither reviewed nor tagged; say so in the report. |
 
 ### Production Logic Line Count
 
@@ -724,7 +724,7 @@ Cross-model adversarial review using external providers. Runs **sequentially** v
 
 | Tier | Diff | Adversarial shape |
 |------|------|-------------------|
-| **TIER 0 (NANO)** | <15 prod-logic lines, 1 file, no risk signal | **ONE `--multi` pass, `ZUVO_REVIEW_TIMEOUT=60`.** No rotate, no second pass. `git diff … \| ZUVO_REVIEW_TIMEOUT=60 ZUVO_REVIEW_ACCESS=read ~/.zuvo/adversarial-review --multi --mode code --artifact "$ADV_PROOF"`. ~60s ceiling. `--single` is allowed only when the run can write no content-keyed artifact (`--report-only` on staged/uncommitted scope): the artifact's proof must be cross-model (two `REVIEW BY:` lines). When no second provider answers, write no content-keyed artifact and list it under the banner. |
+| **TIER 0 (NANO)** | <15 prod-logic lines, 1 file, no risk signal | **ONE `--multi` pass, `ZUVO_REVIEW_TIMEOUT=60`.** No rotate, no second pass. `git diff … \| ZUVO_REVIEW_TIMEOUT=60 ZUVO_REVIEW_ACCESS=read ~/.zuvo/adversarial-review --multi --mode code --artifact "$ADV_PROOF"` (assign `ADV_PROOF` in the same call, as in REPORT mode below: an empty path saves no proof). ~60s ceiling. `--single` is allowed only when the run can write no content-keyed artifact (`--report-only` on staged/uncommitted scope): the artifact's proof must be cross-model (two `REVIEW BY:` lines). When no second provider answers, write no content-keyed artifact and list it under the banner. |
 | **TIER 1 (LIGHT)** | 15–100 lines | ONE `--multi` pass; a second only on the fix delta, per `adversarial-loop.md` Step 5. |
 | **TIER 2–3** | larger / risk signals | ONE full `--multi` pass, then fix-delta passes only as Step 5 allows — 3 passes in all, never more. |
 
@@ -1113,7 +1113,7 @@ COMPLETION GATE CHECK
 [ ] No localized RECOMMENDED silently deferred — every deferred RECOMMENDED, recorded through backlog-add, carries a defer-reason of [NIT], [structural-refactor (multi-file)], [out-of-repo-contract] or [post-cap-residual], or in blocking mode [out-of-mode: blocking]; any single-file fix deferred = drift, route it to Phase 4 instead
 [ ] Closing commit for backlog-add's writes made as the run's last action (standalone FIX mode; or `none: nothing to stage`), or the `Backlog writes: <paths>` line printed (invoked by another skill, `--report-only`, or a read-only `.git`)
 [ ] Report saved to memory/reviews/YYYY-MM-DD-<scope>.md (TIER 1+)
-[ ] Content-keyed artifact memory/reviews/<base7>..<head7>-<slug>.md written with range:/files:/adversarial: header — the adversarial: field points at the saved `--artifact` output (≥2 providers); an artifact without a real proof no longer grants coverage (after the Validity Gate, on success; `N/A (no fix commit)` or `N/A (INCOMPLETE)` when the run made no commit or failed the gate; `--report-only` on staged/uncommitted)
+[ ] Content-keyed artifact memory/reviews/<base7>..<head7>-<slug>.md written with range:/files:/adversarial: header — the adversarial: field points at the saved `--artifact` output (≥2 providers); an artifact without a real proof no longer grants coverage (after the Validity Gate, on success; `N/A (single provider)` when fewer than two providers answered at TIER 0; `N/A (no fix commit)` or `N/A (INCOMPLETE)` when the run made no commit or failed the gate; `--report-only` on staged/uncommitted)
 [ ] reviewed/<hash> tags created for REVIEWED_COMMITS only (after the Validity Gate; `none (no commit reviewed in full)`, `skipped (user constraint: "<quote>")`, or `N/A` as for the artifact above)
 [ ] Knowledge curation ran (if knowledge-curate.md loaded)
 [ ] Drive-by findings recorded per drive-by-findings.md: the `Drive-by: N recorded (…)` line and every SEC in the final summary, and the `~/.zuvo/log-drive-by` receipt written — zeros allowed

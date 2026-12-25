@@ -128,7 +128,9 @@ SEVERITY_TAG = (
 _TAG = SEVERITY_TAG.replace("?P<tier>", "?:")
 _ID = r"[A-Z]{1,8}-?\d+(?:\.\d+)?(?:[-:][A-Z0-9-]+)*\b"
 # What may stand between a gate id and its severity tag: `CQ3=0(src/auth.ts:41) [MUST-FIX]`.
-_SCORE_NOTE = r"(?:=(?:\d+|N/?A|PASS|FAIL)\b)?\s*(?:\((?:[^()\n]|\([^()\n]*\))*\))?"
+# Its `\s*` belongs to the parenthesis: free-standing beside the `\s*` that follows it in the patterns below, it
+# made a long run of spaces cost cubic time.
+_SCORE_NOTE = r"(?:=(?:\d+|N/?A|PASS|FAIL)\b)?(?:\s*\((?:[^()\n]|\([^()\n]*\))*\))?"
 _BLOCK_OPENER = r"(?:#{2,4}\s+|[-*+]\s+|\d+[.)]\s+)"
 FINDING_LINE_RE = re.compile(
     r"^\s*(?:#{1,4}\s+|[-*+]\s+|\d+[.)]\s+)?[*_]{0,2}\s*"
@@ -217,7 +219,8 @@ VERIFIED_RE = re.compile(
 #
 #   reference  the id is DEFINED by another finding of this report, and the item either carries no
 #              severity marker (`- F3 was fixed first` under `### F1`) or sits in a summary/roadmap
-#              section (`- R-1: do X (P2)`). An id nobody defines is a finding wherever it stands.
+#              section (`- R-1: do X (P2)`). An id nobody defines is a finding wherever it stands. Numbering
+#              can restart per section, so an item that cites file:line must cite something that resolves.
 #   dropped    the item sits under DROPPED / DISCARDED / REJECTED.
 #   question   the item sits under QUESTIONS (FOR AUTHOR) and has no severity marker.
 #
@@ -227,7 +230,8 @@ VERIFIED_RE = re.compile(
 #
 # A section ends at a heading of its own or a higher level, and at any label line (`**Findings**`,
 # `QUALITY WINS`), so an exempt section never reaches the findings after it. One opened by a label
-# instead of a heading covers its list only and ends at the first prose line.
+# instead of a heading covers its list only and ends at the first prose line, or at a tagged item
+# (`- R-2 [MUST-FIX] …`) after a blank line.
 #
 # Quality-gate vocabulary (`CQ3 …`, `Q1–Q25`, `Q11=0(path:42)`) is a score, not a finding, unless a
 # severity tag follows it; a heading must also carry a verdict or no title (VERDICT_NEXT_RE). A score item
@@ -265,10 +269,10 @@ SCORECARD_RE = re.compile(r"(?:CQ|Q)-?1\s?[-–—]\s?" + _GATE, re.IGNORECASE)
 FENCE_OPEN_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.*)$")
 # A title that starts with one of these and goes on as a section name, not as a sentence
-# ("Dropped tenant filter in the list query"). "Rejected or deferred" holds open work: not exempt.
+# ("Dropped tenant filter in the list query", "Rejected by the server: unvalidated input"). "Rejected or deferred" holds open work: not exempt.
 _TITLE_END = (
     r"(?=\s*(?:$|[(:,/—–-]|(?:issues?|findings?|candidates?|claims?|items?|ids?|adversarial"
-    r"|as|with|after|checked|by|in)\b))"
+    r")\b|(?:as|with|after|checked|by|in)\b(?!.*:\s*\S)))"
 )
 DROPPED_TITLE_RE = re.compile(r"(?:DROPPED|DISCARDED|REJECTED)" + _TITLE_END, re.IGNORECASE)
 OPEN_WORK_RE = re.compile(r"defer|backlog|accepted|open|unfixed", re.IGNORECASE)
@@ -369,6 +373,7 @@ class Finding(NamedTuple):
 class Report(NamedTuple):
     findings: list[Finding]
     exempt: list[str]        # list items with an id that were not read as findings
+    references: list[str]    # those of them that name a defined finding
     fenced: list[str]        # untagged finding headers inside a code block
     accounted: set[int]      # line numbers of finding headers and exempt items
     preamble: list[str]      # the lines before the first finding (metadata)
@@ -379,9 +384,11 @@ def _section_kinds(lines: list[str], fenced: list[bool]) -> list[str | None]:
     out: list[str | None] = []
     kind: str | None = None
     level = 0
+    after_blank = False
     for line, is_fenced in zip(lines, fenced, strict=True):
         stripped = line.strip()
         if is_fenced or not stripped:
+            after_blank = not stripped
             out.append(kind)
             continue
         heading = HEADING_RE.match(stripped)
@@ -395,8 +402,11 @@ def _section_kinds(lines: list[str], fenced: list[bool]) -> list[str | None]:
                 kind, level = new, len(heading.group(1))
         elif label:
             kind, level = _section_kind(label.group(1)), LABEL_LEVEL
-        elif level == LABEL_LEVEL and line[:1] not in " \t" and not LIST_OPENER_RE.match(stripped):
+        elif level == LABEL_LEVEL and line[:1] not in " \t" and (
+            not LIST_OPENER_RE.match(stripped) or (after_blank and _is_tagged(line))
+        ):
             kind = None
+        after_blank = False
         out.append(kind)
     return out
 
@@ -430,6 +440,7 @@ def parse_report(text: str, honour_fences: bool = True) -> Report:
 
     findings: list[Finding] = []
     exempt: list[str] = []
+    references: list[str] = []
     in_fence = [
         line.strip() for line, f, h in zip(lines, fenced, headers, strict=True)
         if f and not h and FINDING_HEADER_RE.match(line.strip()) and not _is_gate_score(line)
@@ -471,6 +482,8 @@ def parse_report(text: str, honour_fences: bool = True) -> Report:
             if listed[n] and not own and exempt_item(n):
                 accounted.add(n)
                 exempt.append(stripped)
+                if kinds[n] not in ("dropped", "question"):
+                    references.append(stripped)
                 muted, in_score = indent, False
                 continue
             if not own:
@@ -496,7 +509,7 @@ def parse_report(text: str, honour_fences: bool = True) -> Report:
     if not findings and honour_fences and any(fenced):
         # Nothing outside the fences: a report pasted as one code block is still a report.
         return parse_report(text, honour_fences=False)
-    return Report(findings, exempt, in_fence, accounted, preamble)
+    return Report(findings, exempt, references, in_fence, accounted, preamble)
 
 
 def unparsed_tagged_lines(text: str, accounted: set[int], parsed_ids: set[str]) -> list[str]:
@@ -549,10 +562,11 @@ DIRTY_TREE_RE = re.compile(
     r"dirty|uncommitted|untracked|working[- ]tree|staged|\bplus\b|\s\+\s", re.IGNORECASE
 )
 # ... also when the metadata says so on its own line (`Working tree: dirty`, `Status: 3 uncommitted files`).
+# A negation counts only right before the word it negates: `3 modified files, 0 untracked` is dirty.
 DIRTY_STATE_RE = re.compile(
     r"^[\s>|*_-]*(?:(?:git\s+)?status|(?:working[- ]?|work)?tree(?:\s+state)?|working copy|checkout|state)"
-    r"[\s*_`]*[:|](?!.*\b(?:clean|no|not|without|none|0)\b)"
-    r".*\b(?:dirty|uncommitted|unstaged|untracked|modified)\b",
+    r"[\s*_`]*[:|](?!.*\bclean\b)"
+    r".*(?<!\bno )(?<!\bnot )(?<!\bwithout )(?<!\b0 )(?<!\bor )\b(?:dirty|uncommitted|unstaged|untracked|modified)\b",
     re.IGNORECASE,
 )
 
@@ -699,6 +713,17 @@ def verify_citation_at(
     return ""
 
 
+def location_lines(evidence: str) -> list[str]:
+    """The finding's own `File:` / `Location:` lines, without asides in parentheses. One inside a code block
+    is tool output, unless the finding has no other."""
+    lines = evidence.splitlines()
+    found = [
+        (re.sub(r"\s\([^()]*\)", " ", line), fenced)
+        for line, fenced in zip(lines, _fenced(lines), strict=True) if LOCATION_LINE_RE.match(line)
+    ]
+    return [line for line, fenced in found if not fenced] or [line for line, _ in found]
+
+
 def check_citation(project_root: Path, tree: Tree | None, stamped: bool, m: re.Match[str]) -> str:
     """verify_citation / verify_citation_at for one FILE_LINE_RE match."""
     path, start, end = m.group(1), int(m.group(2)), int(m.group(3)) if m.group(3) else None
@@ -841,7 +866,7 @@ def main() -> None:
         # The `File:` line states where the finding IS, so there every citation must resolve.
         located = [
             error
-            for line in LOCATION_LINE_RE.findall(evidence)
+            for line in location_lines(evidence)
             for m in FILE_LINE_RE.finditer(URL_RE.sub(" ", line))
             if (error := check_citation(project_root, at, bool(stamp), m))
         ]
@@ -861,6 +886,16 @@ def main() -> None:
             continue
 
         verified_count += 1
+
+    for item in report.references:
+        checks = [
+            check_citation(project_root, tree, False, m) for m in FILE_LINE_RE.finditer(URL_RE.sub(" ", item))
+        ]
+        if checks and all(checks):
+            errors.append(
+                f"  [{_finding_id(item)}] a list item reuses this id but cites nothing that resolves: {checks[-1]}. "
+                f"If it is another finding, give it its own id. Item: {item[:90]}"
+            )
 
     print(f"verify-audit: {audit_path.name}")
     if tree:

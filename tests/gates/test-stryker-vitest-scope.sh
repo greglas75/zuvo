@@ -449,8 +449,9 @@ if bash -c 'test "${BASH_VERSINFO[0]}" -ge 4'; then want=7; else want=125; fi
 decoy="$TMP/decoy"; mkdir -p "$decoy"
 for f in $(grep -o 'zuvo-mutation-[^ );]*' <<<"$ign_cmd" | sort -u); do : > "$decoy/$f"; done
 n="$(ls "$decoy" | wc -l)"
-(cd "$decoy" && bash -c "${ign_cmd//"cd $G "/"cd $G.gone "}" >/dev/null 2>&1); rc=$?
-[ "$n" -gt 0 ] && [ "$rc" -ne 0 ] && [ "$(ls "$decoy" | wc -l)" = "$n" ] \
+gone_cmd="${ign_cmd//"cd $G "/"cd $G.gone "}"
+(cd "$decoy" && bash -c "$gone_cmd" >/dev/null 2>&1); rc=$?
+[ "$gone_cmd" != "$ign_cmd" ] && [ "$n" -gt 0 ] && [ "$rc" -ne 0 ] && [ "$(ls "$decoy" | wc -l)" = "$n" ] \
   && pass "ignored repo: a failed cd removes nothing where the caller stands" \
   || bad "failed cd: rc=$rc files $n -> $(ls "$decoy" | wc -l) cmd=$ign_cmd"
 # Both names ignored: nothing to rename to — keep the usual names and say so.

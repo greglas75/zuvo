@@ -687,6 +687,85 @@ EOF
   && pass "exempt items do not turn an unparseable MUST-FIX section into an informational report" \
   || bad "vacuous pass beside a dropped list: rc=$rc $(tail -4 <<< "$out")"
 
+# An exempt list must not hide a finding that only stands near it, or that reuses an id.
+BAD="src/gone.ts:999"
+bad_citation() {   # bad_citation <id> <what>
+  [ "$rc" -eq 2 ] && grep -F "[$1]" <<< "$out" | grep -qF "file does not exist: src/gone.ts" && pass "$2" \
+    || bad "$2: rc=$rc $(tail -8 <<< "$out")"
+}
+verify <<EOF
+### R-1 [MUST-FIX] first
+$GOOD
+**Dropped (verified false):**
+- X-1 nope
+
+- R-2 [MUST-FIX] made up, $BAD
+EOF
+bad_citation R-2 "a tagged finding after the blank line that ends a labelled dropped list"
+verify <<EOF
+### R-1 [MUST-FIX] first
+$GOOD
+## Rejected by the server: unvalidated inputs
+- R-2 [CRITICAL] no validation, $BAD
+EOF
+bad_citation R-2 "a findings section titled 'Rejected by …: …' is not a dropped list"
+verify <<EOF
+### R-1 [MUST-FIX] first
+$GOOD
+## Rejected after re-reading:
+- R-2 the guard covers $BAD
+EOF
+accepted 1 "'Rejected after re-reading:' is still a dropped list"
+verify <<EOF
+## Auth
+- F1 [HIGH] first
+$GOOD
+## Priority findings
+- F1 [CRITICAL] another defect, $BAD
+EOF
+bad_citation F1 "an item that reuses a defined id must still cite something real"
+verify <<EOF
+### F1 [HIGH] first
+$GOOD
+## Roadmap
+- F1 (P1): guard \`scripts/zuvo-home/poll-cost:3\`
+EOF
+accepted 1 "a reference with a citation that resolves stays a reference"
+
+# The File: rule covers the finding's own location, not tool output or an aside.
+verify <<EOF
+### R-1 [MUST-FIX] first
+$GOOD
+\`\`\`
+Location: build/out.js:12
+\`\`\`
+EOF
+accepted 1 "a Location: line in fenced tool output is not the finding's location"
+verify <<EOF
+### R-1 [MUST-FIX] first
+  File: scripts/zuvo-home/poll-cost:3 (docker image node/app:20)
+EOF
+accepted 1 "an aside in parentheses on the File: line is not a location"
+verify <<EOF
+\`\`\`
+R-1 [MUST-FIX] first
+File: scripts/zuvo-home/poll-cost:3, $BAD
+\`\`\`
+EOF
+bad_citation R-1 "a fenced finding's File: line must still resolve"
+
+# A long run of spaces after an id must not stall the hook (it took minutes).
+{ printf '### R-1 [MUST-FIX] first\n%s\n- **R-1' "$GOOD"; printf '%6000s' ''; printf 'x\n'; } > "$PROBE"
+out=$( cd "$TMP" && python3 - "$BIN" "$PROBE" 2>&1 <<'PY'
+import subprocess, sys
+try:
+    sys.exit(subprocess.run([sys.executable, *sys.argv[1:]], timeout=20).returncode)
+except subprocess.TimeoutExpired:
+    print("timed out"); sys.exit(9)
+PY
+); rc=$?
+[ "$rc" -ne 9 ] && grep -q "findings detected" <<< "$out" && pass "a padded line is parsed in time" || bad "padded line: rc=$rc $(tail -3 <<< "$out")"
+
 # Gate scores, and finding ids that look like them.
 verify <<EOF
 ### R-1 [MUST-FIX] first
@@ -860,11 +939,13 @@ audited "Audited commit: $ORPHAN" src/orphan.py:2
 accepted 1 "a tag makes the audited commit reachable"
 for meta in "Audited commit: $(tr a-f A-F <<< "$OTHER")" "- Range: ${BASE:0:7}..${OTHER:0:7}" "| Range | \`${BASE:0:7}..${OTHER:0:7}\` |" \
             "Audited commit: $OTHER
-Working tree: clean, no uncommitted changes"; do
+Working tree: clean, no uncommitted changes" "Audited commit: $OTHER
+Status: no modified or untracked files"; do
   audited "$meta" src/branch.py:2
   accepted 1 "audited commit read from '$meta'"
 done
-for state in "Working tree: dirty" "| Status | 3 uncommitted files |"; do
+for state in "Working tree: dirty" "| Status | 3 uncommitted files |" "Status: 3 modified files, 0 untracked files" \
+             "State: uncommitted changes, not yet staged"; do
   audited "Audited commit: $OTHER
 $state" src/branch.py:2
   unresolved "file does not exist: src/branch.py" "a dirty tree stated on its own line: '$state'"

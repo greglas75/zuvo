@@ -625,10 +625,12 @@ const tsWithoutPreprocessorApi = () => {
     let pkg = {};
     try { pkg = JSON.parse(fs.readFileSync(path.join(repo, 'package.json'), 'utf8')); } catch { return null; }
     const range = String({ ...pkg.dependencies, ...pkg.devDependencies }.typescript || '');
-    if (range && !/^\s*(\^|~|>=|<=|>|<|=)?\s*v?\d/.test(range)) {
+    const v7 = /^\s*(\^|~|>=|=)?\s*v?([7-9]|\d\d)(\.|\s|\||$)/.test(range);
+    // Only one plain version says which major gets installed: `>6` and `^5 || ^7` both admit 7.
+    if (range && !v7 && !/^\s*(\^|~|=)?\s*v?\d[\w.+-]*\s*$/.test(range)) {
       say(`WARNING typescript version unknown: declared as ${range} and not installed — assuming nothing; pass --in-place if it is 7+`);
     }
-    return /^\s*(\^|~|>=|=)?\s*v?([7-9]|\d\d)(\.|\s|\||$)/.test(range) ? `typescript ${range} (declared, not installed)` : null;
+    return v7 ? `typescript ${range} (declared, not installed)` : null;
   }
   try {
     const ts = require(entry);

@@ -241,9 +241,9 @@ def _get(vps, names, sizes, deadline, keep):
                     name, mtime, length = json.loads(head)
                     if name not in wanted:
                         raise ValueError("a file that was not asked for")
-                    # gzip never grows data by more than a fraction; 16 MiB covers a file that grew since
-                    # the listing.
-                    if type(length) is not int or not 0 <= length <= sizes[name] + sizes[name] // 100 + (16 << 20):
+                    # Slack for gzip's overhead on incompressible data and for a file that grew since the listing.
+                    limit = sizes[name] + sizes[name] // 100 + (16 << 20)
+                    if type(length) is not int or not 0 <= length <= limit:
                         raise ValueError(f"impossible frame length for {name}: {length!r}")
                     body = proc.stdout.read(length)
                     if len(body) != length:

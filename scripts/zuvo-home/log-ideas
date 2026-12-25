@@ -68,7 +68,7 @@ DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 # the log exists. A check-then-`>` let a concurrent first writer truncate rows already appended.
 if [ ! -e "$LOG" ]; then
   { printf '# DATE\tSKILL\tPROJECT\tIDEAS\n' > "$LOG.hdr.$$" && ln "$LOG.hdr.$$" "$LOG"; } 2>/dev/null \
-    || { ( set -C; : > "$LOG" ) && cat "$LOG.hdr.$$" >> "$LOG"; } 2>/dev/null   # no hard links here
+    || { [ -s "$LOG.hdr.$$" ] && ( set -C; : > "$LOG" ) && cat "$LOG.hdr.$$" >> "$LOG"; } 2>/dev/null   # no hard links here
   rm -f "$LOG.hdr.$$" 2>/dev/null
 fi
 { printf '%s\t%s\t%s\t%s\n' "$DATE" "$SKILL" "$PROJECT" "$COUNT" >> "$LOG"; } 2>/dev/null \

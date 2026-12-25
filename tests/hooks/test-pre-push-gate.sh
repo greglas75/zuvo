@@ -233,9 +233,16 @@ out="$(cd "$NR" && printf 'refs/heads/small %s refs/heads/small %s\nrefs/heads/l
   | env PATH="$TMP/nobase-bin:$PATH" ZUVO_AGENT=1 PG_REPO_ROOT="$NR" bash "$GATE" --check --stdin 2>&1)"; rc=$?
 [ "$rc" -eq 2 ] && says "no base to compare with" && pass "(d3) a ref with no base is not hidden by a passing one" || bad "(d3) rc=$rc out=$out"
 
+# `dangling` still holds one small commit: evaluated, exit 0. A hang shows as 124, a missing `timeout` as 127.
 out="$(cd "$CK" && env ZUVO_AGENT=1 PG_REPO_ROOT="$CK" timeout 10 bash "$GATE" --check 2>&1 < <(sleep 20))"; rc=$?
-[ "$rc" -ne 124 ] && pass "(d4) --check does not wait on an open idle stdin" || bad "(d4) hung on stdin (rc 124)"
-out="$(cd "$CK" && env ZUVO_AGENT=1 PG_REPO_ROOT="$CK" bash "$GATE" --check some-url </dev/null 2>&1)"
-! says "pre-push dry run" && pass "(d5) --check with git's second argument is not a dry run" || bad "(d5) out=$out"
+[ "$rc" -eq 0 ] && says "PASS — @unpushed.." && pass "(d4) --check does not wait on an open idle stdin" || bad "(d4) rc=$rc out=$out"
+# A mistyped dry run must not fall through to the hook, whose exit 0 reads as "would pass".
+for args in "--check some-url" "--check --verbose" "--check --stdin extra" "--check=1" "--chekc"; do
+  # shellcheck disable=SC2086
+  out="$(cd "$CK" && env ZUVO_AGENT=1 PG_REPO_ROOT="$CK" bash "$GATE" $args </dev/null 2>&1)"; rc=$?
+  [ "$rc" -eq 2 ] && says "NOT EVALUATED" && pass "(d5) '$args': exit 2, not a pass" || bad "(d5) '$args': rc=$rc out=$out"
+done
+out="$(cd "$CK" && printf 'garbage\n%s\n' "$line" | env ZUVO_AGENT=1 PG_REPO_ROOT="$CK" bash "$GATE" --check --stdin 2>&1)"; rc=$?
+[ "$rc" -eq 2 ] && says "not a ref line" && pass "(d6) a line that is not a ref line is not hidden by a good one" || bad "(d6) rc=$rc out=$out"
 
 if [ "$fail" -eq 0 ]; then echo "ALL PASS"; else echo "SOME FAILED"; exit 1; fi

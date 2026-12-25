@@ -109,7 +109,7 @@ for range in '>=7 <9' '^7 || ^8' '7.x'; do
   [ "$(kv "$out" in_place)" = true ] && pass "typescript $range declared: in_place=true" \
     || bad "typescript $range declared: in_place=$(kv "$out" in_place)"
 done
-for range in latest next 'catalog:' 'workspace:*'; do
+for range in latest next 'catalog:' 'workspace:*' '>6' '^5 || ^7' '>=5 <9'; do
   i=$((i + 1)); n="spaced-$i"
   fixture "$n" none || { bad "fixture $n"; continue; }
   printf '{"name":"t","devDependencies":{"vitest":"^2.0.0","typescript":"%s"}}\n' "$range" > "$TMP/$n/package.json"
