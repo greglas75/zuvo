@@ -47,13 +47,20 @@ run zero --skill review
 expect_row "no counts = honest all-zero row" "review${T}p${T}0${T}0${T}0${T}0${T}0${T}0${T}0${T}0${T}0"
 [ "$(head -1 "$CASE_HOME/drive-by.log")" = "# DATE${T}SKILL${T}PROJECT${T}TOTAL${T}SEC${T}BUG${T}SIZE${T}DUP${T}CPLX${T}PERF${T}DEAD${T}READ" ] \
   && ok "a new log starts with the column header" || bad "header: $(head -1 "$CASE_HOME/drive-by.log")"
+# nothing_written <label> <reason> — no receipt, and stderr says why.
+nothing_written() {
+  [ "$RC" -eq 0 ] && [ ! -e "$CASE_HOME/drive-by.log" ] && [ "$ERR" = "log-drive-by: receipt NOT written ($2)" ] \
+    && ok "$1" || bad "$1: rc=$RC err=[$ERR] log=$(tail -1 "$CASE_HOME/drive-by.log" 2>/dev/null)"
+}
 run noskill
-expect_row "missing --skill defaults to 'unknown'" "unknown${T}p${T}0${T}0${T}0${T}0${T}0${T}0${T}0${T}0${T}0"
+nothing_written "no --skill: no receipt, said on stderr" "no --skill; see --help"
 run proj --skill build --project "my repo/x"
 expect_row "an explicit --project wins over the git name and is sanitized" "build${T}myrepox${T}0${T}0${T}0${T}0${T}0${T}0${T}0${T}0${T}0"
 
-run emptied --skill "';;" --project "//"
-expect_row "a skill or project that sanitizes to nothing falls back to 'unknown'" "unknown${T}unknown${T}0${T}0${T}0${T}0${T}0${T}0${T}0${T}0${T}0"
+run emptied --skill "';;" --project p
+nothing_written "a skill that sanitizes to nothing is no skill" "no --skill; see --help"
+run noproj --skill build --project "//"
+expect_row "a project that sanitizes to nothing falls back to 'unknown'" "build${T}unknown${T}0${T}0${T}0${T}0${T}0${T}0${T}0${T}0${T}0"
 run trailing --skill build --read
 expect_row "a trailing count flag with no value records 0" "build${T}p${T}0${T}0${T}0${T}0${T}0${T}0${T}0${T}0${T}0"
 
@@ -87,10 +94,11 @@ fi
 
 echo "=== bad input is reported, never silently read as a count ==="
 run swallow --skill --sec 3
-expect_row "--skill --sec 3 keeps SEC=3 (a value-less flag must not swallow the next flag)" "unknown${T}p${T}3${T}3${T}0${T}0${T}0${T}0${T}0${T}0${T}0"
+nothing_written "--skill --sec 3 does not take --sec as the skill name" "no --skill; see --help"
+run swallow2 --sec --skill build
+expect_row "a value-less count flag must not swallow the next flag" "build${T}p${T}0${T}0${T}0${T}0${T}0${T}0${T}0${T}0${T}0"
 run typo --skill build --secc 2
-[ "$ERR" = "log-drive-by: ignored unknown flag: --secc" ] && ok "a misspelled flag is named on stderr" || bad "typo stderr: [$ERR]"
-expect_row "…and the row still records SEC=0, not 2" "build${T}p${T}0${T}0${T}0${T}0${T}0${T}0${T}0${T}0${T}0"
+nothing_written "a misspelled flag writes nothing (not SEC=0)" "unknown flag: --secc; see --help"
 run helpfirst --help --skill build --secc 2
 [ "$RC" -eq 0 ] && [ ! -e "$CASE_HOME/drive-by.log" ] && [ -z "$ERR" ] \
   && ok "--help first: usage only, no receipt and no diagnostics for the rest" || bad "help first: rc=$RC err=[$ERR]"
