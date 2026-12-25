@@ -43,15 +43,17 @@ follows the gate's `pg_reviews_dir`), then lints itself with `review-artifact-sy
 
 **It refuses (exit 1, nothing written) unless** every cited proof:
 - is repo-relative, exists, and is a record `adversarial-review.sh` wrote — the full header (`artifact_kind`,
-  `created_at`, `status`, `mode`, `providers_used`, `provider_count`, `input_truncated=false`, `count_method`) closed
+  `created_at`, `status`, `mode`, `providers_used`, `provider_count`, `input_truncated=false`, `count_method`,
+  `review_input_oid`) closed
   by `---`; a `REVIEW BY:` line in a review's body, or in a hand-typed file, counts for nothing;
 - holds `REVIEW BY:` lines from at least 2 distinct providers, each named in that record's `providers_used`
   (`--allow-single-provider` accepts one provider only when the driver itself wrote a `single_provider_note=`);
 - is not a blind-audit record and is not truncated (the gate refuses both too);
-- is not older than the head's content: every file of the range has, at head, the content the proof reviewed —
-  the commit in its `reviewed_head=` line, or one of its `reviewed_blob=` ids. A file edited after the review makes
-  the proof stale: re-run `adversarial-review.sh --artifact <proof>` on the current head (the review that
-  produced the proof must be of committed work).
+- covers the head's content: every file of the range has, at head, a blob listed in a proof's `reviewed_blob=` lines —
+  the driver rebuilds these from the patch it actually sent to the providers (deleted, binary, submodule, empty and
+  content-unchanged files need none). A file edited after the review, or left out of the reviewed diff, is refused:
+  re-run `adversarial-review.sh --diff <base> --artifact <proof>` on the current head. The id is per file, so it
+  cannot prove every earlier hunk of a file was shown: review from the range's base, not from the last commit.
 
 `--verdict` takes the verdicts of a review that COMPLETED (`APPROVE|CONDITIONAL|CHANGES|MUST-FIX-FOUND|RECOMMENDED-FOUND|PASS`);
 a review with findings is a completed review and its artifact says so. The gate reads range, files and proof, never the verdict. A failed,

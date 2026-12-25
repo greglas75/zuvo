@@ -5,7 +5,7 @@
 #       (PR #441, #442): the script must write one the REAL gate accepts, from a REAL driver proof;
 #   (2) the script writes for a missing proof, a one-provider proof, a hand-forged proof (REVIEW BY
 #       lines typed into a file, in the body or with a faked header), a proof the driver did not stamp
-#       with reviewed_head=, or a proof older than the head's content — each is refused, nothing written;
+#       with review_input_oid=, or a proof older than the head's content — each is refused, nothing written;
 #   (3) the written artifact names the wrong range / files, or lacks the generator stamp.
 # Standalone dialect (pass()/bad(), final ALL PASS). bash 3.2-safe.
 set -u
@@ -129,18 +129,18 @@ refused_none "(2d) a hand-typed proof without the driver's record is refused" "n
 # The driver's header, copied by hand, but the REVIEW BY lines only in the body: the gate's raw line count
 # would accept this; the script reads the header only.
 { printf 'artifact_kind=adversarial-review\ncreated_at=2026-12-22T06:00:00Z\nstatus=ok\nmode=code\n'
-  printf 'providers_used=codex, gemini\nprovider_count=2\ninput_truncated=false\ncount_method=severity-records\n---\n'
+  printf 'review_input_oid=abc\nproviders_used=codex, gemini\nprovider_count=2\ninput_truncated=false\ncount_method=severity-records\n---\n'
   printf 'REVIEW BY: CODEX\nREVIEW BY: GEMINI\n'; } > "$R/zuvo/proofs/forged-body.txt"
 wra --slug fixture --proof zuvo/proofs/forged-body.txt
 refused_none "(2e) REVIEW BY lines in a proof's body, not its header, are refused" "provider_count=2 but the record holds 0"
 
-# A faked full header with real-looking REVIEW BY lines but no reviewed_head= / reviewed_blob=: the marker
+# A faked full header with real-looking REVIEW BY lines but no review_input_oid=: the marker
 # the current driver stamps. Nothing ties it to this head.
 { printf 'artifact_kind=adversarial-review\ncreated_at=2026-12-22T06:00:00Z\nstatus=ok\nmode=code\n'
   printf 'providers_used=codex, gemini\nprovider_count=2\nREVIEW BY: CODEX\nREVIEW BY: GEMINI\n'
   printf 'input_truncated=false\ncount_method=severity-records\n---\nlooks fine\n'; } > "$R/zuvo/proofs/forged-header.txt"
 wra --slug fixture --proof zuvo/proofs/forged-header.txt
-refused_none "(2f) a faked driver header without the reviewed_head= stamp is refused" "reviewed_head="
+refused_none "(2f) a faked driver header without the review_input_oid= line is refused" "review_input_oid="
 
 # Truncated and blind-audit records are not reviews (the gate refuses them too).
 sed 's/^input_truncated=false$/input_truncated=true/' "$R/zuvo/proofs/good.txt" > "$R/zuvo/proofs/trunc.txt"
@@ -172,6 +172,24 @@ else
   bad "(2k) rc=$RC: $(printf '%s' "$OUT" | tr '\n' '|')"
 fi
 
+# (2l) Bug: a review of the last commit only stands behind the whole range.
+git -C "$R" rm -q a.txt || die "rm"
+echo "a second module" > "$R/two.sh"
+git -C "$R" add two.sh && git -C "$R" commit -qm two || die "commit two"
+( cd "$R" && PATH="$BIN:$PATH" ZUVO_ADVERSARIAL_TEST_HARNESS=1 ZUVO_REVIEW_TEST_PROVIDERS="mock-a mock-b" \
+    bash "$ADV" --mode code --multi --diff HEAD~1 --artifact zuvo/proofs/narrow.txt >/dev/null 2>"$TMP/adv.err" ) || die "narrow driver run failed"
+rm -f "$REVIEWS"/*.md
+wra --slug fixture --proof zuvo/proofs/narrow.txt
+refused_none "(2l) a review of only the last commit does not cover the range, naming the unreviewed file" "mod.sh"
+wra --slug fixture --proof zuvo/proofs/fresh.txt,zuvo/proofs/narrow.txt
+if [ "$RC" = 0 ]; then
+  pass "(2m) two proofs that together cover the head are accepted; a deleted file needs none"
+else
+  bad "(2m) rc=$RC: $(printf '%s' "$OUT" | tr '\n' '|')"
+fi
+
+HEAD2="$(git -C "$R" rev-parse HEAD)"; rm -f "$REVIEWS"/*.md
+wra --slug fixture --proof zuvo/proofs/fresh.txt,zuvo/proofs/narrow.txt
 # (4) Bug: the generator stamp is invisible, so a hand-written artifact cannot be told from a written one.
 WARN="$(cd "$R" && bash "$RAS" --check . --slug fixture 2>&1)"
 if printf '%s\n' "$WARN" | grep -q '^WARN'; then

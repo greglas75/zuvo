@@ -62,8 +62,6 @@ write_artifact() {
     printf 'providers_attempted=%s\n' "${ATTEMPTED_COUNT:-0}"
     printf 'provider_outcomes=%s\n' "${PROVIDER_OUTCOMES:-none}"
     if [[ -n "${ZUVO_ADV_PASS_NUMBER:-}" ]]; then printf 'adversarial_pass=%s\n' "$ZUVO_ADV_PASS_NUMBER"; fi
-    # The commit this review ran on: scripts/write-review-artifact.sh refuses a proof it cannot tie to the head.
-    if [[ -z "${REVIEW_SKIPPED:-}" ]] && _zar_head="$(git rev-parse --verify -q HEAD 2>/dev/null)"; then printf 'reviewed_head=%s\n' "$_zar_head"; fi
     # Canonical proof-of-work markers. pipeline-gate-lib.sh :: pg_artifact_proven counts
     # `REVIEW BY:` lines to decide whether a review actually happened. They used to be emitted
     # only by the MULTI dispatch path's body banner, so every --single / --rotate / --json run

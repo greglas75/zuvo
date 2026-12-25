@@ -31,11 +31,11 @@
 # `adversarial:` header, and a `generator:` stamp. Refused (exit 1, nothing written) unless:
 #   - every proof is repo-relative, exists, and is a record the driver wrote: the full header
 #     (artifact_kind, created_at, status, mode, providers_used, provider_count, input_truncated,
-#     count_method) closed by `---`, not a blind-audit, not truncated;
+#     count_method, review_input_oid) closed by `---`, not a blind-audit, not truncated;
 #   - the proofs hold REVIEW BY: lines from at least 2 distinct providers, each named in that
 #     record's providers_used (REVIEW BY: lines in a review's BODY count for nothing here);
-#   - the proofs are not older than the head's content: every file of the range has, at head, the
-#     content a proof reviewed (its reviewed_head= commit, or one of its reviewed_blob= ids);
+#   - the proofs cover the head's content: every file of the range has, at head, a blob listed in a proof's
+#     reviewed_blob= (deleted, binary, submodule, empty and content-unchanged files need none);
 #   - the push gate's own proof verdict accepts the artifact, and `review-artifact-sync.sh --check`
 #     passes on it after it is written.
 # The artifact and its proofs are then archived (review-artifact-sync.sh --archive). Prints
@@ -121,8 +121,7 @@ BASE_TIP="$(git -C "$ROOT" rev-parse --verify -q "$BASE_IN^{commit}")" || refuse
 BASE_SHA="$(git -C "$ROOT" merge-base "$BASE_TIP" "$HEAD_SHA" 2>/dev/null)" \
   || refuse "no merge base between '$BASE_IN' and '$HEAD_IN' — an unrelated history has no reviewable range"
 [ "$BASE_SHA" != "$HEAD_SHA" ] || refuse "the range is empty ('$HEAD_IN' adds nothing over '$BASE_IN') — there is nothing to cover"
-BASE7="$(git -C "$ROOT" rev-parse --short "$BASE_SHA")"
-HEAD7="$(git -C "$ROOT" rev-parse --short "$HEAD_SHA")"
+BASE7="${BASE_SHA:0:7}"; HEAD7="${HEAD_SHA:0:7}"   # exactly 7, whatever core.abbrev says
 STEM="${BASE7}..${HEAD7}-${SLUG}"
 
 # ── files: the range's changed paths, one per line ──
@@ -132,7 +131,7 @@ while IFS= read -r -d '' _f; do
   # `files:` is comma-separated, one line, trimmed: a path the format cannot express can never be
   # covered. Say so — leaving it out silently would read as "reviewed".
   case "$_f" in
-    *,*|*$'\n'*|' '*|*' '|*$'\t'*) echo "WARN: '$_f' cannot be expressed in the comma-separated files: header — the gate will treat it as never covered" >&2; continue ;;
+    *,*|*$'\n'*|' '*|*' '|*$'\t'*) refuse "'$_f' cannot be expressed in the comma-separated files: header, so the artifact could never cover it — rename it" ;;
   esac
   FILES_NL="$FILES_NL$_f"$'\n'
   FILES_CSV="${FILES_CSV:+$FILES_CSV, }$_f"
@@ -142,15 +141,15 @@ done < <(git -C "$ROOT" -c core.quotePath=false diff --name-only -z --no-renames
 # ── proofs ──
 # One awk pass over the proof, header-scoped: a REVIEW BY: line counts only inside a driver record
 # (artifact_kind=adversarial-review … closed by `---`), never in a review's body. Prints
-# `ERR <reason>` and stops, or H/B lines (reviewed_head, reviewed_blob) followed by `OK`.
+# `ERR <reason>` and stops, or B lines (reviewed_blob) followed by `OK`.
 scan_proof() {
   LC_ALL=C awk -v allow_single="$ALLOW_SINGLE" '
     function up(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return toupper(s) }
     function bad(msg) { print "ERR " msg; failed = 1; exit 1 }
     function reset(   k) {
-      created = 0; status = ""; mode = ""; used = ""; pcount = ""; trunc = ""; cm = 0; note = 0
-      nrev = 0; nh = 0; nb = 0; for (k in rev) delete rev[k]
-      split("", hh); split("", bb); skipped = 0
+      created = 0; status = ""; mode = ""; used = ""; pcount = ""; trunc = ""; cm = 0; note = 0; input = 0
+      nrev = 0; nb = 0; for (k in rev) delete rev[k]
+      split("", bb); skipped = 0
     }
     function finish(   k, n, parts, i, ok) {
       if (skipped || (status != "ok" && status != "partial")) { inh = 0; return }
@@ -161,6 +160,7 @@ scan_proof() {
       if (pcount !~ /^[0-9]+$/) bad("a record has no numeric provider_count= line")
       if (trunc != "false") bad("a record has input_truncated=" trunc " — the reviewers never saw the whole change")
       if (!cm) bad("a record has no count_method= line")
+      if (!input) bad("a record has no review_input_oid= line — not written by the current driver; re-run the review")
       n = split(used, parts, ",")
       for (i = 1; i <= n; i++) usedset[up(parts[i])] = 1
       n = 0
@@ -172,7 +172,6 @@ scan_proof() {
       if (n + 0 != pcount + 0) bad("provider_count=" pcount " but the record holds " n " REVIEW BY: line(s)")
       for (k in rev) allrev[k] = 1
       if (note) anynote = 1
-      for (i = 1; i <= nh; i++) print "H " hh[i]
       for (i = 1; i <= nb; i++) print "B " bb[i]
       nrecords++
       inh = 0
@@ -191,7 +190,7 @@ scan_proof() {
       else if (line ~ /^single_provider_note=/) note = 1
       else if (line ~ /^REVIEW SKIPPED:/) skipped = 1
       else if (line ~ /^REVIEW BY: /) rev[up(substr(line, 12))] = 1
-      else if (line ~ /^reviewed_head=[0-9a-f]+$/) hh[++nh] = substr(line, 15)
+      else if (line ~ /^review_input_oid=/) input = 1
       else if (line ~ /^reviewed_blob=[0-9a-f]+$/) bb[++nb] = substr(line, 15)
       prev = line; next
     }
@@ -211,10 +210,12 @@ scan_proof() {
     }' "$1"
 }
 
-PROOFS_REL=""; HEADS=""; BLOBS=""
+PROOFS_REL=""; BLOBS=""
 _oldifs="$IFS"; IFS=','
+set -f   # split on commas only: a * in a path is not a glob
 # shellcheck disable=SC2086
 set -- $PROOFS_IN
+set +f
 IFS="$_oldifs"
 for _p in "$@"; do
   _p="${_p#"${_p%%[![:space:]]*}"}"; _p="${_p%"${_p##*[![:space:]]}"}"
@@ -227,52 +228,36 @@ for _p in "$@"; do
   _scan="$(scan_proof "$ROOT/$_p")" || { refuse "proof '$_p': $(printf '%s\n' "$_scan" | sed -n 's/^ERR //p' | head -1)"; }
   [ "$(printf '%s\n' "$_scan" | tail -1)" = OK ] || refuse "proof '$_p': $(printf '%s\n' "$_scan" | sed -n 's/^ERR //p' | head -1)"
   PROOFS_REL="${PROOFS_REL:+$PROOFS_REL,}$_p"
-  HEADS="$HEADS$(printf '%s\n' "$_scan" | sed -n 's/^H //p')"$'\n'
   BLOBS="$BLOBS$(printf '%s\n' "$_scan" | sed -n 's/^B //p')"$'\n'
 done
 [ -n "$PROOFS_REL" ] || refuse "no proof given"
 
 # ── freshness: the proofs must have reviewed what the head now holds ──
-# A file is current when its content at head equals the content at a commit a proof reviewed
-# (reviewed_head=), or is one of the blobs the driver recorded (reviewed_blob=). A proof written
-# before later edits to a file of the range therefore cannot stand behind that file.
-HEADS_U="$(printf '%s' "$HEADS" | sort -u | awk 'NF')"
+# The driver records reviewed_blob=<oid> for the content of each file it actually sent to the providers
+# (rebuilt from the reviewed patch, never read from HEAD). A file of the range is current when its blob at
+# head is one of them. Nothing else needs a review: a deleted file, a binary or submodule entry, an empty
+# file, or content that already existed at the base (pure rename, mode change).
 BLOBS_U="$(printf '%s' "$BLOBS" | sort -u | awk 'NF')"
-if [ -z "$HEADS_U" ] && [ -z "$BLOBS_U" ]; then
-  refuse "the proof records neither reviewed_head= nor reviewed_blob= — it predates the driver's content marker, so it cannot be tied to this head. Re-run adversarial-review.sh --artifact <proof> on the committed range"
-fi
-STALE="$FILES_NL"
-while IFS= read -r _rh; do
-  [ -n "$_rh" ] || continue
-  git -C "$ROOT" cat-file -e "${_rh}^{commit}" 2>/dev/null || continue
-  _changed="$(git -C "$ROOT" -c core.quotePath=false diff --name-only -z --no-renames "$_rh" "$HEAD_SHA" 2>/dev/null | tr '\0' '\n')" || continue
-  _next=""
-  while IFS= read -r _f; do
-    [ -n "$_f" ] || continue
-    if printf '%s\n' "$_changed" | grep -qxF -- "$_f"; then _next="$_next$_f"$'\n'; fi
-  done <<EOF
-$STALE
-EOF
-  STALE="$_next"
-done <<EOF
-$HEADS_U
-EOF
-# Whatever still differs from every reviewed head may match a recorded blob.
-if [ -n "$STALE" ] && [ -n "$BLOBS_U" ]; then
-  _next=""
-  while IFS= read -r _f; do
-    [ -n "$_f" ] || continue
-    _oid="$(git -C "$ROOT" rev-parse --verify -q "$HEAD_SHA:$_f" 2>/dev/null || true)"
-    if [ -n "$_oid" ] && printf '%s\n' "$BLOBS_U" | grep -qxF -- "$_oid"; then continue; fi
-    _next="$_next$_f"$'\n'
-  done <<EOF
-$STALE
-EOF
-  STALE="$_next"
-fi
+[ -n "$BLOBS_U" ] || refuse "the proof records no reviewed_blob= — it cannot be tied to the head's content. Run adversarial-review.sh --diff <base> --artifact <proof> on the committed range (a truncated or partly omitted input records none)"
+BASE_OIDS="$(git -C "$ROOT" ls-tree -r "$BASE_SHA" 2>/dev/null | awk '{ print $3 }')"
+EMPTY_OID="$(git -C "$ROOT" hash-object -t blob --stdin </dev/null)"
+STALE=""
+while IFS= read -r _f; do
+  [ -n "$_f" ] || continue
+  _entry="$(git -C "$ROOT" --literal-pathspecs ls-tree "$HEAD_SHA" -- "$_f")" || refuse "cannot read '$_f' at head"
+  [ -n "$_entry" ] || continue
+  read -r _mode _type _oid _ <<<"$_entry"
+  [ "$_type" = blob ] || continue
+  [ "$_oid" != "$EMPTY_OID" ] || continue
+  grep -qxF -- "$_oid" <<<"$BLOBS_U" && continue
+  grep -qxF -- "$_oid" <<<"$BASE_OIDS" && continue
+  _num="$(git -C "$ROOT" --literal-pathspecs diff --numstat --no-renames "$BASE_SHA" "$HEAD_SHA" -- "$_f")"
+  case "$_num" in "-"*) continue ;; esac
+  STALE="$STALE$_f"$'\n'
+done <<<"$FILES_NL"
 if [ -n "$(printf '%s' "$STALE" | awk 'NF')" ]; then
   _n="$(printf '%s' "$STALE" | awk 'NF { n++ } END { print n + 0 }')"
-  echo "REFUSED: the proof is older than the head's content — $_n file(s) of the range changed after the review:" >&2
+  echo "REFUSED: the proof does not cover the head's content — $_n file(s) of the range were changed after the review or never sent to it:" >&2
   printf '%s' "$STALE" | awk 'NF' | head -10 | sed 's/^/  /' >&2
   [ "$_n" -le 10 ] || echo "  ... and $((_n - 10)) more" >&2
   echo "Re-run adversarial-review.sh --artifact <proof> on the current head, then run this script again." >&2
@@ -285,8 +270,11 @@ mkdir -p "$REVIEWS" 2>/dev/null || { echo "write-review-artifact: cannot create 
 ART="$REVIEWS/$STEM.md"
 TMP="$REVIEWS/.$STEM.md.tmp.$$"
 BAK=""
+# shellcheck disable=SC2329  # run by the EXIT trap
 cleanup() { rm -f "$TMP" "$BAK" 2>/dev/null; }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 {
   printf '<!-- zuvo-review -->\n'
@@ -298,35 +286,36 @@ trap cleanup EXIT INT TERM
   printf '\nWritten by scripts/write-review-artifact.sh from git and the adversarial driver proof. Do not edit by hand: re-run the script.\n'
 } > "$TMP" || { echo "write-review-artifact: cannot write $TMP" >&2; exit 2; }
 
+# The lint must exist BEFORE anything is published.
+_ras=""
+for _c in "$_wra_dir/review-artifact-sync.sh" "$HOME/.zuvo/review-artifact-sync.sh"; do
+  [ -f "$_c" ] && { _ras="$_c"; break; }
+done
+[ -n "$_ras" ] || { echo "write-review-artifact: review-artifact-sync.sh not found beside this script or in ~/.zuvo — reinstall zuvo; nothing was written" >&2; exit 2; }
+
 _verdict_out="$(pg_artifact_proof_verdict "$ROOT" "$TMP" 2>&1)" || {
   echo "REFUSED: the push gate's own proof verdict refuses this artifact:" >&2
   printf '%s\n' "$_verdict_out" | sed 's/^/  /' >&2
   exit 1
 }
 
-if [ -f "$ART" ]; then BAK="$ART.bak.$$"; cp -p "$ART" "$BAK" 2>/dev/null || BAK=""; fi
+if [ -f "$ART" ]; then
+  BAK="$ART.bak.$$"
+  cp -p "$ART" "$BAK" 2>/dev/null || { BAK=""; echo "write-review-artifact: cannot back up the existing $ART — refusing to overwrite it" >&2; exit 2; }
+fi
 mv -f "$TMP" "$ART" || { echo "write-review-artifact: cannot move the artifact into place: $ART" >&2; exit 2; }
 
 # The gate's own lint on the written file; a failure here removes what was just written.
-_ras=""
-for _c in "$_wra_dir/review-artifact-sync.sh" "$HOME/.zuvo/review-artifact-sync.sh"; do
-  [ -f "$_c" ] && { _ras="$_c"; break; }
-done
-if [ -n "$_ras" ]; then
-  if ! _chk="$(bash "$_ras" --check "$ROOT" --slug "$STEM" 2>&1)"; then
-    printf '%s\n' "$_chk" >&2
-    if [ -n "$BAK" ] && [ -f "$BAK" ]; then mv -f "$BAK" "$ART"; BAK=""; else rm -f "$ART"; fi
-    echo "REFUSED: review-artifact-sync.sh --check rejects the artifact just written; it was removed" >&2
-    exit 1
-  fi
-  printf '%s\n' "$_chk"
-  # Outside every checkout, so the pair survives `git worktree remove` (the Claude Code hook does
-  # this on a Write tool call; a script run from Bash never triggers it).
-  bash "$_ras" --archive "$ROOT" --slug "$STEM" >/dev/null 2>&1 \
-    || echo "WARN: archiving the artifact pair failed — run: ~/.zuvo/review-artifact-sync.sh --archive . --slug \"$STEM\"" >&2
-else
-  echo "WARN: review-artifact-sync.sh not found beside this script — the artifact was not linted or archived" >&2
+if ! _chk="$(bash "$_ras" --check "$ROOT" --slug "$STEM" 2>&1)"; then
+  printf '%s\n' "$_chk" >&2
+  if [ -n "$BAK" ] && [ -f "$BAK" ]; then mv -f "$BAK" "$ART"; BAK=""; else rm -f "$ART"; fi
+  echo "REFUSED: review-artifact-sync.sh --check rejects the artifact just written; it was removed" >&2
+  exit 1
 fi
-
+printf '%s\n' "$_chk"
+# Outside every checkout, so the pair survives `git worktree remove` (the Claude Code hook does
+# this on a Write tool call; a script run from Bash never triggers it).
+bash "$_ras" --archive "$ROOT" --slug "$STEM" >/dev/null 2>&1 \
+  || echo "WARN: archiving the artifact pair failed — run: ~/.zuvo/review-artifact-sync.sh --archive . --slug \"$STEM\"" >&2
 echo "ARTIFACT: $ART"
 exit 0
