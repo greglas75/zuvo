@@ -130,10 +130,14 @@ cat > "$PROBE" <<EOF
 - \`.github/workflows/ci.yml:2\`
 - F3 z poprzedniego audytu jest już naprawione, bez cytatu
 Verified-against: $SHA
+
+### F3 · LOW · fixed earlier
+- \`Dockerfile:1\`
+Verified-against: $SHA
 EOF
 out=$( cd "$TMP" && python3 "$BIN" "$PROBE" 2>&1 ); rc=$?
 [ "$rc" -eq 0 ] && grep -q "unverified:        0" <<< "$out" \
-  && grep -qF "NOTE: read as body text" <<< "$out" \
+  && grep -qF "NOTE: not read as a finding" <<< "$out" \
   && pass "a bullet mentioning a finding id stays body text (and is reported) when findings use headings" \
   || bad "bullet in heading-style report parsed as a finding: rc=$rc $(echo "$out" | tail -3)"
 
@@ -247,6 +251,10 @@ cat > "$PROBE" <<EOF
 - \`.github/workflows/ci.yml:2\`
 - F3 see the HIGH-level design note, no citation needed
 Verified-against: $SHA
+
+### F3 · LOW · fixed earlier
+- \`Dockerfile:1\`
+Verified-against: $SHA
 EOF
 out=$( cd "$TMP" && python3 "$BIN" "$PROBE" 2>&1 ); rc=$?
 [ "$rc" -eq 0 ] && grep -q "unverified:        0" <<< "$out" \
@@ -292,6 +300,7 @@ hybrid() {   # hybrid <heading-id> <bullet> <position: before|after>
   ( cd "$TMP" && python3 "$BIN" "$PROBE" 2>&1 )
 }
 for probe in "F1|- F2 uncited finding before any heading|before|F2" \
+             "F1|- F4 unmarked, and no finding defines F4|after|F4" \
              "C1|- C2 SQL injection in login|after|C2" \
              "F1|- F4:HIGH glued marker|after|F4:HIGH" \
              "F1|- F4 [conf 90] [HIGH] confidence tag first|after|F4" \
@@ -302,7 +311,7 @@ for probe in "F1|- F2 uncited finding before any heading|before|F2" \
     && pass "verified on its own: '$bullet' ($pos the heading)" \
     || bad "'$bullet' ($pos) was not verified on its own: rc=$rc $(echo "$out" | tail -3)"
 done
-out=$(hybrid F1 "- F3 high-level design was fixed earlier" after); rc=$?
+out=$(hybrid F1 "- F1 high-level design was fixed earlier" after); rc=$?
 [ "$rc" -eq 0 ] && grep -q "unverified:        0" <<< "$out" \
   && pass "a compound word after the id (high-level) is prose, not a severity marker" \
   || bad "'high-level' read as a marker: rc=$rc $(echo "$out" | tail -3)"
@@ -329,20 +338,20 @@ out=$(report "https://ci.example/job(1)?f=scripts/zuvo-home/poll-cost:1"); rc=$?
   && pass "a URL with balanced parentheses is removed whole" \
   || bad "URL path after (…) read as a citation: rc=$rc $(echo "$out" | tail -3)"
 
-# ── 25. a fenced example lends no citation, and an indented ``` is not a fence ──
+# ── 25. a citation in a fence is evidence (a grep output, a fenced File: line); an indented ``` is no fence ──
 cat > "$PROBE" <<EOF
 # Review — probe
 
-### F1 · HIGH · the only citation is inside a fenced example
+### F1 · HIGH · the citation is inside a fence
 \`\`\`
 scripts/zuvo-home/poll-cost:1
 \`\`\`
 Verified-against: $SHA
 EOF
 out=$( cd "$TMP" && python3 "$BIN" "$PROBE" 2>&1 ); rc=$?
-[ "$rc" -eq 2 ] && grep -qF "[F1] no file:line citation" <<< "$out" \
-  && pass "a citation inside a fenced block does not back the finding" \
-  || bad "fenced citation counted: rc=$rc $(echo "$out" | tail -3)"
+[ "$rc" -eq 0 ] && grep -q "unverified:        0" <<< "$out" \
+  && pass "a citation inside a fenced block backs its finding" \
+  || bad "fenced citation ignored: rc=$rc $(echo "$out" | tail -3)"
 cat > "$PROBE" <<EOF
 # Review — probe
 
@@ -558,6 +567,227 @@ out=$( cd "$TMP" && python3 "$BIN" "$PROBE" 2>&1 ); rc=$?
 [ "$rc" -eq 0 ] \
   && pass "D3: a 'Q1-Q25' / 'CQ1-CQ40' gate-range bullet is not read as a finding without a citation" \
   || bad "D3: gate-range bullet rejected (rc=$rc): $(echo "$out" | head -6)"
+
+# ── lists that name findings without raising them, and the real findings next to them ──
+GOOD="  File: \`scripts/zuvo-home/poll-cost:3\`
+  Verified-against: $SHA"
+verify() { cat > "$PROBE"; out=$( cd "$TMP" && python3 "$BIN" "$PROBE" 2>&1 ); rc=$?; }
+accepted() {   # accepted <number of findings verified> <what>
+  [ "$rc" -eq 0 ] && grep -qE "^  verified: +$1\$" <<< "$out" && pass "$2" \
+    || bad "$2: rc=$rc $(tail -6 <<< "$out")"
+}
+uncited() {    # uncited <id> <what>: exactly this finding is reported as having no citation
+  [ "$rc" -eq 2 ] && [ "$(grep -c '^  \[' <<< "$out")" -eq 1 ] && grep -qF "[$1] no file:line citation" <<< "$out" \
+    && pass "$2" || bad "$2: rc=$rc $(tail -12 <<< "$out")"
+}
+
+# Roadmap references (#417), in a report whose findings are headings and in one whose findings are bullets.
+verify <<EOF
+### R-1 [MUST-FIX] first
+$GOOD
+### R-2 [NIT] second
+$GOOD
+## Roadmap
+- R-1: filter by tenant (P2)
+1. R-2 rename it (P3)
+EOF
+accepted 2 "roadmap items naming defined findings are references"
+verify <<EOF
+## Findings
+- R-1 [MUST-FIX] first
+$GOOD
+## Roadmap
+- R-1 filter by tenant (P2)
+EOF
+accepted 1 "a roadmap reference to a bullet finding is not a second, uncited finding"
+verify <<EOF
+### R-1 [MUST-FIX] first
+$GOOD
+## Roadmap
+- R-1: filter by tenant (P2)
+- R-7: the export leaks the tenant id (P1)
+EOF
+uncited R-7 "an id that only the roadmap names is still a finding"
+for late in "### R-8 — uncited heading" "**R-8 — uncited bold**" "R-8 [MUST-FIX] uncited bare" "- R-8 [MUST-FIX] uncited bullet"; do
+  verify <<EOF
+### R-1 [MUST-FIX] first
+$GOOD
+## Roadmap
+- R-1: filter by tenant (P2)
+
+$late
+EOF
+  uncited R-8 "after a roadmap, still verified: '$late'"
+done
+
+# DROPPED / DISCARDED / QUESTIONS lists, opened by a heading, a bold label or a caps label.
+for title in "## Dropped" "**Discarded (verified false):**" "DROPPED ISSUES" "## Rejected (pass 2)" "QUESTIONS FOR AUTHOR"; do
+  verify <<EOF
+### R-1 [MUST-FIX] first
+$GOOD
+
+$title
+- R-4 the guard already covers it
+- R-5: is the retry intended?
+EOF
+  accepted 1 "ids listed under '$title' are not findings"
+  verify <<EOF
+### R-1 [MUST-FIX] first
+$GOOD
+
+$title
+- R-4 the guard already covers it
+
+## Findings, part 2
+- R-9 uncited finding after the list
+EOF
+  uncited R-9 "a finding in the section after '$title' is still verified"
+done
+verify <<EOF
+### R-1 [MUST-FIX] first
+$GOOD
+**Dropped**
+- R-4 the guard already covers it
+**Findings**
+- R-9 uncited finding after the label
+EOF
+uncited R-9 "a label line ends a dropped list"
+for probe in "## Dropped|### R-4 [MUST-FIX] heading finding" "## Questions for author|- R-4 [MUST-FIX] tagged finding" \
+             "## Rejected or deferred|- R-4 still open" "## Dropped tenant filter in the list query|- R-4 leaks rows"; do
+  verify <<EOF
+### R-1 [MUST-FIX] first
+$GOOD
+${probe%%|*}
+${probe#*|}
+EOF
+  uncited R-4 "not hidden by its section: '${probe#*|}' under '${probe%%|*}'"
+done
+verify <<EOF
+### R-1 [MUST-FIX] uncited
+Evidence: none.
+**Dropped**
+- R-4 the guard at \`scripts/zuvo-home/poll-cost:3\` covers it
+EOF
+uncited R-1 "a citation in a dropped item does not back the finding above it"
+verify <<EOF
+### R-1 [MUST-FIX] uncited
+Evidence: none.
+## Quality wins
+- \`scripts/zuvo-home/poll-cost:3\` reads cleanly
+EOF
+uncited R-1 "the last finding does not borrow a citation from the next section"
+verify <<EOF
+## Dropped
+- R-4 the guard already covers it
+
+## MUST-FIX
+- tenant filter dropped in the list query
+EOF
+[ "$rc" -eq 2 ] && grep -qF "NOT ONE finding section" <<< "$out" \
+  && pass "exempt items do not turn an unparseable MUST-FIX section into an informational report" \
+  || bad "vacuous pass beside a dropped list: rc=$rc $(tail -4 <<< "$out")"
+
+# Gate scores, and finding ids that look like them.
+verify <<EOF
+### R-1 [MUST-FIX] first
+$GOOD
+## Gates
+- Q11=0(path:42)
+- CQ8=1
+- Q1–Q25: compact
+- CQ3/CQ4: typed
+### CQ1–CQ40
+EOF
+accepted 1 "gate scores and en-dash gate ranges are not findings"
+for probe in "CQ8-001|- CQ8-001 swallowed error" "CQ8.1|- CQ8.1 swallowed error" "CQ8=0|- CQ8=0 [MUST-FIX] swallowed error"; do
+  verify <<EOF
+### R-1 [MUST-FIX] first
+$GOOD
+${probe#*|}
+EOF
+  uncited "${probe%%|*}" "a finding named after a gate is verified: '${probe#*|}'"
+done
+
+# Header shapes that used to parse to nothing, so the report passed with zero findings checked.
+for head in "- **R-1 [MUST-FIX]** uncited" "### **R-1** [MUST-FIX] uncited" "R-1 [MUST-FIX, FIXED] uncited"; do
+  verify <<EOF
+# Review
+$head
+EOF
+  uncited R-1 "parsed, not passed vacuously: '$head'"
+done
+verify <<EOF
+\`\`\`
+### R-1 [MUST-FIX] uncited, the whole report pasted as one code block
+\`\`\`
+EOF
+uncited R-1 "findings inside a fence are verified"
+
+# ── citations: root files, route segments, the File: line ──
+printf 'all:\n\ttrue\n' > "$FIXTURE/Makefile"
+mkdir -p "$FIXTURE/app/(shop)/[...slug]" && printf 'a\nb\n' > "$FIXTURE/app/(shop)/[...slug]/page.tsx"
+mkdir -p "$FIXTURE/github/workflows" && printf 'x\n' > "$FIXTURE/github/workflows/only-undotted.yml"
+for cite in "Makefile:2" "app/(shop)/[...slug]/page.tsx:2"; do
+  out=$(report "$cite"); rc=$?; accepted 1 "citable: $cite"
+done
+for cite in "Makefile:9" "app/(shop)/[id]/page.tsx:2" ".github/workflows/only-undotted.yml:1"; do
+  out=$(report "$cite"); rc=$?
+  [ "$rc" -eq 2 ] && grep -qF "every cited file:line is unverifiable" <<< "$out" \
+    && pass "does not resolve, rejected: $cite" || bad "accepted: $cite rc=$rc $(tail -3 <<< "$out")"
+done
+verify <<EOF
+### R-1 [MUST-FIX] two locations
+  File: \`scripts/zuvo-home/poll-cost:3\`, \`src/gone.ts:4\`
+EOF
+[ "$rc" -eq 2 ] && grep -qF "File: line cites a location that does not resolve: file does not exist: src/gone.ts" <<< "$out" \
+  && pass "every citation on the File: line must resolve" || bad "half-resolved File: line: rc=$rc $(tail -4 <<< "$out")"
+verify <<EOF
+### R-1 [MUST-FIX] prose names a bare file
+$GOOD
+  Evidence: same guard as poll-cost.sh:12.
+EOF
+accepted 1 "an abbreviated path in prose does not reject a located finding"
+
+# ── citations are checked against the commit the report audited (#415) ──
+AU="$TMP/audited"; mkdir -p "$AU/memory/reviews" "$AU/src"; PROBE="$AU/memory/reviews/probe.md"
+g() { git -C "$AU" -c user.name=T -c user.email=t@example.invalid -c core.hooksPath=/dev/null "$@"; }
+g init -q -b main; printf 'a\nb\n' > "$AU/src/same.py"; printf 'a\nb\nc\nd\n' > "$AU/src/fixed.py"
+g add src && g commit -qm base || exit 1
+BASE=$(g rev-parse HEAD)
+g checkout -q -b other && printf 'a\nb\n' > "$AU/src/branch.py" && g add src && g commit -qm other || exit 1
+OTHER=$(g rev-parse HEAD)
+g checkout -q main && printf 'a\n' > "$AU/src/fixed.py" && g add src && g commit -qm fix || exit 1
+audited() {   # audited <metadata line> <citation> [stamp]
+  verify <<EOF
+# Audit
+$1
+
+### R-1 [MUST-FIX] probe
+File: $2
+${3:+Verified-against: $3}
+EOF
+}
+unresolved() { [ "$rc" -eq 2 ] && grep -qF "$1" <<< "$out" && pass "$2" || bad "$2: rc=$rc $(tail -12 <<< "$out")"; }
+for meta in "Audited commit: $OTHER" "| Commit | other @ ${OTHER:0:9} |" "range: ${BASE:0:7}..${OTHER:0:7}"; do
+  audited "$meta" src/branch.py:2 "${OTHER:0:7}"
+  accepted 1 "a file that only the audited commit has resolves there: '${meta%% *}'"
+done
+audited "Audited commit: $OTHER" src/branch.py:3
+unresolved "src/branch.py:3 out of range" "a line past the end at the audited commit is rejected"
+audited "Audited commit: $OTHER" src/none.py:1
+unresolved "does not exist: src/none.py at audited commit" "a file the audited commit lacks is rejected"
+audited "Scope: src" src/branch.py:2
+unresolved "file does not exist: src/branch.py" "without an audited commit the checkout decides"
+audited "Scope: src" src/same.py:2 "${OTHER:0:7}"
+unresolved "does not match current SHA" "a stamp alone does not name the audited commit"
+audited "Audited commit: $OTHER (dirty)" src/branch.py:2
+unresolved "file does not exist: src/branch.py" "an audit of a dirty tree is checked against the checkout"
+audited "Audited commit: $BASE" src/same.py:2 "${BASE:0:7}"
+accepted 1 "a finding in a file unchanged since the audited commit stands"
+audited "Audited commit: $BASE" src/fixed.py:1 "${BASE:0:7}"
+unresolved "changed since audited commit" "a finding in a file HEAD has changed since must be re-read"
+audited "Audited commit: $BASE" src/fixed.py:4
+unresolved "src/fixed.py:4 out of range" "without a stamp the citation must still resolve in the checkout"
 
 echo
 [ "$fail" -eq 0 ] && { echo "ALL PASS"; exit 0; }
