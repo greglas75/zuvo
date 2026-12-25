@@ -287,6 +287,7 @@ npx --yes -p dependency-cruiser -p typescript@5 depcruise --no-config --output-t
 **With madge (fallback):**
 ```bash
 # madge parses only .js by default; parsed modules = the number of keys in the first command's output
+# No tsconfig.json at that path: drop --ts-config from all three (madge crashes on a missing file).
 npx --yes madge --json --extensions ts,tsx,js,jsx --ts-config tsconfig.json TARGET_ROOT
 npx --yes madge --circular --json --extensions ts,tsx,js,jsx --ts-config tsconfig.json TARGET_ROOT
 npx --yes madge --orphans --json --extensions ts,tsx,js,jsx --ts-config tsconfig.json TARGET_ROOT
@@ -300,7 +301,8 @@ For PHP, use `use` statements, FQN references and constructor parameter types
 
 **A zero counts only with a parsed module count.** Print the count next to every "0 cycles / 0 violations /
 0 orphans". A tool that parsed 0 modules, or fewer than half of the source files in scope, FAILED
-(`TOOL_EMPTY`): use the next tool. If none parses the code, D6 is unverified, never clean: `gate_status = FAIL`.
+(`TOOL_EMPTY`): use the next tool. For the grep graph the count is the files whose imports were read, and its zeros
+are MEDIUM confidence. If that count is also under half, D6 is unverified, never clean: `gate_status = FAIL`.
 
 ---
 

@@ -34,11 +34,13 @@ from any checkout of the repo):
 
 ```bash
 repo_root=$(git rev-parse --show-toplevel)
-default_branch=$(git -C "$repo_root" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's@^origin/@@' || echo main)
+default_branch=$(git -C "$repo_root" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's@^origin/@@')
+default_branch=${default_branch:-main}   # sed succeeds on empty input, so `|| echo main` never ran
 # REVIEWED_FROM / REVIEWED_THROUGH: the reviewed range, when it is not merge-base..HEAD
 base=${REVIEWED_FROM:-$(git -C "$repo_root" merge-base HEAD "$default_branch" 2>/dev/null || git -C "$repo_root" rev-parse HEAD)}
 head=${REVIEWED_THROUGH:-$(git -C "$repo_root" rev-parse HEAD)}
-base7=$(git -C "$repo_root" rev-parse --short=7 "$base"); head7=$(git -C "$repo_root" rev-parse --short=7 "$head")
+base7=$(git -C "$repo_root" rev-parse --verify --short=7 "$base^{commit}") && head7=$(git -C "$repo_root" rev-parse --verify --short=7 "$head^{commit}") \
+  || { echo "range does not resolve: $base..$head — no artifact" >&2; exit 1; }
 reviews="$repo_root/memory/reviews"
 if [ ! -d "$repo_root/memory" ]; then   # a linked worktree with no memory/: the main checkout's
   main=$(git -C "$repo_root" worktree list --porcelain | sed -n '1s/^worktree //p')

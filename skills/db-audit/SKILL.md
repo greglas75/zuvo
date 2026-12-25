@@ -743,7 +743,7 @@ Critical gate (the one definition; 4.4 refers here): injection (SQL built from r
 request value reaching a filter as an operator object or `$where`), or **plaintext at rest**, means:
 
 - passwords or tokens the code writes unhashed and unencrypted (disk encryption does not clear this), or
-- PII with evidence of neither disk nor column encryption at rest (storage config or schema shows it off).
+- PII without column encryption in the schema, on storage whose config shows encryption at rest is off.
 
 Encryption at rest that the repository cannot show either way is not proof of plaintext: report it HIGH,
 "unverified on host", with the command that would settle it. The gate fires on the FINDING; a DB12 score of

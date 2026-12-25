@@ -191,7 +191,7 @@ PHASE 1 — LOADED:
 | `HEAD~N` | Last N commits | `git diff --stat HEAD~N..HEAD` |
 | `abc123..def456` | Specific commit range | `git diff --stat abc123..def456` |
 | `commits A,B,C` | Specific non-consecutive commit hashes | Union-diff via `git show` per hash, concatenated. **Range-derived steps use the SPAN**: `REVIEWED_FROM=<oldest-hash>^`, `REVIEWED_THROUGH=<newest-hash>`, and the artifact's `files:` lists ONLY the files from the named commits (never `*`) — the span may contain commits you did not review |
-| `merge <sha>` | What a two-parent merge itself decided: files changed on both sides and hand resolutions, not what it brought in | `FILES` = `git show --remerge-diff --name-only --format= <sha>` plus every file listed by BOTH `git diff --name-only <sha>^1 <sha>` and `git diff --name-only <sha>^2 <sha>`. Payload: `git show --remerge-diff --format= <sha>`, then `git diff <sha>^1 <sha> -- <FILES>`; compare each file with both parents. `REVIEWED_FROM=<sha>^1`, `REVIEWED_THROUGH=<sha>`, but range-derived steps and the artifact's `files:` use `FILES` only (never `*`). Empty `FILES`: print "The merge changed nothing itself." and stop |
+| `merge <sha>` | What a two-parent merge itself decided: files changed on both sides and hand resolutions, not what it brought in | `FILES` = `git show --remerge-diff --name-only --format= <sha>` plus every file listed by BOTH `git diff --name-only <sha>^1 <sha>` and `git diff --name-only <sha>^2 <sha>`. Payload: `git show --remerge-diff --format= <sha>`, then `git diff <sha>^1 <sha> -- <FILES>`; compare each file with both parents. A commit without exactly two parents, or a git without `--remerge-diff` (before 2.35): say so and stop, never review an empty list. `REVIEWED_FROM=<sha>^1`, `REVIEWED_THROUGH=<sha>`, but range-derived steps and the artifact's `files:` use `FILES` only (never `*`). Empty `FILES`: print "The merge changed nothing itself." and stop |
 | `src/services/` | Directory (uncommitted) | `git diff --stat HEAD -- src/services/` |
 
 Tokens combine: `HEAD~3 src/api/` reviews the last 3 commits scoped to `src/api/`.
@@ -377,15 +377,15 @@ WORK_FILES = <changed files from the diff>
 | `codesift dup-check --base <REVIEWED_FROM>` (Bash) | Diff adds or changes production code AND the `codesift` CLI has `dup-check` (`codesift dup-check --help` exits 0) | Each new/changed function compared with the whole index: copies of existing code. Exit 1 = findings → MUST-FIX (reuse/extend the existing symbol) unless the copy carries `codesift-dup-ok: <reason>` and the reason holds. Record `dup-check: <N> duplicates` (or `dup-check: absent-in-build` when the CLI lacks it) | **NO** when condition holds |
 | Stack-specific tools (nest_audit/framework_audit/python_audit/etc.) | Framework/language detected AND diff touches framework code | Framework-aware gates the diff inherits | **NO** when conditions hold |
 
-**A required tool that gives no answer (per-tool; `codesift-setup.md` handles whole-server absence).** Run its fallback and record what happened. The first four forms satisfy the gate; none may be written as a plain `0`:
+**A required tool that gives no answer (per-tool; `codesift-setup.md` handles whole-server absence).** Run its fallback and record what happened. The first four forms satisfy the gate, and only when the fallback ran and `<result>` is what it found; none may be written as a plain `0`:
 
 | What happened | Recorded as |
 |---------------|-------------|
 | Absent from THIS build (verified absent, not merely deferred: `codesift-setup.md`) | `<tool>: absent-in-build (<fallback>: <result>)` |
-| Timed out: retry once, narrowed to the changed files, then | `<tool>: call-failed(timeout) (<fallback>: <result>)` |
+| Timed out: retry once, narrowed to the changed files (`scan_secrets` and `impact_analysis` cannot be narrowed: retry as called), then | `<tool>: call-failed(timeout) (<fallback>: <result>)` |
 | Permission denied (never retry), transport closed, any other error | `<tool>: call-failed(<reason>) (<fallback>: <result>)` |
 | Answered, but `not_analyzed` or incomplete for some changed files | `<tool>: <result> + not_analyzed(<language>: <files>) (<fallback> on those files: <result>)` |
-| The fallback did not run either | `<tool>: call-failed(<reason>) (fallback NOT RUN: <reason>)`: a required gate could not run, `gate_status: FAIL` |
+| The fallback did not run either | `<tool>: call-failed(<reason>) (fallback NOT RUN: <reason>)`, or `absent-in-build (fallback NOT RUN: <reason>)`: a required gate could not run, `gate_status: FAIL` |
 
 List every form but the first under SKIPPED STEPS (TIER 0-1: under the banner). One check failing inside `review_diff` is recorded the same way as `review_diff.<check>`, with that check's standalone tool as its fallback. A denied schema load (`describe_tools`, `ToolSearch`) is `call-failed(permission)` for each tool it covers, not a `[PRELOAD MATH MISMATCH]` abort.
 
@@ -724,7 +724,7 @@ Cross-model adversarial review using external providers. Runs **sequentially** v
 
 | Tier | Diff | Adversarial shape |
 |------|------|-------------------|
-| **TIER 0 (NANO)** | <15 prod-logic lines, 1 file, no risk signal | **ONE `--multi` pass, `ZUVO_REVIEW_TIMEOUT=60`.** No rotate, no second pass. `git diff … \| ZUVO_REVIEW_TIMEOUT=60 ZUVO_REVIEW_ACCESS=read ~/.zuvo/adversarial-review --multi --mode code --artifact "$ADV_PROOF"`. ~60s ceiling. `--single` is allowed only when the run can write no content-keyed artifact (`--report-only` on staged/uncommitted scope): the artifact's proof must be cross-model (two `REVIEW BY:` lines; one only when no second provider answers). |
+| **TIER 0 (NANO)** | <15 prod-logic lines, 1 file, no risk signal | **ONE `--multi` pass, `ZUVO_REVIEW_TIMEOUT=60`.** No rotate, no second pass. `git diff … \| ZUVO_REVIEW_TIMEOUT=60 ZUVO_REVIEW_ACCESS=read ~/.zuvo/adversarial-review --multi --mode code --artifact "$ADV_PROOF"`. ~60s ceiling. `--single` is allowed only when the run can write no content-keyed artifact (`--report-only` on staged/uncommitted scope): the artifact's proof must be cross-model (two `REVIEW BY:` lines). When no second provider answers, write no content-keyed artifact and list it under the banner. |
 | **TIER 1 (LIGHT)** | 15–100 lines | ONE `--multi` pass; a second only on the fix delta, per `adversarial-loop.md` Step 5. |
 | **TIER 2–3** | larger / risk signals | ONE full `--multi` pass, then fix-delta passes only as Step 5 allows — 3 passes in all, never more. |
 
@@ -873,7 +873,7 @@ Max 2 fix attempts per provider finding.
   real diffs: 57% of each model's true findings are unique to it, none sees more than 28% of the 347 distinct
   defects, so one provider per review loses about two thirds of them).
 - Strip lockfiles, snapshots, dist output, and other known noise files from the diff before piping it to `adversarial-review`.
-- **FACTS.** Give the providers what the diff does not show and a finding would turn on: unchanged guards around a hunk, the callers' checks, a producer's emit conditions, constants or regexes a hunk uses, settled facts (lockfile present, file already patched at HEAD). Paste the code verbatim with its `file:line`, marked `unchanged in this range`; a paraphrase becomes a false premise. Prepend it as a `FACTS:` block. Above 30000 characters of input the driver splits it and anything prepended reaches the first part only, also inside a `=== FILE:` section: pass the block as `--context "$FACTS"` instead, which every part receives.
+- **FACTS.** Give the providers what the diff does not show and a finding would turn on: unchanged guards around a hunk, the callers' checks, a producer's emit conditions, constants or regexes a hunk uses, settled facts (lockfile present, file already patched at HEAD). Paste the code verbatim with its `file:line`, marked `unchanged in this range`; a paraphrase becomes a false premise. This text leaves the machine: replace any credential value in it with `<redacted>`. Prepend it as a `FACTS:` block. Above 30000 characters of input the driver splits it and anything prepended reaches the first part only, also inside a `=== FILE:` section: pass the block as `--context "$FACTS"` instead, which every part receives.
 - If `PROD_LOGIC_LINES = 0`, SELF-REVIEW is not set and the run writes no content-keyed artifact, skip adversarial and log the line below. A run that writes one (a committed range, or a FIX mode that commits) makes one `--multi` pass first, because its proof must be cross-model. `[CROSS-REVIEW] Skipped — no production logic changed.`
 - **Timeout:** 60s per provider. Skip on timeout/malformed, continue with next.
 - **All unavailable:** `[CROSS-REVIEW] No external provider available.` in SKIPPED STEPS.
@@ -1037,9 +1037,9 @@ Naming convention: `reviewed/<short-hash>` tags the individual commits that were
 
 A tag names only a commit whose own change this run reviewed in full. Set `REVIEWED_COMMITS`, one full hash per line:
 
-- a range (`new`, `HEAD~N`, `A..B`): `git rev-list <range>`, with `--first-parent` when Edge Cases applied it, minus commits another session made during the run;
+- a range (`new`, `HEAD~N`, `A..B`): `git rev-list <range>`, with `--first-parent` when Edge Cases applied it, minus commits another session made during the run that this run did not then review in full;
 - `commits A,B,C`: the named hashes; `merge <sha>`: that merge only;
-- with a directory token: of those, only commits that touch no file outside it (`git diff-tree -r -m --no-commit-id --name-only <hash>`).
+- with a directory token: of those, only commits that touch no file outside it (`git diff-tree --root -r -m --no-commit-id --name-only <hash>`).
 
 ```bash
 # Namespace-collision guard: git refs are FILES, so a flat tag named `reviewed`
@@ -1048,6 +1048,7 @@ A tag names only a commit whose own change this run reviewed in full. Set `REVIE
 if git rev-parse -q --verify refs/tags/reviewed >/dev/null; then
   echo "per-commit tags: skipped: namespace-collision(refs/tags/reviewed)"
 else
+  : "${REVIEWED_COMMITS?assign it in this same shell call; empty means no commit was reviewed in full}"
   [ -n "$REVIEWED_COMMITS" ] || echo "per-commit tags: none (no commit reviewed in full)"
   printf '%s\n' "$REVIEWED_COMMITS" | while IFS= read -r H; do
     [ -n "$H" ] || continue

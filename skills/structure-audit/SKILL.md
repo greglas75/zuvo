@@ -312,14 +312,17 @@ config. If `vendor/bin/phpstan` exists with a dead-code extension configured, us
 **Gate:** `package.json` exists AND JS/TS stack detected. Otherwise: `N/A`.
 
 ```bash
+DEPCRUISE_JSON="$(mktemp)"; echo "$DEPCRUISE_JSON"   # the graph is large: query it with jq, never print it
 tr '\n' '\0' < "$CODE_DIR_LIST" | xargs -0 npx --yes -p dependency-cruiser -p typescript@5 depcruise \
   --no-config --output-type json \
   --do-not-follow "node_modules" \
-  --exclude "^(dist|docs|coverage|\.next)"
+  --exclude "^(dist|docs|coverage|\.next)" > "$DEPCRUISE_JSON"
+jq -s '{documents: length, modules: (map(.summary.totalCruised) | add)}' "$DEPCRUISE_JSON"
 ```
 Feeds: SA6 (layer violations), SA8 (circular deps, orphans).
 **Verify output:** `summary.totalCruised` of 0, or below half of the JS/TS files in scope, = `TOOL_EMPTY`
-(use `npx --yes madge --circular --extensions ts,tsx,js,jsx`); it is never "no cycles". Print that module
+(use `npx --yes madge --circular --json --extensions ts,tsx,js,jsx <the same directories>`); it is never "no cycles".
+More than one document means xargs split the list and cycles between the parts are invisible: use madge too. Print that module
 count next to every zero. Without a config no rule reports cycles: read `modules[].dependencies[]` where
 `circular` is true, and the `dependencyTypes` of each edge in its `cycle`.
 

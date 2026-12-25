@@ -344,8 +344,12 @@ percentage = score / max x 100
 **Evidence ratio scoring:** For each dimension, compute `violating / eligible`. `eligible` is the population
 the dimension applies to, not the whole inventory: D1 = endpoints that take input, D2 = endpoints that return
 data, D3 = list endpoints, D4/D6/D8 = HTTP route handlers, D5 = cacheable GETs, D7 = client call sites,
-D9/D12 = all endpoints including server actions. If only a sample was opened, divide by the opened count and
-print `opened N of M eligible`.
+D9/D10/D12 = all endpoints including server actions. D11 is scored from the oasdiff result, not by a ratio.
+No eligible endpoint in a complete inventory: the dimension is N/A.
+
+If only a sample was opened, divide by the opened count and print `opened N of M eligible`. With fewer than half
+of the eligible opened, the dimension scores at most 75% of its maximum (rounded down); with none opened it
+scores 0 and is reported as NOT AUDITED. A clean small sample is never a full score.
 
 | Ratio | Interpretation | Score impact (15-point dimension) |
 |-------|---------------|-------------|
