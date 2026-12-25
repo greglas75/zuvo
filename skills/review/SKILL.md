@@ -384,10 +384,10 @@ WORK_FILES = <changed files from the diff>
 | Absent from THIS build (verified absent, not merely deferred: `codesift-setup.md`) | `<tool>: absent-in-build (<fallback>: <result>)` |
 | Timed out: retry once, narrowed to the changed files, then | `<tool>: call-failed(timeout) (<fallback>: <result>)` |
 | Permission denied (never retry), transport closed, any other error | `<tool>: call-failed(<reason>) (<fallback>: <result>)` |
-| Answered, but `not_analyzed` or incomplete for some changed files | `<tool>: <result> + not-analyzed(<files>) (<fallback> on those files: <result>)` |
+| Answered, but `not_analyzed` or incomplete for some changed files | `<tool>: <result> + not_analyzed(<language>: <files>) (<fallback> on those files: <result>)` |
 | The fallback did not run either | `<tool>: call-failed(<reason>) (fallback NOT RUN: <reason>)`: a required gate could not run, `gate_status: FAIL` |
 
-List every form but the first under SKIPPED STEPS (TIER 0-1: under the banner). One check failing inside `review_diff` is recorded the same way as `review_diff.<check>`, with that check's standalone tool as its fallback. A denied schema load (`describe_tools`, `ToolSearch`) is `call-failed(permission-denied)` for each tool it covers, not a `[PRELOAD MATH MISMATCH]` abort.
+List every form but the first under SKIPPED STEPS (TIER 0-1: under the banner). One check failing inside `review_diff` is recorded the same way as `review_diff.<check>`, with that check's standalone tool as its fallback. A denied schema load (`describe_tools`, `ToolSearch`) is `call-failed(permission)` for each tool it covers, not a `[PRELOAD MATH MISMATCH]` abort.
 
 | Tool | Fallback while CodeSift answers | Fallback when it does not |
 |------|---------------------------------|---------------------------|
@@ -1162,7 +1162,7 @@ VALIDITY GATE
     # VIOLATES_TRIGGER fires ONLY when the tool IS present in this build's surface
     # but was not called. Every line below also takes the recorded forms of MANDATORY
     # TOOL CALLS: `absent-in-build (…)`, `call-failed(<reason>) (<fallback>: <result>)`
-    # and `<result> + not-analyzed(<files>) (…)` = PASS with the failure visible;
+    # and `<result> + not_analyzed(<language>: <files>) (…)` = PASS with the failure visible;
     # `fallback NOT RUN` = FAIL. A failed call is never written as a plain 0.
     review_diff: [<N> findings across 9 checks | absent-in-build (audit_scan: <findings>) | NOT_CALLED — VIOLATES_TRIGGER]
     changed_symbols: [<N> symbols | absent-in-build (impact_analysis+get_file_outline: <result>) | untracked-blind (build-review-patch+get_file_outline: <result>) | NOT_CALLED — VIOLATES_TRIGGER]
