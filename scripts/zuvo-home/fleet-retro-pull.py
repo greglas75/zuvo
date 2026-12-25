@@ -201,7 +201,8 @@ def _listing(vps):
         return None
     # A name becomes a local path and a word in a remote command: allowlisted, or not used at all.
     for name in sorted(n for n in listed if not NAME_OK.match(n)):
-        print(f"fleet-retro-pull: {vps}: ignoring file with an unexpected name: {name[:80]!r}", file=sys.stderr)
+        print(f"fleet-retro-pull: {vps}: ignoring file with an unexpected name: {name[:80]!r}",
+              file=sys.stderr)
         del listed[name]
     return listed
 
@@ -217,8 +218,8 @@ def _kill(proc):
 
 
 def _get(vps, names, sizes, deadline, keep):
-    """Fetch `names` over one SSH, handing each COMPLETE file to keep(name, mtime_ns, bytes|None, wire_bytes) as
-    it arrives, so a run cut off half way keeps what it got. False = the link is unusable, stop."""
+    """Fetch `names` over one SSH, handing each COMPLETE file to keep(name, mtime_ns, bytes|None, wire_bytes)
+    as it arrives, so a run cut off half way keeps what it got. False = the link is unusable, stop."""
     wanted = set(names)
     expired = threading.Event()
     broken = ""
@@ -241,7 +242,7 @@ def _get(vps, names, sizes, deadline, keep):
                     name, mtime, length = json.loads(head)
                     if name not in wanted:
                         raise ValueError("a file that was not asked for")
-                    # Slack for gzip's overhead on incompressible data and for a file that grew since the listing.
+                    # Slack for gzip's overhead and for a file that grew since the listing.
                     limit = sizes[name] + sizes[name] // 100 + (16 << 20)
                     if type(length) is not int or not 0 <= length <= limit:
                         raise ValueError(f"impossible frame length for {name}: {length!r}")

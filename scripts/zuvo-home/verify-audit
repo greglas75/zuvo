@@ -128,8 +128,8 @@ SEVERITY_TAG = (
 _TAG = SEVERITY_TAG.replace("?P<tier>", "?:")
 _ID = r"[A-Z]{1,8}-?\d+(?:\.\d+)?(?:[-:][A-Z0-9-]+)*\b"
 # What may stand between a gate id and its severity tag: `CQ3=0(src/auth.ts:41) [MUST-FIX]`.
-# Its `\s*` belongs to the parenthesis: free-standing beside the `\s*` that follows it in the patterns below, it
-# made a long run of spaces cost cubic time.
+# Its `\s*` belongs to the parenthesis: free-standing beside the `\s*` that follows it in the patterns
+# below, it made a long run of spaces cost cubic time.
 _SCORE_NOTE = r"(?:=(?:\d+|N/?A|PASS|FAIL)\b)?(?:\s*\((?:[^()\n]|\([^()\n]*\))*\))?"
 _BLOCK_OPENER = r"(?:#{2,4}\s+|[-*+]\s+|\d+[.)]\s+)"
 FINDING_LINE_RE = re.compile(
@@ -269,7 +269,8 @@ SCORECARD_RE = re.compile(r"(?:CQ|Q)-?1\s?[-–—]\s?" + _GATE, re.IGNORECASE)
 FENCE_OPEN_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.*)$")
 # A title that starts with one of these and goes on as a section name, not as a sentence
-# ("Dropped tenant filter in the list query", "Rejected by the server: unvalidated input"). "Rejected or deferred" holds open work: not exempt.
+# ("Dropped tenant filter in the list query", "Rejected by the server: unvalidated input").
+# "Rejected or deferred" holds open work: not exempt.
 _TITLE_END = (
     r"(?=\s*(?:$|[(:,/—–-]|(?:issues?|findings?|candidates?|claims?|items?|ids?|adversarial"
     r")\b|(?:as|with|after|checked|by|in)\b(?!.*:\s*\S)))"
@@ -566,7 +567,8 @@ DIRTY_TREE_RE = re.compile(
 DIRTY_STATE_RE = re.compile(
     r"^[\s>|*_-]*(?:(?:git\s+)?status|(?:working[- ]?|work)?tree(?:\s+state)?|working copy|checkout|state)"
     r"[\s*_`]*[:|](?!.*\bclean\b)"
-    r".*(?<!\bno )(?<!\bnot )(?<!\bwithout )(?<!\b0 )(?<!\bor )\b(?:dirty|uncommitted|unstaged|untracked|modified)\b",
+    r".*(?<!\bno )(?<!\bnot )(?<!\bwithout )(?<!\b0 )(?<!\bor )"
+    r"\b(?:dirty|uncommitted|unstaged|untracked|modified)\b",
     re.IGNORECASE,
 )
 
@@ -893,8 +895,8 @@ def main() -> None:
         ]
         if checks and all(checks):
             errors.append(
-                f"  [{_finding_id(item)}] a list item reuses this id but cites nothing that resolves: {checks[-1]}. "
-                f"If it is another finding, give it its own id. Item: {item[:90]}"
+                f"  [{_finding_id(item)}] a list item reuses this id but cites nothing that resolves: "
+                f"{checks[-1]}. If it is another finding, give it its own id. Item: {item[:90]}"
             )
 
     print(f"verify-audit: {audit_path.name}")
