@@ -191,6 +191,7 @@ PHASE 1 — LOADED:
 | `HEAD~N` | Last N commits | `git diff --stat HEAD~N..HEAD` |
 | `abc123..def456` | Specific commit range | `git diff --stat abc123..def456` |
 | `commits A,B,C` | Specific non-consecutive commit hashes | Union-diff via `git show` per hash, concatenated. **Range-derived steps use the SPAN**: `REVIEWED_FROM=<oldest-hash>^`, `REVIEWED_THROUGH=<newest-hash>`, and the artifact's `files:` lists ONLY the files from the named commits (never `*`) — the span may contain commits you did not review |
+| `merge <sha>` | What a two-parent merge itself decided: files changed on both sides and hand resolutions, not what it brought in | `FILES` = `git show --remerge-diff --name-only --format= <sha>` plus every file listed by BOTH `git diff --name-only <sha>^1 <sha>` and `git diff --name-only <sha>^2 <sha>`. Payload: `git show --remerge-diff --format= <sha>`, then `git diff <sha>^1 <sha> -- <FILES>`; compare each file with both parents. `REVIEWED_FROM=<sha>^1`, `REVIEWED_THROUGH=<sha>`, but range-derived steps and the artifact's `files:` use `FILES` only (never `*`). Empty `FILES`: print "The merge changed nothing itself." and stop |
 | `src/services/` | Directory (uncommitted) | `git diff --stat HEAD -- src/services/` |
 
 Tokens combine: `HEAD~3 src/api/` reviews the last 3 commits scoped to `src/api/`.
@@ -251,7 +252,7 @@ A quick `git diff --stat` determines how deep the review goes. Filter out noise 
 | All files are binary | Print "Only binary files changed. Nothing to review." -> STOP |
 | Binary files mixed with code | Tier based on code lines only. Note binaries in report. |
 | All changed files are noise | Print "Only noise files changed (locks, snapshots, dist). Nothing to review." -> STOP |
-| Merge commit detected | Interactive: warn + offer `--first-parent`. Non-interactive: auto-apply `--first-parent` with `[AUTO-DECISION]`. |
+| The range holds commits a merge brought in (`git rev-list --count <range>` is larger than with `--first-parent`) | Interactive: warn + offer `--first-parent`. Non-interactive: auto-apply `--first-parent` with `[AUTO-DECISION]`. Applied, the scope is `git rev-list --first-parent <range>`: ordinary commits as in `commits A,B,C`, each merge as in `merge <sha>`. The brought-in commits are neither reviewed nor tagged; say so in the report. |
 
 ### Production Logic Line Count
 
@@ -376,13 +377,27 @@ WORK_FILES = <changed files from the diff>
 | `codesift dup-check --base <REVIEWED_FROM>` (Bash) | Diff adds or changes production code AND the `codesift` CLI has `dup-check` (`codesift dup-check --help` exits 0) | Each new/changed function compared with the whole index: copies of existing code. Exit 1 = findings → MUST-FIX (reuse/extend the existing symbol) unless the copy carries `codesift-dup-ok: <reason>` and the reason holds. Record `dup-check: <N> duplicates` (or `dup-check: absent-in-build` when the CLI lacks it) | **NO** when condition holds |
 | Stack-specific tools (nest_audit/framework_audit/python_audit/etc.) | Framework/language detected AND diff touches framework code | Framework-aware gates the diff inherits | **NO** when conditions hold |
 
-**Absent-in-build substitution (per-tool, NOT whole-server).** If a required tool above is genuinely absent from THIS build's tool surface (verified absent, not merely deferred — see `codesift-setup.md` absent-in-build detection), run the documented equivalent and record `<tool>: absent-in-build (<equivalent>: <result>)`, which SATISFIES the gate. This is distinct from whole-server absence (`codesift-setup.md` handles that). Substitution map:
+**A required tool that gives no answer (per-tool; `codesift-setup.md` handles whole-server absence).** Run its fallback and record what happened. The first four forms satisfy the gate; none may be written as a plain `0`:
 
-| Absent tool | Equivalent | Recorded as |
-|-------------|-----------|-------------|
-| `review_diff` | `audit_scan` (compound 5-gate) | `review_diff: absent-in-build (audit_scan: <findings>)` |
-| `changed_symbols` + `diff_outline` | `impact_analysis` + `get_file_outline` | `changed_symbols: absent-in-build (impact_analysis+get_file_outline: <result>)` |
-| `scan_secrets` | `~/.zuvo/secret-scan <changed files that still exist>` (prints location, rule and name; the value is cut to its first 4 chars + length, length only under 12 chars; add `--history` for a committed range). Helper missing: report `secret-scan: NOT RUN`, never a raw `grep`/`rg -n` that prints the matched line | `scan_secrets: absent-in-build (secret-scan: <count> or NOT RUN)` |
+| What happened | Recorded as |
+|---------------|-------------|
+| Absent from THIS build (verified absent, not merely deferred: `codesift-setup.md`) | `<tool>: absent-in-build (<fallback>: <result>)` |
+| Timed out: retry once, narrowed to the changed files, then | `<tool>: call-failed(timeout) (<fallback>: <result>)` |
+| Permission denied (never retry), transport closed, any other error | `<tool>: call-failed(<reason>) (<fallback>: <result>)` |
+| Answered, but `not_analyzed` or incomplete for some changed files | `<tool>: <result> + not-analyzed(<files>) (<fallback> on those files: <result>)` |
+| The fallback did not run either | `<tool>: call-failed(<reason>) (fallback NOT RUN: <reason>)`: a required gate could not run, `gate_status: FAIL` |
+
+List every form but the first under SKIPPED STEPS (TIER 0-1: under the banner). One check failing inside `review_diff` is recorded the same way as `review_diff.<check>`, with that check's standalone tool as its fallback. A denied schema load (`describe_tools`, `ToolSearch`) is `call-failed(permission-denied)` for each tool it covers, not a `[PRELOAD MATH MISMATCH]` abort.
+
+| Tool | Fallback while CodeSift answers | Fallback when it does not |
+|------|---------------------------------|---------------------------|
+| `review_diff` | `audit_scan` (compound 5-gate) | the other rows of this table, over the changed files |
+| `changed_symbols`, `diff_outline` | `impact_analysis` + `get_file_outline` | `git diff -U0` hunk headers + `Read` of the changed ranges |
+| `impact_analysis`, `find_references` | `search_text` for each changed or cited symbol | `git grep -nw <symbol>` over source and tests |
+| `scan_secrets` | `~/.zuvo/secret-scan <changed files that still exist>` (prints location, rule and name; the value is cut to its first 4 chars + length, length only under 12 chars; add `--history` for a committed range). Helper missing: `fallback NOT RUN`, never a raw `grep`/`rg -n` that prints the matched line | the same |
+| `search_patterns` | `search_text` over the changed files | `Read` the changed files for empty catches and the CAP patterns |
+| `codesift dup-check` | `search_symbols` for each new function's name and purpose | `git grep` for its name and one distinctive body line |
+| Stack-specific tools | `search_patterns` + `search_text` | the stack's `rules/*.md` checklist, read against the changed files |
 
 Tool quirks: `scan_secrets` with `file_pattern` may report "scanned 0 files" (run it unscoped, keep changed files); `impact_analysis(since=)` takes a short SHA or ref, not 40 hex. `changed_symbols`, `diff_outline` and `impact_analysis` do not see UNTRACKED files: for those use `build-review-patch` plus `get_file_outline` and record `<tool>: untracked-blind (build-review-patch+get_file_outline)`, which satisfies the gate only when every changed production file is untracked; otherwise also call the tool on the tracked ones.
 
@@ -652,6 +667,7 @@ Each agent receives: diff, tech stack, change intent, PRECOMPUTED_DATA, PROJECT_
 
 ### Result Merging (after agents complete)
 
+0. Run the HEAD check (Working-Tree Staleness Check below)
 1. Collect BEHAV-N, STRUCT-N, and CQ findings
 2. Deduplicate -- same file:line + same issue = keep the one with more evidence
 3. Renumber sequentially as R-1, R-2, R-3...
@@ -687,6 +703,8 @@ Issues NOT introduced by the current diff: always report critical CQ gate violat
 
 ### Working-Tree Staleness Check
 
+**HEAD check (every scope).** Print `HEAD_SEEN=<sha>` (`git rev-parse HEAD`) when the scope is resolved, and again after the run's own commits, once you have checked that they start on the previous value. Compare HEAD with it before Result Merging and before Report Persistence. A difference means another session committed: print `[HEAD-MOVED] <seen7>..<head7>` (`git rev-parse --short=7`) and follow item 2 of "Two ways HEAD moves after a review".
+
 When reviewing a commit range rather than the current working tree, verify that HEAD has not already changed a file after `REVIEWED_THROUGH` before reporting a finding against it:
 
 ```bash
@@ -706,7 +724,7 @@ Cross-model adversarial review using external providers. Runs **sequentially** v
 
 | Tier | Diff | Adversarial shape |
 |------|------|-------------------|
-| **TIER 0 (NANO)** | <15 prod-logic lines, 1 file, no risk signal | **ONE `--single` pass, `ZUVO_REVIEW_TIMEOUT=60`.** No rotate, no second pass. `git diff … \| ZUVO_REVIEW_TIMEOUT=60 ZUVO_REVIEW_ACCESS=read ~/.zuvo/adversarial-review --single --mode code`. ~60s ceiling. |
+| **TIER 0 (NANO)** | <15 prod-logic lines, 1 file, no risk signal | **ONE `--multi` pass, `ZUVO_REVIEW_TIMEOUT=60`.** No rotate, no second pass. `git diff … \| ZUVO_REVIEW_TIMEOUT=60 ZUVO_REVIEW_ACCESS=read ~/.zuvo/adversarial-review --multi --mode code --artifact "$ADV_PROOF"`. ~60s ceiling. `--single` is allowed only when the run can write no content-keyed artifact (`--report-only` on staged/uncommitted scope): the artifact's proof must be cross-model (two `REVIEW BY:` lines; one only when no second provider answers). |
 | **TIER 1 (LIGHT)** | 15–100 lines | ONE `--multi` pass; a second only on the fix delta, per `adversarial-loop.md` Step 5. |
 | **TIER 2–3** | larger / risk signals | ONE full `--multi` pass, then fix-delta passes only as Step 5 allows — 3 passes in all, never more. |
 
@@ -855,11 +873,11 @@ Max 2 fix attempts per provider finding.
   real diffs: 57% of each model's true findings are unique to it, none sees more than 28% of the 347 distinct
   defects, so one provider per review loses about two thirds of them).
 - Strip lockfiles, snapshots, dist output, and other known noise files from the diff before piping it to `adversarial-review`.
-- When deterministic facts are already known (for example: lockfile present in diff, package ships bundled types, file already patched at HEAD), prepend a short `FACTS:` block before the diff so the adversarial provider does not rediscover settled facts.
-- If `PROD_LOGIC_LINES = 0` and SELF-REVIEW is not set, skip adversarial and log: `[CROSS-REVIEW] Skipped — no production logic changed.`
+- **FACTS.** Give the providers what the diff does not show and a finding would turn on: unchanged guards around a hunk, the callers' checks, a producer's emit conditions, constants or regexes a hunk uses, settled facts (lockfile present, file already patched at HEAD). Paste the code verbatim with its `file:line`, marked `unchanged in this range`; a paraphrase becomes a false premise. Prepend it as a `FACTS:` block. Above 30000 characters of input the driver splits it and anything prepended reaches the first part only, also inside a `=== FILE:` section: pass the block as `--context "$FACTS"` instead, which every part receives.
+- If `PROD_LOGIC_LINES = 0`, SELF-REVIEW is not set and the run writes no content-keyed artifact, skip adversarial and log the line below. A run that writes one (a committed range, or a FIX mode that commits) makes one `--multi` pass first, because its proof must be cross-model. `[CROSS-REVIEW] Skipped — no production logic changed.`
 - **Timeout:** 60s per provider. Skip on timeout/malformed, continue with next.
 - **All unavailable:** `[CROSS-REVIEW] No external provider available.` in SKIPPED STEPS.
-- **Severity:** CRITICAL -> MUST-FIX (bypasses confidence gate). WARNING -> RECOMMENDED. INFO -> NIT.
+- **Severity:** CRITICAL -> MUST-FIX (bypasses the confidence gate; only a disproof removes it, Phase 2). WARNING -> RECOMMENDED. INFO -> NIT.
 - **Tag:** each finding as `[CROSS:<provider>]`
 
 ### Multi-Pass (--thorough variant)
@@ -894,9 +912,11 @@ Dispatch and READ the Re-Scorer BEFORE Phase 4 starts; a dispatch after it is `N
 | 26-50 | EXCLUDE from report; recorded through `backlog-add` (Backlog Persistence) | `RECORD` |
 | 51-100 | KEEP in report | `REPORT` |
 
-**Adversarial CRITICAL bypass:** Findings from `adversarial-review.sh` tagged CRITICAL skip the confidence gate. Effective confidence = 100. No exceptions.
+**Adversarial CRITICAL bypass:** Findings from `adversarial-review.sh` tagged CRITICAL skip the confidence gate: effective confidence = 100, MUST-FIX. The bypass skips scoring, not verification, and its one exit is a disproof by the lead: a quoted code line (`file:line`) that contradicts the claimed failure, or an executed probe with its output. A disproved CRITICAL is recorded as `rejected` (`adversarial-loop.md` Step 4) and reported under DROPPED ISSUES (at every tier) with the claim and the proof. A low score, "unlikely", or a claim you could not settle is not a disproof: the finding stays MUST-FIX, also where the loop include would triage it as a WARNING.
 
 **CQ/Q critical-gate bypass (same rule):** a finding sourced from a CRITICAL gate failure — CQ3, CQ4, CQ5, CQ6, CQ8, CQ14, or Q7, Q11, Q13, Q15, Q17 — also skips the confidence gate at effective confidence 100: critical gate failures ALWAYS produce MUST-FIX, so a re-scorer score of 40 must not exclude one from the report.
+
+**Re-scorer dissent (both bypasses).** When the Re-Scorer's raw score is 50 or less, print `rescorer-dissent: <raw> — <reason>` beside the finding. It is display only: tier and verdict do not change.
 
 **When findings are recorded:** every `backlog-add` call of Backlog Persistence happens AFTER Phase 4 Execute (or after Phase 3 if no execute), so a finding the fix loop resolved gets no call (`backlog-protocol.md` "Filing from a skill", **Closing, not removing**). The items FIX-AUTO defers (NIT, structural-refactor RECOMMENDED) are filed there too, once each, before the Validity Gate. The FIX-AUTO announcement block prints before Phase 4 and names them by finding id (`R-<n>`); their B- or F-ids appear in the final report's recorded list.
 
@@ -938,6 +958,8 @@ Each finding (the header form is mandatory in the saved report — `verify-audit
   Verified-against: <HEAD sha7 — in the saved report>
 ```
 
+Outside FINDINGS no line starts with a finding ID, not even after a bullet or a number, because `verify-audit` parses it as a finding: write `Dropped: R-3 …`.
+
 **NIT visual subordination:**
 ```
 NITs (3 items -- style/readability, no functional impact):
@@ -959,6 +981,8 @@ Every finding this run does not fix goes through `backlog-add`, one call per fin
 
 For a finding of the reviewed diff, `<C>` is `CQ`, or `BUG` only when it names the input and the wrong output, or the class the finding is (CPLX, SIZE or DUP for a structural refactor, with its recipe in `--evidence "$E"`). For a pre-existing finding, `<C>` is its drive-by tag (SEC, BUG, SIZE, DUP, CPLX, PERF, DEAD or READ, `drive-by-findings.md` "Categories and what qualifies"). `<N>` is its effective confidence: the Phase 2 score, or 100 for a finding the adversarial-CRITICAL or CQ/Q critical-gate bypass sent past the confidence gate. Pass `--anchor "$A"` only when the class requires one, BUG, SEC or DATA, or the finding carries one, never an invented one; a finding about the whole file cites `--line 1` with a "Whole file: …" title ("The location rule"). Assign `"$R"`, `"$F"` and `"$T"` before the call, `"$A"` only when you pass `--anchor`, and `"$E"` only when you pass `--evidence` (a recipe or the evidence the finding carries), as "Free text goes through a variable" in that section says; an empty value you pass is a bug, and `backlog-add` refuses a missing required field (`REFUSED missing-field:<f>`). Report the B- or F-id it prints; it is the id the final report's recorded list and the drift gate cite. On a non-zero exit act on the protocol's exit table; a finding still not persisted is listed under `NOT PERSISTED (<reason>)`, never appended by hand. The report states `Recorded: N (backlog: a, ledger: b)` ("The report line" in `backlog-protocol.md`), plus each `NOT PERSISTED (…)` by name.
 
+**Writes the user or the caller forbade.** When their instructions rule out writes to the main checkout, tags or tickets, skip only what the words cover. List each finding a skipped `backlog-add` call would have filed as `NOT PERSISTED (user constraint: "<quote>")`, and forbidden tags as `tags: skipped (user constraint: "<quote>")`. The Completion Gate accepts exactly these lines. Without words to quote there is no constraint: an inference, a failed write or a permission error does not count.
+
 ### Report Persistence (TIER 1+)
 
 Save the full report to `memory/reviews/YYYY-MM-DD-<scope>.md`.
@@ -970,7 +994,7 @@ filename. So finish ALL commits first — including any late CQ/complexity clean
 write the report and the retro, then — once the Validity Gate is not INCOMPLETE — the artifact and the tags. The one exception is the closing commit
 for `backlog-add`'s writes: it holds only `memory/` and `knowledge/` paths, which the pipeline gate classes as
 non-production (`pg_is_production`: `*.md`, `memory/findings/*.jsonl`, `knowledge/*.jsonl`), so it leaves the
-`Verified-against:` stamp and the `<head7>` artifact valid. If any other commit lands after persistence,
+`Verified-against:` stamp and the `<head7>` artifact valid. If this run makes any other commit after persistence,
 the stamp and the `<head7>` are stale: re-stamp and rewrite the artifact for the new head rather
 than shipping a report the verifier will reject. Do the final complexity/structure checks
 *before* this section, not after it.
@@ -982,10 +1006,18 @@ than shipping a report the verifier will reject. Do the final complexity/structu
    fix as usual but write the report, artifact and tags **after ship's release commit**, keyed on it
    (ask ship for the post-commit SHA rather than reading HEAD).
 
-2. **Another session commits into the branch while the review runs.** Freeze the range: record
-   `REVIEWED_THROUGH` once, before the first gate, and review that SHA. When HEAD has moved by
-   persistence time, either re-run the gates over the tail and widen the range, or write the artifact
-   for the frozen range and state the uncovered commits in it. **Do not silently widen to HEAD:** the
+2. **Another session commits into the branch while the review runs** (the HEAD check). Freeze the range:
+   `REVIEWED_THROUGH` stays the SHA recorded before the first gate, or this run's last fix commit. Two
+   SHAs then differ on purpose, as they do for a range that never ended at HEAD:
+   - `Verified-against:` names the current HEAD, because `verify-audit` resolves citations in the current
+     tree. First re-read, at HEAD, every finding in a file `git diff --name-only "$REVIEWED_THROUGH" HEAD`
+     lists: correct its line, or drop it as `[ALREADY-PATCHED]`.
+   - The artifact name, its `range:` and the tags end at `REVIEWED_THROUGH`; the report lists the later
+     commits under `Uncovered commits:`.
+   - A foreign commit INSIDE the range (below a fix commit) needs the gates and an adversarial pass over
+     the files it changed; without them those files are not in `files:`.
+
+   To cover the later commits, re-run the gates over them and widen the range. **Do not silently widen to HEAD:** the
    sub-agents never saw those commits, and `files:` would claim coverage nobody has.
 
 Whichever applies, the artifact must describe what was reviewed, not what happens to be at HEAD
@@ -1003,6 +1035,12 @@ Write it **only on success**, AFTER the Validity Gate below prints a result othe
 
 Naming convention: `reviewed/<short-hash>` tags the individual commits that were examined. This is distinct from the post-execute wrapper tag (`review-YYYY-MM-DD-<slug>`) that marks the fix commit produced by Phase 4.
 
+A tag names only a commit whose own change this run reviewed in full. Set `REVIEWED_COMMITS`, one full hash per line:
+
+- a range (`new`, `HEAD~N`, `A..B`): `git rev-list <range>`, with `--first-parent` when Edge Cases applied it, minus commits another session made during the run;
+- `commits A,B,C`: the named hashes; `merge <sha>`: that merge only;
+- with a directory token: of those, only commits that touch no file outside it (`git diff-tree -r -m --no-commit-id --name-only <hash>`).
+
 ```bash
 # Namespace-collision guard: git refs are FILES, so a flat tag named `reviewed`
 # and the directory `reviewed/<hash>` cannot coexist. NEVER delete the flat tag
@@ -1010,7 +1048,9 @@ Naming convention: `reviewed/<short-hash>` tags the individual commits that were
 if git rev-parse -q --verify refs/tags/reviewed >/dev/null; then
   echo "per-commit tags: skipped: namespace-collision(refs/tags/reviewed)"
 else
-  for H in $(git log --format='%H' "${REVIEWED_FROM}..${REVIEWED_THROUGH}"); do
+  [ -n "$REVIEWED_COMMITS" ] || echo "per-commit tags: none (no commit reviewed in full)"
+  printf '%s\n' "$REVIEWED_COMMITS" | while IFS= read -r H; do
+    [ -n "$H" ] || continue
     h=$(git log --format='%h' -1 "$H")
     git tag -f "reviewed/$h" "$H"
   done
@@ -1068,12 +1108,12 @@ COMPLETION GATE CHECK
 [ ] All findings confidence-scored
 [ ] FIX modes: [GATE: comment-pass] PASS run=<id> (ledger-verified), N/A (no files written) or N/A (run=<id> no audited source) from post-fix step 1b, AUTO-FIX included; every CHECK claim listed as CHECK settled:; re-run before step 3's git add after any later write; its comment_pass: line pasted into the retro Telemetry block
 [ ] FIX modes: zuvo:mutation-test chained on the tests covering the changed files (Phase 4 step 4), its gaps closed in-run, the false trigger condition named, or `DEFERRED(time-cap)` with its backlog entry
-[ ] Backlog Persistence ran: every unfixed finding scored 26+ recorded through backlog-add, each B- or F-id reported or named under NOT PERSISTED (<reason>), or explicitly N/A
+[ ] Backlog Persistence ran: every unfixed finding scored 26+ recorded through backlog-add, each B- or F-id reported or named under NOT PERSISTED (<reason>; a user constraint only with its quote), or explicitly N/A
 [ ] No localized RECOMMENDED silently deferred — every deferred RECOMMENDED, recorded through backlog-add, carries a defer-reason of [NIT], [structural-refactor (multi-file)], [out-of-repo-contract] or [post-cap-residual], or in blocking mode [out-of-mode: blocking]; any single-file fix deferred = drift, route it to Phase 4 instead
 [ ] Closing commit for backlog-add's writes made as the run's last action (standalone FIX mode; or `none: nothing to stage`), or the `Backlog writes: <paths>` line printed (invoked by another skill, `--report-only`, or a read-only `.git`)
 [ ] Report saved to memory/reviews/YYYY-MM-DD-<scope>.md (TIER 1+)
 [ ] Content-keyed artifact memory/reviews/<base7>..<head7>-<slug>.md written with range:/files:/adversarial: header — the adversarial: field points at the saved `--artifact` output (≥2 providers); an artifact without a real proof no longer grants coverage (after the Validity Gate, on success; `N/A (no fix commit)` or `N/A (INCOMPLETE)` when the run made no commit or failed the gate; `--report-only` on staged/uncommitted)
-[ ] reviewed/<hash> tags created (after the Validity Gate; `N/A` as for the artifact above)
+[ ] reviewed/<hash> tags created for REVIEWED_COMMITS only (after the Validity Gate; `none (no commit reviewed in full)`, `skipped (user constraint: "<quote>")`, or `N/A` as for the artifact above)
 [ ] Knowledge curation ran (if knowledge-curate.md loaded)
 [ ] Drive-by findings recorded per drive-by-findings.md: the `Drive-by: N recorded (…)` line and every SEC in the final summary, and the `~/.zuvo/log-drive-by` receipt written — zeros allowed
 [ ] Retrospective ran OR explicit "RETRO: skipped (<reason>)" printed
@@ -1120,12 +1160,10 @@ VALIDITY GATE
     tier: <0|1|2|3>
   required_tool_calls:
     # VIOLATES_TRIGGER fires ONLY when the tool IS present in this build's surface
-    # but was not called. `absent-in-build (<equivalent>: <result>)` = PASS (see
-    # MANDATORY TOOL CALLS substitution map). NOT_CALLED on a present tool = violation.
-    # A tool CALLED but erroring in-provider (`Transport closed`, provider crash) is
-    # neither NOT_CALLED nor an infinite retry: per codesift-setup.md's transport
-    # protocol, record `<tool>: call-failed(<error>) (<substitution-map fallback>:
-    # <result>)` = PASS, and list the failure under SKIPPED STEPS.
+    # but was not called. Every line below also takes the recorded forms of MANDATORY
+    # TOOL CALLS: `absent-in-build (…)`, `call-failed(<reason>) (<fallback>: <result>)`
+    # and `<result> + not-analyzed(<files>) (…)` = PASS with the failure visible;
+    # `fallback NOT RUN` = FAIL. A failed call is never written as a plain 0.
     review_diff: [<N> findings across 9 checks | absent-in-build (audit_scan: <findings>) | NOT_CALLED — VIOLATES_TRIGGER]
     changed_symbols: [<N> symbols | absent-in-build (impact_analysis+get_file_outline: <result>) | untracked-blind (build-review-patch+get_file_outline: <result>) | NOT_CALLED — VIOLATES_TRIGGER]
     diff_outline: [<N> files outlined | absent-in-build (get_file_outline: <result>) | untracked-blind (build-review-patch+get_file_outline: <result>) | NOT_CALLED — VIOLATES_TRIGGER]
