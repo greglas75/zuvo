@@ -191,6 +191,7 @@ PHASE 1 — LOADED:
 | `HEAD~N` | Last N commits | `git diff --stat HEAD~N..HEAD` |
 | `abc123..def456` | Specific commit range | `git diff --stat abc123..def456` |
 | `commits A,B,C` | Specific non-consecutive commit hashes | Union-diff via `git show` per hash, concatenated. **Range-derived steps use the SPAN**: `REVIEWED_FROM=<oldest-hash>^`, `REVIEWED_THROUGH=<newest-hash>`, and the artifact's `files:` lists ONLY the files from the named commits (never `*`) — the span may contain commits you did not review |
+| `merge <sha>` | What a two-parent merge itself decided: files changed on both sides and hand resolutions, not what it brought in | `FILES` = `git show --remerge-diff --name-only --format= <sha>` plus every file listed by BOTH `git diff --name-only <sha>^1 <sha>` and `git diff --name-only <sha>^2 <sha>`. Payload: `git show --remerge-diff --format= <sha>`, then `git diff <sha>^1 <sha> -- <FILES>`; compare each file with both parents. `REVIEWED_FROM=<sha>^1`, `REVIEWED_THROUGH=<sha>`, but range-derived steps and the artifact's `files:` use `FILES` only (never `*`). Empty `FILES`: print "The merge changed nothing itself." and stop |
 | `src/services/` | Directory (uncommitted) | `git diff --stat HEAD -- src/services/` |
 
 Tokens combine: `HEAD~3 src/api/` reviews the last 3 commits scoped to `src/api/`.
@@ -251,7 +252,7 @@ A quick `git diff --stat` determines how deep the review goes. Filter out noise 
 | All files are binary | Print "Only binary files changed. Nothing to review." -> STOP |
 | Binary files mixed with code | Tier based on code lines only. Note binaries in report. |
 | All changed files are noise | Print "Only noise files changed (locks, snapshots, dist). Nothing to review." -> STOP |
-| Merge commit detected | Interactive: warn + offer `--first-parent`. Non-interactive: auto-apply `--first-parent` with `[AUTO-DECISION]`. |
+| The range holds commits a merge brought in (`git rev-list --count <range>` is larger than with `--first-parent`) | Interactive: warn + offer `--first-parent`. Non-interactive: auto-apply `--first-parent` with `[AUTO-DECISION]`. Applied, the scope is `git rev-list --first-parent <range>`: ordinary commits as in `commits A,B,C`, each merge as in `merge <sha>`. The brought-in commits are neither reviewed nor tagged; say so in the report. |
 
 ### Production Logic Line Count
 
@@ -1014,6 +1015,12 @@ Write it **only on success**, AFTER the Validity Gate below prints a result othe
 
 Naming convention: `reviewed/<short-hash>` tags the individual commits that were examined. This is distinct from the post-execute wrapper tag (`review-YYYY-MM-DD-<slug>`) that marks the fix commit produced by Phase 4.
 
+A tag names only a commit whose own change this run reviewed in full. Set `REVIEWED_COMMITS`, one full hash per line:
+
+- a range (`new`, `HEAD~N`, `A..B`): `git rev-list <range>`, with `--first-parent` when Edge Cases applied it, minus commits another session made during the run;
+- `commits A,B,C`: the named hashes; `merge <sha>`: that merge only;
+- with a directory token: of those, only commits that touch no file outside it (`git diff-tree -r -m --no-commit-id --name-only <hash>`).
+
 ```bash
 # Namespace-collision guard: git refs are FILES, so a flat tag named `reviewed`
 # and the directory `reviewed/<hash>` cannot coexist. NEVER delete the flat tag
@@ -1021,7 +1028,9 @@ Naming convention: `reviewed/<short-hash>` tags the individual commits that were
 if git rev-parse -q --verify refs/tags/reviewed >/dev/null; then
   echo "per-commit tags: skipped: namespace-collision(refs/tags/reviewed)"
 else
-  for H in $(git log --format='%H' "${REVIEWED_FROM}..${REVIEWED_THROUGH}"); do
+  [ -n "$REVIEWED_COMMITS" ] || echo "per-commit tags: none (no commit reviewed in full)"
+  printf '%s\n' "$REVIEWED_COMMITS" | while IFS= read -r H; do
+    [ -n "$H" ] || continue
     h=$(git log --format='%h' -1 "$H")
     git tag -f "reviewed/$h" "$H"
   done
@@ -1084,7 +1093,7 @@ COMPLETION GATE CHECK
 [ ] Closing commit for backlog-add's writes made as the run's last action (standalone FIX mode; or `none: nothing to stage`), or the `Backlog writes: <paths>` line printed (invoked by another skill, `--report-only`, or a read-only `.git`)
 [ ] Report saved to memory/reviews/YYYY-MM-DD-<scope>.md (TIER 1+)
 [ ] Content-keyed artifact memory/reviews/<base7>..<head7>-<slug>.md written with range:/files:/adversarial: header — the adversarial: field points at the saved `--artifact` output (≥2 providers); an artifact without a real proof no longer grants coverage (after the Validity Gate, on success; `N/A (no fix commit)` or `N/A (INCOMPLETE)` when the run made no commit or failed the gate; `--report-only` on staged/uncommitted)
-[ ] reviewed/<hash> tags created (after the Validity Gate; `N/A` as for the artifact above)
+[ ] reviewed/<hash> tags created for REVIEWED_COMMITS only (after the Validity Gate; `none (no commit reviewed in full)`, or `N/A` as for the artifact above)
 [ ] Knowledge curation ran (if knowledge-curate.md loaded)
 [ ] Drive-by findings recorded per drive-by-findings.md: the `Drive-by: N recorded (…)` line and every SEC in the final summary, and the `~/.zuvo/log-drive-by` receipt written — zeros allowed
 [ ] Retrospective ran OR explicit "RETRO: skipped (<reason>)" printed
