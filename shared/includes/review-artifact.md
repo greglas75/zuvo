@@ -53,7 +53,8 @@ follows the gate's `pg_reviews_dir`), then lints itself with `review-artifact-sy
   the proof stale: re-run `adversarial-review.sh --artifact <proof>` on the current head (the review that
   produced the proof must be of committed work).
 
-`--verdict` takes success values only (`APPROVE|CONDITIONAL|CHANGES|MUST-FIX-FOUND|RECOMMENDED-FOUND|PASS`); a failed,
+`--verdict` takes the verdicts of a review that COMPLETED (`APPROVE|CONDITIONAL|CHANGES|MUST-FIX-FOUND|RECOMMENDED-FOUND|PASS`);
+a review with findings is a completed review and its artifact says so. The gate reads range, files and proof, never the verdict. A failed,
 BLOCKED or INCOMPLETE run writes no artifact at all.
 
 **Hand-writing the file is forbidden** — Write/Edit tool, heredoc, `printf >`, `cp` of another artifact. A typed
@@ -63,6 +64,9 @@ stamp (older artifacts still grant coverage; the stamp is not a gate). When the 
 and run it again; do not edit the output, the proof or the script's checks to get past it. `ZUVO_ALLOW_ADHOC=1` and `--no-verify` are no way around a refusal either: each needs the owner's explicit consent for that one push.
 
 The same header, field by field, is described next so a reader can verify the output; it is not a template to type.
+**The one hand-written form** is the PROVISIONAL artifact (see "Provisional form"): it names `range: <base>..WORKTREE`, so it
+grants no coverage by construction, and the script cannot produce it because it requires committed content. Commit the work and
+run the script for the real artifact.
 
 ## Machine-readable header (the FIRST lines of the file)
 
@@ -298,12 +302,11 @@ verdict: APPROVE|CHANGES|...
   is not a commit, so `pg_range_reviewed` never matches it. That is intended, not a bug.
   Gates parse only the headers they know; the extra lines are ignored.
 
-**Upgrade (after the edits are committed):** verify each recorded blob still matches —
-`git rev-parse <head>:<path>` must equal the `blobs:` entry for every file. All match → rewrite
-the artifact to the normal form (`<base7>..<head7>-<slug>.md`, real `range:`, drop `status:` and
-`blobs:`). Any mismatch means the file changed AFTER the review — the artifact is stale; a fresh
-review is required, never a silent upgrade. An abandoned PROVISIONAL artifact expires harmlessly
-(it never granted anything).
+**Upgrade (after the edits are committed):** run `~/.zuvo/write-review-artifact.sh` for the committed range (it refuses
+a proof older than the head's content, which is the same check as comparing each `blobs:` entry with
+`git rev-parse <head>:<path>`), then delete the PROVISIONAL file. A refusal means a file changed AFTER the
+review — the artifact is stale; a fresh review is required, never a silent upgrade. An abandoned PROVISIONAL
+artifact expires harmlessly (it never granted anything).
 
 ## When each skill writes it
 
