@@ -245,7 +245,7 @@ npx knip --reporter json 2>/dev/null
 npx license-checker --json --production 2>/dev/null
 
 # Tier 3 -- check availability
-npx --no depcruise --version 2>/dev/null
+npx --yes -p dependency-cruiser depcruise --version 2>/dev/null
 npx madge --version 2>/dev/null
 ```
 
@@ -280,7 +280,7 @@ specifier types (`^`, `~`, exact), overrides, resolutions.
 
 **With dependency-cruiser** (parsed modules = `summary.totalCruised`):
 ```bash
-# -p typescript: without it no .ts file is parsed. Never `npx depcruise` bare: that package is a placeholder.
+# -p typescript: without it no .ts file is parsed. The bare name "depcruise" on npm is a placeholder package.
 npx --yes -p dependency-cruiser -p typescript@5 depcruise --no-config --output-type json --metrics TARGET_ROOT
 ```
 
