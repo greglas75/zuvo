@@ -625,7 +625,10 @@ const tsWithoutPreprocessorApi = () => {
     let pkg = {};
     try { pkg = JSON.parse(fs.readFileSync(path.join(repo, 'package.json'), 'utf8')); } catch { return null; }
     const range = String({ ...pkg.dependencies, ...pkg.devDependencies }.typescript || '');
-    return /^\s*(\^|~|>=|=)?\s*v?([7-9]|\d\d)(\.|$)/.test(range) ? `typescript ${range} (declared, not installed)` : null;
+    if (range && !/^\s*(\^|~|>=|<=|>|<|=)?\s*v?\d/.test(range)) {
+      say(`WARNING typescript version unknown: declared as ${range} and not installed — assuming nothing; pass --in-place if it is 7+`);
+    }
+    return /^\s*(\^|~|>=|=)?\s*v?([7-9]|\d\d)(\.|\s|\||$)/.test(range) ? `typescript ${range} (declared, not installed)` : null;
   }
   try {
     const ts = require(entry);
@@ -794,7 +797,8 @@ const kv = [
   // against the RUN's working directory. This script is routinely invoked from elsewhere, and a
   // command run from the wrong directory matches zero files — which Stryker reports as a successful
   // 100% run, the exact silent failure the scope validation above exists to prevent.
-  ['run_command', `(cd ${shq(repo)} && bash ./${watchdogFile} --idle-timeout ${idleTimeout}` +
+  // `cd || exit` when cleanup follows: after `cd && run; rm` the rm would run in the caller's directory.
+  ['run_command', `(cd ${shq(repo)} ${cleanup ? '|| exit;' : '&&'} bash ./${watchdogFile} --idle-timeout ${idleTimeout}` +
     `${inPlaceReason ? ` --in-place-files ./${inPlaceListFile}` : ''} -- npx stryker run ${shq(portable(out))}` +
     `${cleanup ? `; rc=$?; ${cleanup}; exit $rc` : ''})`],
   ...(cleanup ? [['cleanup_command', `(cd ${shq(repo)} && ${cleanup})`]] : []),

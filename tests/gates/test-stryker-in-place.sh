@@ -100,6 +100,25 @@ for range in '^7.0.0:true' '^5.6.0:false'; do
     || bad "typescript ${range%:*} declared: in_place=$(kv "$out" in_place) reason=[$(kv "$out" in_place_reason)]"
 done
 
+i=0
+for range in '>=7 <9' '^7 || ^8' '7.x'; do
+  i=$((i + 1)); n="spaced-$i"
+  fixture "$n" none || { bad "fixture $n"; continue; }
+  printf '{"name":"t","devDependencies":{"vitest":"^2.0.0","typescript":"%s"}}\n' "$range" > "$TMP/$n/package.json"
+  out="$(scope "$n")"
+  [ "$(kv "$out" in_place)" = true ] && pass "typescript $range declared: in_place=true" \
+    || bad "typescript $range declared: in_place=$(kv "$out" in_place)"
+done
+for range in latest next 'catalog:' 'workspace:*'; do
+  i=$((i + 1)); n="spaced-$i"
+  fixture "$n" none || { bad "fixture $n"; continue; }
+  printf '{"name":"t","devDependencies":{"vitest":"^2.0.0","typescript":"%s"}}\n' "$range" > "$TMP/$n/package.json"
+  out="$(scope "$n")"
+  [ "$(kv "$out" in_place)" = false ] && grep -q 'WARNING typescript version unknown' "$TMP/$n.err" \
+    && pass "typescript $range declared: says the version is unknown" \
+    || bad "typescript $range: in_place=$(kv "$out" in_place) err=$(head -c 300 "$TMP/$n.err")"
+done
+
 # ── 3. the switches: --in-place on a healthy TypeScript keeps its preprocessor; --no-in-place wins ────
 out="$(scope ok-with-api --in-place)"; cfg="$(kv "$out" config_path)"
 [ "$(cfg_key "$cfg" inPlace)" = true ] && [ "$(cfg_key "$cfg" tsconfigFile)" = absent ] && [ "$(kv "$out" in_place_reason)" = "--in-place" ] \

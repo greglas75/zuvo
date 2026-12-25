@@ -64,6 +64,15 @@ expect_row "a project that sanitizes to nothing falls back to 'unknown'" "build$
 run trailing --skill build --read
 expect_row "a trailing count flag with no value records 0" "build${T}p${T}0${T}0${T}0${T}0${T}0${T}0${T}0${T}0${T}0"
 
+echo "=== --help and a mount without hard links ==="
+run help --help
+[ "$RC" -eq 0 ] && [ ! -e "$CASE_HOME" ] && case "$OUT" in *Usage:*) true ;; *) false ;; esac \
+  && ok "--help prints usage and writes nothing" || bad "--help: rc=$RC out=$OUT"
+mkdir -p "$TMP/noln"; printf '#!/bin/sh\nexit 1\n' > "$TMP/noln/ln"; chmod +x "$TMP/noln/ln"
+PATH="$TMP/noln:$PATH" run noln --skill build
+[ "$(head -1 "$CASE_HOME/drive-by.log" | cut -c1-6)" = "# DATE" ] && [ "$(grep -c . "$CASE_HOME/drive-by.log")" -eq 2 ] \
+  && ok "ln unsupported: header then the row" || bad "ln unsupported: $(cat "$CASE_HOME/drive-by.log")"
+
 echo "=== project resolution without --project ==="
 # proj_of <dir> — the PROJECT column the helper records when run from <dir>.
 proj_of() {

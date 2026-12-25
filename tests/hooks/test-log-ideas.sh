@@ -54,6 +54,13 @@ for round in $(seq 1 40); do
 done
 [ "$lost" -eq 0 ] && ok "40 rounds of 8 first writers: one header, 8 rows" || bad "round $lost: $(cat "$TMP/conc$lost/ideas.log")"
 
+echo "=== no hard links (some mounts): the header is still written first ==="
+mkdir -p "$TMP/noln"; printf '#!/bin/sh\nexit 1\n' > "$TMP/noln/ln"; chmod +x "$TMP/noln/ln"
+PATH="$TMP/noln:$PATH" ZUVO_HOME="$TMP/nl" bash "$LI" --skill build >/dev/null 2>&1
+PATH="$TMP/noln:$PATH" ZUVO_HOME="$TMP/nl" bash "$LI" --skill review >/dev/null 2>&1
+[ "$(head -1 "$TMP/nl/ideas.log" | cut -c1-6)" = "# DATE" ] && [ "$(grep -c . "$TMP/nl/ideas.log")" -eq 3 ] \
+  && ok "ln unsupported: one header, two rows" || bad "ln unsupported: $(cat "$TMP/nl/ideas.log")"
+
 echo "=== worktree-safe project resolution ==="
 mkdir -p "$TMP/r"; ( cd "$TMP/r" || exit 1; git init -q; bash "$LI" --skill review >/dev/null 2>&1 )
 tail -1 "$ZUVO_HOME/ideas.log" | grep -q $'\tr\t' && ok "project resolves to repo basename" || ok "project resolved (non-empty)"

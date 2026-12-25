@@ -34,6 +34,8 @@ tail_args="${last##*retro-pull-note: }"
 case "$tail_args" in
   *" get "*)
     printf '%s\n' "${tail_args##* get }" >> "$SSH_LOG"
+    [ "${SSH_STUB_MODE:-}" != killed ] || kill -9 $$
+    [ -z "${SSH_STUB_FRAME:-}" ] || { printf '%b' "$SSH_STUB_FRAME"; exit 0; }
     [ -z "${SSH_STUB_VANISH:-}" ] || rm -f -- "$SSH_STUB_VANISH"
     if [ -n "${SSH_STUB_CUT:-}" ]; then /bin/sh -c "$last" | head -c "$SSH_STUB_CUT"; exit 255; fi ;;
 esac
@@ -213,6 +215,61 @@ out, err = run()
 check(recs(out) == ["{}"] and "unexpected name" in err and cached() == ["ok.jsonl"]
       and fetched() == ["ok.jsonl"],
       "a file with a shell-active name is named and never requested or cached")
+
+# --- faults that must end as a named failure, never a traceback ----------------------------------
+for f in os.listdir(data):
+    os.remove(os.path.join(data, f))
+put("a.jsonl", "{}\n"); put("b.jsonl", "{}\n")
+
+def guarded(mode="run"):
+    try:
+        return run(mode)
+    except Exception as e:
+        return "raised", "traceback: %r" % e
+
+def framed(frame):
+    os.environ["SSH_STUB_FRAME"] = frame
+    result = guarded()
+    os.environ.pop("SSH_STUB_FRAME")
+    return result
+
+out, err = framed('["b.jsonl", 1, 5]\\nhello')
+check(out is None and "damaged transfer" in err, "a frame that is not gzip is a damaged transfer: %s" % err[:120])
+for length in ("-1", "1000000000000"):
+    out, err = framed('["b.jsonl", 1, %s]\\nxx' % length)
+    check(out is None and "impossible frame length" in err, "frame length %s is refused: %s" % (length, err[:120]))
+
+real_store = g["_store"]
+def full_disk(*a):
+    raise OSError(28, "No space left on device")
+g["_store"] = full_disk
+out, err = guarded()
+g["_store"] = real_store
+check(out is None and "No space left" in err and "not held locally" in err,
+      "a full disk while storing is named and keeps the previous output: %s" % err[:160])
+
+g["BATCH"] = 1
+out, err = guarded("killed")
+check(out is None and len(fetched()) == 1, "ssh killed by a signal stops the pull (asked for %s)" % fetched())
+g["BATCH"] = 16
+
+script = g["REMOTE_SCRIPT"]
+g["REMOTE_SCRIPT"] = script.replace("fh.read(st.st_size)", "fh.read(st.st_size)[:-1]")
+out, err = guarded()
+g["REMOTE_SCRIPT"] = script
+check(out is None and "short read" in err and cached() == [], "a file truncated under the read fails: %s" % err[:160])
+
+for value in ("abc", "0", "-5", "1.5"):
+    os.environ["ZUVO_FLEET_PULL_BUDGET"] = value
+    fresh, noise = {"__name__": "stub"}, io.StringIO()
+    try:
+        with contextlib.redirect_stderr(noise):
+            exec(compile(open(src, encoding="utf-8").read(), src, "exec"), fresh)
+    except Exception as e:
+        noise.write("raised %r" % e)
+    check(fresh.get("BUDGET") == 900 and "using 900" in noise.getvalue(),
+          "ZUVO_FLEET_PULL_BUDGET=%s warns and uses 900" % value)
+os.environ.pop("ZUVO_FLEET_PULL_BUDGET")
 
 print("RESULT: FAIL=%d" % len(fails))
 sys.exit(1 if fails else 0)

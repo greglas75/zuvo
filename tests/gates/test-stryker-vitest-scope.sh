@@ -445,6 +445,14 @@ if bash -c 'test "${BASH_VERSINFO[0]}" -ge 4'; then want=7; else want=125; fi
   || bad "ignored repo after run: rc=$rc (want $want) left=$left"
 [[ "$ign_out" == *"cleanup_command=(cd "*"rm -f -- ./zuvo-mutation-"* ]] && pass "ignored repo: cleanup_command for an rt run" \
   || bad "no cleanup_command: $ign_out"
+# A failed `cd` must not let the cleanup run in the caller's directory.
+decoy="$TMP/decoy"; mkdir -p "$decoy"
+for f in $(grep -o 'zuvo-mutation-[^ );]*' <<<"$ign_cmd" | sort -u); do : > "$decoy/$f"; done
+n="$(ls "$decoy" | wc -l)"
+(cd "$decoy" && bash -c "${ign_cmd//"cd $G "/"cd $G.gone "}" >/dev/null 2>&1); rc=$?
+[ "$n" -gt 0 ] && [ "$rc" -ne 0 ] && [ "$(ls "$decoy" | wc -l)" = "$n" ] \
+  && pass "ignored repo: a failed cd removes nothing where the caller stands" \
+  || bad "failed cd: rc=$rc files $n -> $(ls "$decoy" | wc -l) cmd=$ign_cmd"
 # Both names ignored: nothing to rename to — keep the usual names and say so.
 printf '.stryker-scoped-*\nzuvo-mutation-*\n' > "$G/.gitignore"
 (cd "$G" && bash "$STRYKER" --repo "$G" --diff HEAD --whole-files --runner vitest --file src/g.ts >/dev/null 2>"$TMP/ign2.err")
