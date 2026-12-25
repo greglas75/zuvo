@@ -810,15 +810,16 @@ Security audits benefit the most from cross-model review. Runs on ALL security a
 
 **Build the file list from the audit's own findings — do NOT run the literal placeholder.** Collect
 the DISTINCT source files cited by this run's HIGH/CRITICAL findings (auth handlers, middleware,
-guards, env/config the report flagged) into a shell array, and pass each path SEPARATELY (an
-unquoted expansion or one space-joined string matches nothing). A security audit is read-only, so
-there is no diff to build — the file list IS the reviewed surface.
+guards, env/config the report flagged) into a shell array. `--files` takes exactly ONE argument, so
+join the array into one newline-separated string: `--files "${FILES[@]}"` stops at the second path with
+`Unknown argument` and nothing is reviewed. A security audit is read-only, so there is no diff to
+build — the file list IS the reviewed surface.
 
 ```bash
 # FILES = the real paths this audit's findings cite (fill from the report, do not paste the example)
 FILES=(src/auth/session.ts src/middleware/authGuard.ts src/config/env.ts)
 [ ${#FILES[@]} -eq 0 ] && echo "adversarial: skipped (no HIGH/CRITICAL findings to re-review)" \
-  || ~/.zuvo/adversarial-review --mode security --files "${FILES[@]}"
+  || ~/.zuvo/adversarial-review --mode security --files "$(printf '%s\n' "${FILES[@]}")"
 ```
 
 **Record the verdicts** after triage: every finding is fixed, rejected (a false positive) or deferred — record each by its `ID:` in ONE call, `~/.zuvo/adversarial-review --record-disposition ID-1 fixed --record-disposition ID-2 rejected …`, per `../../shared/includes/adversarial-loop.md` Step 4.9 (the review lists its IDs on stderr).

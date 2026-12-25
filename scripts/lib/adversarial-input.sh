@@ -684,6 +684,7 @@ _OMIT_NOTES=""          # one per line: kind<US>note<US>the key its stand-in lin
 # per omission written to <notes>. A removed or context line, or an added line of a fixture, is over when it,
 # its section's file header and trailer and 200 bytes are over <budget> (no hunk part can hold it); any other
 # added line is named when it and its file header and trailer are over <cap> (the part holding it is truncated).
+# A comparison among print/printf arguments stands in parentheses: macOS awk rejects a bare one, and the whole pass with it.
 _ck_omit_oversized() {
   LC_ALL=C awk -v budget="$1" -v cap="$2" -v notes="$3" -v head="$OMIT_LINE_HEAD_BYTES" -v hdr="$SUBHUNK_HEADER_BYTES" -v datafile="$OMIT_DATA_FILE_RE" -v us=$'\037' '
     function emitnote(kind, text, key) { printf "%s%s%s%s%s\n", kind, us, text, us, key > notes }
@@ -711,12 +712,12 @@ _ck_omit_oversized() {
         for (i = h0; i <= (ts ? ts - 1 : n); i++) if (substr(S[i], 1, 1) == "-") { nl++; nb += length(S[i]) - 1 }
         key = nextkey()
         for (i = 1; i < h0; i++) print S[i]
-        printf "=== OMITTED %s: deleted file %s: %d line%s, %d bytes — content omitted: a line over the chunk cap (%d bytes). The deletion itself is under review: judge whether removing it is intended and whether anything still refers to it ===\n", key, path, nl, nl == 1 ? "" : "s", nb, budget
+        printf "=== OMITTED %s: deleted file %s: %d line%s, %d bytes — content omitted: a line over the chunk cap (%d bytes). The deletion itself is under review: judge whether removing it is intended and whether anything still refers to it ===\n", key, path, nl, (nl == 1 ? "" : "s"), nb, budget
         # Empty lines closing the body are separators (or the trailing newlines of the input): they stay.
         for (eb = (ts ? ts - 1 : n); eb >= h0 && S[eb] == ""; eb--) ;
         for (i = eb + 1; i <= (ts ? ts - 1 : n); i++) print S[i]
         if (ts) for (i = ts; i <= n; i++) print S[i]
-        emitnote("omitted", sprintf("deleted file %s: %d line%s, %d bytes — content omitted: a line over the chunk cap", path, nl, nl == 1 ? "" : "s", nb), key)
+        emitnote("omitted", sprintf("deleted file %s: %d line%s, %d bytes — content omitted: a line over the chunk cap", path, nl, (nl == 1 ? "" : "s"), nb), key)
         n = 0; return
       }
       for (i = 1; i <= n; i++) {
@@ -733,7 +734,7 @@ _ck_omit_oversized() {
           key = nextkey(); hd = cuthead(substr(S[i], 2), head)
           what = (c == "-" ? "removed content, not added by this change" : c == " " ? "unchanged context content, not added by this change" : "added fixture content, not reviewed")
           printf "%s%s … [line truncated %s: %d of %d bytes omitted, over the chunk cap; %s]\n", c, hd, key, len - length(hd), len, what
-          emitnote("omitted", sprintf("%s: %s line %d of %d bytes cut to its first %d — content omitted: over the chunk cap", path, c == "-" ? "removed" : c == " " ? "context" : "added fixture", c == "+" ? nn : oo, len, length(hd)), key)
+          emitnote("omitted", sprintf("%s: %s line %d of %d bytes cut to its first %d — content omitted: over the chunk cap", path, (c == "-" ? "removed" : c == " " ? "context" : "added fixture"), (c == "+" ? nn : oo), len, length(hd)), key)
         } else {
           if (c == "+" && length(S[i]) + 1 + fx > cap)
             emitnote("unsplittable", sprintf("%s: added line %d of %d bytes is over the chunk cap and cannot be split — NOT omitted: the part holding it is truncated and the run exits 4", path, nn, len), "")
@@ -755,13 +756,21 @@ _ck_omit_oversized() {
     END { flush() }'
 }
 
+# _ck_omit_failed <why> — the pass did not run: the input goes on as it was. Said on stderr AND kept as an
+# unsplittable note, so the proof and the --json result of a run that then cuts a part name the cause.
+_ck_omit_failed() {
+  local note="the pass that omits content over the chunk cap failed ($1) — nothing was omitted, the input goes on unchanged: a part still over the cap is truncated and the run exits 4"
+  INPUT_UNSPLITTABLE="${INPUT_UNSPLITTABLE:+$INPUT_UNSPLITTABLE$'\n'}$note"
+  echo "  WARN: $note" >&2
+}
+
 # ar_omit_oversized_content — the rules above, applied to a diff input before it is chunked or truncated. A chunk
 # child omits nothing itself (its parent did, and its part fits): it takes the notes for its own part from
 # ZUVO_ADV_INPUT_OMITTED. An added line over the cap is named in the parent's proof (input_unsplittable=), and the
 # part holding it is cut, so that part's own proof carries input_truncated=true and the run exits 4.
 ar_omit_oversized_content() {
 [[ "$REVIEW_MODE" =~ $AR_DOC_MODES || "$REVIEW_MODE" == blind-audit ]] && return 0
-local budget=$((MAX_CHARS - CHUNK_NOTE_HEADROOM_CHARS)) nf out kind rest note us=$'\037' line child=false
+local budget=$((MAX_CHARS - CHUNK_NOTE_HEADROOM_CHARS)) nf out kept rc=0 kind rest note us=$'\037' line child=false
 if [[ "${ZUVO_ADV_CHUNK:-}" =~ ^[0-9]+/([0-9]+)$ ]] && [[ "$(ar_decimal "${BASH_REMATCH[1]}" 0 999999999)" -ge 2 ]]; then
   child=true
   INPUT_OMITTED="${ZUVO_ADV_INPUT_OMITTED:-}"
@@ -773,20 +782,26 @@ out=$(mktemp "${TMPDIR:-/tmp}/zuvo-adv-omit-in.XXXXXX")
 if [[ -z "$nf" || -z "$out" ]]; then
   [[ -z "$nf" ]] || rm -f "$nf"
   [[ -z "$out" ]] || rm -f "$out"
-  echo "  WARN: no temp file for the pass that omits content over the chunk cap — the input goes on unchanged" >&2
+  _ck_omit_failed "no temp file"
   return 0
 fi
 # A pass that fails partway (awk killed, disk full) changes nothing: its output may be a prefix of the input, and
 # replacing INPUT with it would send less than the change with no truncation recorded. The cut path decides then.
-if ! printf '%s\n' "$INPUT" | _ck_omit_oversized "$budget" "$MAX_CHARS" "$nf" > "$out"; then
+printf '%s\n' "$INPUT" | _ck_omit_oversized "$budget" "$MAX_CHARS" "$nf" > "$out" || rc=$?
+if [[ "$rc" -ne 0 ]]; then
   rm -f "$out" "$nf"
-  echo "  WARN: the pass that omits content over the chunk cap failed — the input goes on unchanged" >&2
+  _ck_omit_failed "awk exit $rc"
   return 0
 fi
 _OMIT_NOTES="$(cat "$nf")"
 if grep -q "^omitted$us" "$nf"; then
   # The sentinel keeps the input's own trailing newlines (as ar_collect_input does); the one printf added goes.
-  INPUT="$(cat "$out"; printf x)"; INPUT="${INPUT%x}"; INPUT="${INPUT%$'\n'}"
+  if ! kept="$(cat "$out" && printf x)"; then
+    rm -f "$out" "$nf"; _OMIT_NOTES=""
+    _ck_omit_failed "its output could not be read"
+    return 0
+  fi
+  INPUT="${kept%x}"; INPUT="${INPUT%$'\n'}"
 fi
 rm -f "$out" "$nf"
 while IFS= read -r line; do

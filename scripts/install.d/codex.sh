@@ -141,6 +141,7 @@ install_codex() {
     install_files_atomic "codex scripts" "$HOME/.codex/scripts" "$ZUVO_DIR"/scripts/infra-collect.sh || _vc_rc=1
     # write-tests executable gate + Phase-0 reviewer canary + artifact pair sync (2026-07-31)
     install_files_atomic "codex scripts" "$HOME/.codex/scripts" "$ZUVO_DIR"/scripts/test-coverage-gate.py || _vc_rc=1
+    install_files_atomic "codex scripts" "$HOME/.codex/scripts" "$ZUVO_DIR"/scripts/validate-pentest-output.sh || _vc_rc=1
     install_files_atomic "codex scripts" "$HOME/.codex/scripts" "$ZUVO_DIR"/scripts/reviewer-preflight.sh || _vc_rc=1
     install_files_atomic "codex scripts" "$HOME/.codex/scripts" "$ZUVO_DIR"/scripts/review-artifact-sync.sh || _vc_rc=1
     # mutation-test resolves these helpers from the active Codex root.
@@ -169,7 +170,7 @@ install_codex() {
     # fixing "the one missing file" could still be left with a broken install. Run all three,
     # accumulate (onto the runner-lib verdict above), then decide.
     verify_copied "codex scripts" "$ZUVO_DIR/scripts" "$HOME/.codex/scripts" \
-      benchmark.sh adversarial-review.sh reviewer-model-route.sh blind-audit-codex.sh infra-collect.sh test-coverage-gate.py reviewer-preflight.sh review-artifact-sync.sh install-refactor-gate.sh stryker-scoped-config.sh mutation-survivor-reprobe.sh stryker-run-watchdog.sh || _vc_rc=1
+      benchmark.sh adversarial-review.sh reviewer-model-route.sh blind-audit-codex.sh infra-collect.sh test-coverage-gate.py reviewer-preflight.sh review-artifact-sync.sh install-refactor-gate.sh validate-pentest-output.sh stryker-scoped-config.sh mutation-survivor-reprobe.sh stryker-run-watchdog.sh || _vc_rc=1
     verify_copied "codex scripts (gate)" "$ZUVO_DIR/hooks" "$HOME/.codex/scripts" refactor-safety-gate.sh || _vc_rc=1
     verify_copied "codex scripts (lib)" "$ZUVO_DIR/hooks/lib" "$HOME/.codex/scripts" path-contain.sh || _vc_rc=1
     if [ "$_vc_rc" -eq 0 ]; then
