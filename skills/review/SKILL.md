@@ -710,7 +710,7 @@ Cross-model adversarial review using external providers. Runs **sequentially** v
 
 | Tier | Diff | Adversarial shape |
 |------|------|-------------------|
-| **TIER 0 (NANO)** | <15 prod-logic lines, 1 file, no risk signal | **ONE `--single` pass, `ZUVO_REVIEW_TIMEOUT=60`.** No rotate, no second pass. `git diff … \| ZUVO_REVIEW_TIMEOUT=60 ZUVO_REVIEW_ACCESS=read ~/.zuvo/adversarial-review --single --mode code`. ~60s ceiling. |
+| **TIER 0 (NANO)** | <15 prod-logic lines, 1 file, no risk signal | **ONE `--multi` pass, `ZUVO_REVIEW_TIMEOUT=60`.** No rotate, no second pass. `git diff … \| ZUVO_REVIEW_TIMEOUT=60 ZUVO_REVIEW_ACCESS=read ~/.zuvo/adversarial-review --multi --mode code --artifact "$ADV_PROOF"`. ~60s ceiling. `--single` is allowed only when the run can write no content-keyed artifact (`--report-only` on staged/uncommitted scope): the artifact's proof must be cross-model (two `REVIEW BY:` lines; one only when no second provider answers). |
 | **TIER 1 (LIGHT)** | 15–100 lines | ONE `--multi` pass; a second only on the fix delta, per `adversarial-loop.md` Step 5. |
 | **TIER 2–3** | larger / risk signals | ONE full `--multi` pass, then fix-delta passes only as Step 5 allows — 3 passes in all, never more. |
 
@@ -860,7 +860,7 @@ Max 2 fix attempts per provider finding.
   defects, so one provider per review loses about two thirds of them).
 - Strip lockfiles, snapshots, dist output, and other known noise files from the diff before piping it to `adversarial-review`.
 - When deterministic facts are already known (for example: lockfile present in diff, package ships bundled types, file already patched at HEAD), prepend a short `FACTS:` block before the diff so the adversarial provider does not rediscover settled facts.
-- If `PROD_LOGIC_LINES = 0` and SELF-REVIEW is not set, skip adversarial and log: `[CROSS-REVIEW] Skipped — no production logic changed.`
+- If `PROD_LOGIC_LINES = 0`, SELF-REVIEW is not set and the run writes no content-keyed artifact, skip adversarial and log the line below. A run that writes one (a committed range, or a FIX mode that commits) makes one `--multi` pass first, because its proof must be cross-model. `[CROSS-REVIEW] Skipped — no production logic changed.`
 - **Timeout:** 60s per provider. Skip on timeout/malformed, continue with next.
 - **All unavailable:** `[CROSS-REVIEW] No external provider available.` in SKIPPED STEPS.
 - **Severity:** CRITICAL -> MUST-FIX (bypasses the confidence gate; only a disproof removes it, Phase 2). WARNING -> RECOMMENDED. INFO -> NIT.
