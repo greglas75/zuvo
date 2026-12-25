@@ -1001,7 +1001,7 @@ When it refuses, fix the cause it names (re-run the adversarial pass over the cu
 `memory/reviews/YYYY-MM-DD-<scope>.md` is a different file and is written as usual. This is the
 signal the pipeline-entry gates read (`pg_range_reviewed`) — the path encodes the reviewed
 `<base7>..<head7>` range and the `files:` line records the reviewed production files (or `*`).
-Write it **only on success**, AFTER the Validity Gate below prints a result other than `INCOMPLETE` (the archive hook copies it the moment it exists): a failed run never grants pipeline coverage. Skip for `staged`/`uncommitted` scope under `--report-only` (no committed range); in a FIX mode the fixes' commit makes the range `PRE_FIX_HEAD..HEAD` and the artifact is REQUIRED. With no commit (nothing to fix, or the commit impossible) the range is empty and the fixes are uncommitted: write no content-keyed artifact and no tags, only the narrative report. An `INCOMPLETE` run writes none either.
+Write it **only on success**, AFTER the Validity Gate below prints a result other than `INCOMPLETE` (`write-review-artifact.sh` archives it as soon as it is written): a failed run never grants pipeline coverage. Skip for `staged`/`uncommitted` scope under `--report-only` (no committed range); in a FIX mode the fixes' commit makes the range `PRE_FIX_HEAD..HEAD` and the artifact is REQUIRED. With no commit (nothing to fix, or the commit impossible) the range is empty and the fixes are uncommitted: write no content-keyed artifact and no tags, only the narrative report. An `INCOMPLETE` run writes none either.
 
 ### Tag Reviewed Commits (per-commit audit trail)
 

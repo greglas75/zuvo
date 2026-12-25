@@ -20,8 +20,11 @@ pass() { printf 'PASS: %s\n' "$1"; }
 bad()  { printf 'FAIL: %s\n' "$1"; fail=1; }
 die()  { printf 'FAIL: setup: %s\n' "$1"; echo "SOME FAILED"; exit 1; }
 
-TMP="$(mktemp -d)"
-trap 'rm -rf "$TMP"' EXIT INT TERM
+TMP="$(mktemp -d)" || die "mktemp"
+trap 'rm -rf "$TMP"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY
 export GIT_CONFIG_GLOBAL=/dev/null HOME="$TMP/home" ZUVO_HOME="$TMP/home/.zuvo"
 mkdir -p "$ZUVO_HOME"
 unset ZUVO_ADV_CHUNK PG_REPO_ROOT PG_PROOF_OPTIONAL PG_REVIEW_PROOF_CUTOFF ZUVO_OUTPUT_DIR ZUVO_ALLOW_ADHOC
@@ -190,6 +193,7 @@ fi
 
 HEAD2="$(git -C "$R" rev-parse HEAD)"; rm -f "$REVIEWS"/*.md
 wra --slug fixture --proof zuvo/proofs/fresh.txt,zuvo/proofs/narrow.txt
+[ "$RC" = 0 ] || die "re-writing the artifact for case 4: $OUT"
 # (4) Bug: the generator stamp is invisible, so a hand-written artifact cannot be told from a written one.
 WARN="$(cd "$R" && bash "$RAS" --check . --slug fixture 2>&1)"
 if printf '%s\n' "$WARN" | grep -q '^WARN'; then

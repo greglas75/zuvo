@@ -6,7 +6,7 @@
   `generator: write-review-artifact.sh 1`, lints the result with `review-artifact-sync.sh --check` and archives the
   pair. It refuses (nothing written) for a missing proof, fewer than 2 distinct providers, a proof that is not
   `adversarial-review.sh` output (REVIEW BY lines typed by hand or in a review body), a truncated or blind-audit
-  record, a proof whose `reviewed_blob=` ids do not cover the head's content, and a non-success verdict. Before this, the skills said
+  record, a proof whose `reviewed_blob=` ids do not cover the head's content, and a verdict of a run that did not complete. Before this, the skills said
   "persist the artifact" with no executable way to do it, and sub-agents wrote the file by hand (PR #441, #442).
 - `review-artifact-sync.sh --check` warns (never fails) about an artifact without the `generator:` stamp.
 - `skills/review`, `build`, `execute`, `write-tests`, `refactor` and `shared/includes/review-artifact.md` now run the

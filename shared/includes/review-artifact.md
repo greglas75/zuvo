@@ -305,9 +305,8 @@ verdict: APPROVE|CHANGES|...
   Gates parse only the headers they know; the extra lines are ignored.
 
 **Upgrade (after the edits are committed):** run `~/.zuvo/write-review-artifact.sh` for the committed range (it refuses
-a proof older than the head's content, which is the same check as comparing each `blobs:` entry with
-`git rev-parse <head>:<path>`), then delete the PROVISIONAL file. A refusal means a file changed AFTER the
-review — the artifact is stale; a fresh review is required, never a silent upgrade. An abandoned PROVISIONAL
+a proof that does not cover each file's blob at head), then delete the PROVISIONAL file. A refusal means a file changed AFTER the
+review or was never sent to it; a fresh review is required, never a silent upgrade. An abandoned PROVISIONAL
 artifact expires harmlessly (it never granted anything).
 
 ## When each skill writes it

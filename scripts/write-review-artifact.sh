@@ -19,8 +19,8 @@
 #   --slug <slug>   kebab-case scope slug: [a-z0-9][a-z0-9._-]*
 #   --proof <path>  The driver output saved with `adversarial-review.sh --artifact <path>`
 #                   (repo-relative; repeat the flag or comma-separate for several proofs).
-#   --verdict <V>   APPROVE|CONDITIONAL|CHANGES|MUST-FIX-FOUND|RECOMMENDED-FOUND|PASS. Success
-#                   verdicts only: a failed or INCOMPLETE run writes no artifact at all.
+#   --verdict <V>   APPROVE|CONDITIONAL|CHANGES|MUST-FIX-FOUND|RECOMMENDED-FOUND|PASS. Verdicts of a
+#                   COMPLETED review only: a failed or INCOMPLETE run writes no artifact at all.
 #   --repo <dir>    Any directory inside the checkout (default: the current directory).
 #   --allow-single-provider
 #                   Accept a proof from ONE provider, but only when the driver itself recorded why
@@ -239,7 +239,8 @@ done
 # file, or content that already existed at the base (pure rename, mode change).
 BLOBS_U="$(printf '%s' "$BLOBS" | sort -u | awk 'NF')"
 [ -n "$BLOBS_U" ] || refuse "the proof records no reviewed_blob= — it cannot be tied to the head's content. Run adversarial-review.sh --diff <base> --artifact <proof> on the committed range (a truncated or partly omitted input records none)"
-BASE_OIDS="$(git -C "$ROOT" ls-tree -r "$BASE_SHA" 2>/dev/null | awk '{ print $3 }')"
+# Blob ids of files this range removes or renames: the source a pure rename's content may come from.
+MOVED_OIDS="$(git -C "$ROOT" diff --raw --no-abbrev --no-renames --diff-filter=D "$BASE_SHA" "$HEAD_SHA" | awk '{ print $3 }')"
 EMPTY_OID="$(git -C "$ROOT" hash-object -t blob --stdin </dev/null)"
 STALE=""
 while IFS= read -r _f; do
@@ -250,7 +251,8 @@ while IFS= read -r _f; do
   [ "$_type" = blob ] || continue
   [ "$_oid" != "$EMPTY_OID" ] || continue
   grep -qxF -- "$_oid" <<<"$BLOBS_U" && continue
-  grep -qxF -- "$_oid" <<<"$BASE_OIDS" && continue
+  [ "$(git -C "$ROOT" rev-parse -q --verify "$BASE_SHA:$_f" 2>/dev/null)" != "$_oid" ] || continue   # mode change
+  grep -qxF -- "$_oid" <<<"$MOVED_OIDS" && continue
   _num="$(git -C "$ROOT" --literal-pathspecs diff --numstat --no-renames "$BASE_SHA" "$HEAD_SHA" -- "$_f")"
   case "$_num" in "-"*) continue ;; esac
   STALE="$STALE$_f"$'\n'
@@ -306,16 +308,19 @@ fi
 mv -f "$TMP" "$ART" || { echo "write-review-artifact: cannot move the artifact into place: $ART" >&2; exit 2; }
 
 # The gate's own lint on the written file; a failure here removes what was just written.
-if ! _chk="$(bash "$_ras" --check "$ROOT" --slug "$STEM" 2>&1)"; then
+if ! _chk="$(bash "$_ras" --check "$ROOT" --slug "$STEM.md" 2>&1)"; then
   printf '%s\n' "$_chk" >&2
-  if [ -n "$BAK" ] && [ -f "$BAK" ]; then mv -f "$BAK" "$ART"; BAK=""; else rm -f "$ART"; fi
-  echo "REFUSED: review-artifact-sync.sh --check rejects the artifact just written; it was removed" >&2
+  if [ -n "$BAK" ] && [ -f "$BAK" ]; then
+    if mv -f "$BAK" "$ART"; then _undo="the previous artifact was restored"; else _undo="restoring the previous artifact failed, it is at $BAK"; fi
+    BAK=""
+  else rm -f "$ART"; _undo="it was removed"; fi
+  echo "REFUSED: review-artifact-sync.sh --check rejects the artifact just written; $_undo" >&2
   exit 1
 fi
 printf '%s\n' "$_chk"
 # Outside every checkout, so the pair survives `git worktree remove` (the Claude Code hook does
 # this on a Write tool call; a script run from Bash never triggers it).
-bash "$_ras" --archive "$ROOT" --slug "$STEM" >/dev/null 2>&1 \
+bash "$_ras" --archive "$ROOT" --slug "$STEM.md" >/dev/null 2>&1 \
   || echo "WARN: archiving the artifact pair failed — run: ~/.zuvo/review-artifact-sync.sh --archive . --slug \"$STEM\"" >&2
 echo "ARTIFACT: $ART"
 exit 0
