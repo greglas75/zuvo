@@ -958,6 +958,8 @@ Each finding (the header form is mandatory in the saved report — `verify-audit
   Verified-against: <HEAD sha7 — in the saved report>
 ```
 
+Outside FINDINGS no line starts with a finding ID, not even after a bullet or a number, because `verify-audit` parses it as a finding: write `Dropped: R-3 …`.
+
 **NIT visual subordination:**
 ```
 NITs (3 items -- style/readability, no functional impact):
