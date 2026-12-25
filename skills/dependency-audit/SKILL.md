@@ -245,7 +245,7 @@ npx knip --reporter json 2>/dev/null
 npx license-checker --json --production 2>/dev/null
 
 # Tier 3 -- check availability
-npx depcruise --version 2>/dev/null
+npx --no depcruise --version 2>/dev/null
 npx madge --version 2>/dev/null
 ```
 
@@ -278,22 +278,29 @@ specifier types (`^`, `~`, exact), overrides, resolutions.
 
 ### 1.2 Internal Dependency Graph
 
-**With dependency-cruiser:**
+**With dependency-cruiser** (parsed modules = `summary.totalCruised`):
 ```bash
-npx --yes depcruise --no-config --output-type json --metrics TARGET_ROOT
+# -p typescript: without it no .ts file is parsed. Never `npx depcruise` bare: that package is a placeholder.
+npx --yes -p dependency-cruiser -p typescript@5 depcruise --no-config --output-type json --metrics TARGET_ROOT
 ```
 
 **With madge (fallback):**
 ```bash
-npx --yes madge --json TARGET_ROOT
-npx --yes madge --circular --json --ts-config tsconfig.json TARGET_ROOT
-npx --yes madge --orphans --json TARGET_ROOT
+# madge parses only .js by default; parsed modules = the number of keys in the first command's output
+npx --yes madge --json --extensions ts,tsx,js,jsx --ts-config tsconfig.json TARGET_ROOT
+npx --yes madge --circular --json --extensions ts,tsx,js,jsx --ts-config tsconfig.json TARGET_ROOT
+npx --yes madge --orphans --json --extensions ts,tsx,js,jsx --ts-config tsconfig.json TARGET_ROOT
 ```
+madge also lists cycles closed only by `import type` or `import()`: read the import lines before rating one.
 
 **Grep fallback (always available):**
 Search for import/export statements to build an approximate dependency graph.
 For PHP, use `use` statements, FQN references and constructor parameter types
 (`references/composer.md` -> D6/D7).
+
+**A zero counts only with a parsed module count.** Print the count next to every "0 cycles / 0 violations /
+0 orphans". A tool that parsed 0 modules, or fewer than half of the source files in scope, FAILED
+(`TOOL_EMPTY`): use the next tool. If none parses the code, D6 is unverified, never clean: `gate_status = FAIL`.
 
 ---
 
@@ -628,7 +635,7 @@ VALIDITY GATE
   required_tool_calls:
     find_dead_code: [<N> unused exports | NOT_CALLED — VIOLATES_TRIGGER]
     find_unused_imports: [<N> | NOT_CALLED — VIOLATES_TRIGGER]
-    find_circular_deps: [<N> cycles | NOT_CALLED — VIOLATES_TRIGGER]
+    find_circular_deps: [<N> cycles over <M> parsed modules | TOOL_EMPTY(<M>/<source files>) with no fallback — VIOLATES_TRIGGER | NOT_CALLED — VIOLATES_TRIGGER]
     fan_in_fan_out: [<max_in>/<max_out> | NOT_CALLED — VIOLATES_TRIGGER]
     check_boundaries: [<N> violations | NOT_CALLED — VIOLATES_TRIGGER]
     audit_scan: [<N> findings | NOT_CALLED — VIOLATES_TRIGGER]
