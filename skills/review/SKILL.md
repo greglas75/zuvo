@@ -863,7 +863,7 @@ Max 2 fix attempts per provider finding.
 - If `PROD_LOGIC_LINES = 0` and SELF-REVIEW is not set, skip adversarial and log: `[CROSS-REVIEW] Skipped — no production logic changed.`
 - **Timeout:** 60s per provider. Skip on timeout/malformed, continue with next.
 - **All unavailable:** `[CROSS-REVIEW] No external provider available.` in SKIPPED STEPS.
-- **Severity:** CRITICAL -> MUST-FIX (bypasses confidence gate). WARNING -> RECOMMENDED. INFO -> NIT.
+- **Severity:** CRITICAL -> MUST-FIX (bypasses the confidence gate; only a disproof removes it, Phase 2). WARNING -> RECOMMENDED. INFO -> NIT.
 - **Tag:** each finding as `[CROSS:<provider>]`
 
 ### Multi-Pass (--thorough variant)
@@ -898,9 +898,11 @@ Dispatch and READ the Re-Scorer BEFORE Phase 4 starts; a dispatch after it is `N
 | 26-50 | EXCLUDE from report; recorded through `backlog-add` (Backlog Persistence) | `RECORD` |
 | 51-100 | KEEP in report | `REPORT` |
 
-**Adversarial CRITICAL bypass:** Findings from `adversarial-review.sh` tagged CRITICAL skip the confidence gate. Effective confidence = 100. No exceptions.
+**Adversarial CRITICAL bypass:** Findings from `adversarial-review.sh` tagged CRITICAL skip the confidence gate: effective confidence = 100, MUST-FIX. The bypass skips scoring, not verification, and its one exit is a disproof by the lead: a quoted code line (`file:line`) that contradicts the claimed failure, or an executed probe with its output. A disproved CRITICAL is recorded as `rejected` (`adversarial-loop.md` Step 4) and reported under DROPPED ISSUES (at every tier) with the claim and the proof. A low score, "unlikely", or a claim you could not settle is not a disproof: the finding stays MUST-FIX, also where the loop include would triage it as a WARNING.
 
 **CQ/Q critical-gate bypass (same rule):** a finding sourced from a CRITICAL gate failure — CQ3, CQ4, CQ5, CQ6, CQ8, CQ14, or Q7, Q11, Q13, Q15, Q17 — also skips the confidence gate at effective confidence 100: critical gate failures ALWAYS produce MUST-FIX, so a re-scorer score of 40 must not exclude one from the report.
+
+**Re-scorer dissent (both bypasses).** When the Re-Scorer's raw score is 50 or less, print `rescorer-dissent: <raw> — <reason>` beside the finding. It is display only: tier and verdict do not change.
 
 **When findings are recorded:** every `backlog-add` call of Backlog Persistence happens AFTER Phase 4 Execute (or after Phase 3 if no execute), so a finding the fix loop resolved gets no call (`backlog-protocol.md` "Filing from a skill", **Closing, not removing**). The items FIX-AUTO defers (NIT, structural-refactor RECOMMENDED) are filed there too, once each, before the Validity Gate. The FIX-AUTO announcement block prints before Phase 4 and names them by finding id (`R-<n>`); their B- or F-ids appear in the final report's recorded list.
 
