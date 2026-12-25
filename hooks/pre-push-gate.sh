@@ -16,7 +16,8 @@
 #
 # DRY RUN: `pre-push-gate.sh --check` judges what a push of the current branch would be judged on (the
 # same range and coverage code as mode 1), for agents and humans alike, and writes no bypass log.
-# Exit 0 = evaluated and would pass, 1 = would block, 2 = NOT EVALUATED (never a pass).
+# Exit 0 = evaluated and would pass, 1 = would block, 2 = NOT EVALUATED (never a pass). It does not read
+# stdin; `--check --stdin` judges the ref lines given there instead of the current branch.
 #
 # FAIL-OPEN: missing lib / no repo / malformed input / git failure → exit 0.
 # The CI gate (server-side, unbypassable) is the backstop if a local fail-open
@@ -24,10 +25,15 @@
 
 set -uo pipefail   # deliberately NOT -e: a benign error must never opaque-block
 
-# git passes the remote's name and URL as arguments; neither can be `--check`.
-CHECK=0; [ "${1:-}" = "--check" ] && CHECK=1
+# git passes the remote's name and URL as arguments, so the dry run is these two exact forms only.
+CHECK=0; CHECK_STDIN=0
+case "$#:${1:-}:${2:-}" in
+  1:--check:) CHECK=1 ;;
+  2:--check:--stdin) CHECK=1; CHECK_STDIN=1 ;;
+esac
 INPUT=""
-if [ "$CHECK" -eq 0 ] || [ ! -t 0 ]; then INPUT=$(cat 2>/dev/null || true); fi
+# An open, idle pipe is normal in an agent harness: the dry run must not wait on it.
+if [ "$CHECK" -eq 0 ] || [ "$CHECK_STDIN" -eq 1 ]; then INPUT=$(cat 2>/dev/null || true); fi
 
 # FAST PATH (2026-09-27): this also runs as a PreToolUse hook on EVERY Bash call, and sourced the
 # ~40 KB gate library plus two helpers before looking at the command. A PreToolUse payload is a
@@ -71,19 +77,28 @@ gate_check() {
   if [ "${PG_LIB_LOADED:-}" != "1" ]; then
     _ppg_say "NOT EVALUATED — the gate library is missing beside this hook"; return 2
   fi
-  if ! looks_native; then
+  if [ "$CHECK_STDIN" -eq 0 ]; then
     INPUT="$(dry_run_input)" || { _ppg_say "NOT EVALUATED — no git repository with a commit here"; return 2; }
+  elif ! looks_native; then
+    _ppg_say "NOT EVALUATED — stdin holds no ref line"; return 2
+  elif ! git -C "$(pg_repo_root 2>/dev/null)" rev-parse --git-dir >/dev/null 2>&1; then
+    _ppg_say "NOT EVALUATED — no git repository here"; return 2
   fi
-  local _dangling
+  local _dangling _nohook=0 _rc
   if _dangling="$(pg_dangling_hooks_path)"; then
     _ppg_say "core.hooksPath (${_dangling%% *} config) is ${_dangling#* }, which does not exist: git would run no hook for this push"
+    _nohook=1
     if [ "${_dangling%% *}" = worktree ]; then
       _ppg_say "BLOCKED — fix: git config --worktree --unset core.hooksPath"; return 1
     fi
   fi
   pg_is_agent_env || _ppg_say "note: a human push is exempt; this is the verdict an agent push gets"
   ! pg_allow_adhoc || _ppg_say "note: ZUVO_ALLOW_ADHOC=1 is set, so a real push would skip this verdict"
-  gate_native
+  gate_native; _rc=$?
+  if [ "$_rc" -eq 0 ] && [ "$_nohook" -eq 1 ]; then
+    _ppg_say "NOT EVALUATED — a real push runs no gate at all, so this is not a pass"; return 2
+  fi
+  return "$_rc"
 }
 
 # ---- mode 1: git-native canonical-range gate -------------------------------
@@ -106,6 +121,10 @@ gate_native() {
 
   while read -r lref lsha _ rsha; do
     [ -n "${lref:-}" ] || continue
+    # The dry run skips nothing silently: a line it cannot judge means no pass.
+    if [ "$CHECK" -eq 1 ] && { [ -z "${lsha:-}" ] || [ -z "${rsha:-}" ] || [[ "$lsha" == *[!0-9a-f]* ]]; }; then
+      _ppg_say "${lref}: not a ref line, not judged"; unknown=1; continue
+    fi
     case "$lsha" in *[!0-9a-f]*) continue ;; esac      # non-hex local sha → skip
     [ -z "${lsha//0/}" ] && continue                   # all-zero local sha = deleted ref → skip
 
@@ -122,7 +141,7 @@ gate_native() {
            # exclude the root commit's payload).
            base="$(git -C "$root" merge-base "$lsha" "$db" 2>/dev/null)"
            [ -n "$base" ] || base="$(git -C "$root" hash-object -t tree /dev/null 2>/dev/null)"
-           [ -n "$base" ] || { _ppg_say "${lref}: no base to compare with"; continue; }
+           [ -n "$base" ] || { _ppg_say "${lref}: no base to compare with"; unknown=1; continue; }
            range="$base..$lsha" ;;
       esac
     else

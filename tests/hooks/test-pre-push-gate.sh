@@ -209,4 +209,33 @@ out="$(cd "$TMP/norepo" && env ZUVO_AGENT=1 GIT_CEILING_DIRECTORIES="$TMP" bash 
 out="$(cd "$CK" && ZUVO_AGENT=1 PG_REPO_ROOT="$CK" bash "$GATE" origin "$TMP/ck.git" </dev/null 2>&1)"; rc=$?
 [ "$rc" -eq 0 ] && [ -z "$out" ] && pass "(c9) git-native with nothing to push stays silent exit 0" || bad "(c9) rc=$rc out=$out"
 
+# (d) exit 0 only ever means "evaluated and would pass".
+line="refs/heads/x $(git -C "$CK" rev-parse HEAD) refs/heads/x $ZEROS"
+out="$(cd "$TMP/norepo" && printf '%s\n' "$line" | env ZUVO_AGENT=1 GIT_CEILING_DIRECTORIES="$TMP" bash "$GATE" --check --stdin 2>&1)"; rc=$?
+[ "$rc" -eq 2 ] && pass "(d1) ref lines outside a repository: exit 2" || bad "(d1) rc=$rc out=$out"
+
+git -C "$CK" checkout -q -b dangling main; echo t > "$CK/t.sh"; git -C "$CK" add -A; git -C "$CK" commit -qm t
+git -C "$CK" config --local core.hooksPath .nohooks
+check
+[ "$rc" -eq 2 ] && says "runs no gate" && pass "(d2) repo-wide dangling hooksPath: never exit 0" || bad "(d2) rc=$rc out=$out"
+git -C "$CK" config --local --unset core.hooksPath
+
+# (d3) two refs, one passing and one with no base to compare with (no remotes, orphan, no empty tree).
+NR="$TMP/nr"; git init -q -b main "$NR"; git -C "$NR" config user.email t@t; git -C "$NR" config user.name t
+git -C "$NR" config commit.gpgsign false
+echo b > "$NR/b.txt"; git -C "$NR" add -A; git -C "$NR" commit -qm base
+git -C "$NR" checkout -q -b small; echo s > "$NR/s.sh"; git -C "$NR" add -A; git -C "$NR" commit -qm s; SM=$(git -C "$NR" rev-parse HEAD)
+git -C "$NR" checkout -q --orphan lone; git -C "$NR" commit -qm lone; LONE=$(git -C "$NR" rev-parse HEAD)
+mkdir -p "$TMP/nobase-bin"
+printf '#!/bin/sh\nfor a in "$@"; do [ "$a" = hash-object ] && exit 1; done\nexec %s "$@"\n' "$(command -v git)" > "$TMP/nobase-bin/git"
+chmod +x "$TMP/nobase-bin/git"
+out="$(cd "$NR" && printf 'refs/heads/small %s refs/heads/small %s\nrefs/heads/lone %s refs/heads/lone %s\n' "$SM" "$ZEROS" "$LONE" "$ZEROS" \
+  | env PATH="$TMP/nobase-bin:$PATH" ZUVO_AGENT=1 PG_REPO_ROOT="$NR" bash "$GATE" --check --stdin 2>&1)"; rc=$?
+[ "$rc" -eq 2 ] && says "no base to compare with" && pass "(d3) a ref with no base is not hidden by a passing one" || bad "(d3) rc=$rc out=$out"
+
+out="$(cd "$CK" && env ZUVO_AGENT=1 PG_REPO_ROOT="$CK" timeout 10 bash "$GATE" --check 2>&1 < <(sleep 20))"; rc=$?
+[ "$rc" -ne 124 ] && pass "(d4) --check does not wait on an open idle stdin" || bad "(d4) hung on stdin (rc 124)"
+out="$(cd "$CK" && env ZUVO_AGENT=1 PG_REPO_ROOT="$CK" bash "$GATE" --check some-url </dev/null 2>&1)"
+! says "pre-push dry run" && pass "(d5) --check with git's second argument is not a dry run" || bad "(d5) out=$out"
+
 if [ "$fail" -eq 0 ]; then echo "ALL PASS"; else echo "SOME FAILED"; exit 1; fi
