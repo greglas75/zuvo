@@ -209,5 +209,68 @@ else
   bad "(4b) rc=$HW_RC output: $(printf '%s' "$HW" | tr '\n' '|')"
 fi
 
+# Cases 5-8 each start a fresh branch off main.
+fresh_branch() { git -C "$R" checkout -q -f -b "$1" main || die "branch $1"; rm -rf "$REVIEWS"; }
+commit_all() { git -C "$R" add -A && git -C "$R" commit -qm "$1" || die "commit $1"; }
+art_path() { printf '%s/%s..%s-%s.md' "$REVIEWS" "$(printf '%.7s' "$BASE")" "$(git -C "$R" rev-parse --short=7 HEAD)" "$1"; }
+
+# (5) Bug: files: from the net diff misses a file one commit edits and a later one reverts; the push
+# gate counts every file an un-pushed commit touches, so it refused the push the artifact was for.
+git -C "$R" update-ref refs/remotes/origin/main main || die "remote ref"
+fresh_branch revert
+cp "$R/a.txt" "$TMP/a.orig"
+echo "touched" >> "$R/a.txt"; echo "a third module" > "$R/three.sh"; commit_all edit
+cp "$TMP/a.orig" "$R/a.txt"; commit_all revert
+driver zuvo/proofs/revert.txt "mock-a mock-b" --multi || die "revert driver run failed"
+wra --slug revert --proof zuvo/proofs/revert.txt
+ART="$(art_path revert)"
+if [ "$RC" = 0 ] && grep -qx 'files: a.txt, three.sh' "$ART"; then
+  pass "(5a) a file edited and then reverted inside the range is listed"
+else
+  bad "(5a) rc=$RC files: $(grep '^files:' "$ART" 2>/dev/null) output: $(printf '%s' "$OUT" | tr '\n' '|')"
+fi
+UNC="$(cd "$R" && bash "$PUF" "@unpushed..HEAD" 2>&1)"; UNC_RC=$?
+if [ "$UNC_RC" = 0 ] && [ -z "$UNC" ]; then
+  pass "(5b) the gate's un-pushed file set is fully covered by that artifact"
+else
+  bad "(5b) rc=$UNC_RC uncovered: $(printf '%s' "$UNC" | tr '\n' '|')"
+fi
+
+# (6) Bug: a changed binary no reviewer ever saw was listed as reviewed.
+fresh_branch binary
+printf 'PNG\000\001\002' > "$R/logo.png"; echo "a fourth module" > "$R/four.sh"; commit_all binary
+driver zuvo/proofs/binary.txt "mock-a mock-b" --multi || die "binary driver run failed"
+wra --slug binary --proof zuvo/proofs/binary.txt
+refused_none "(6) a changed binary file is refused, by name" "logo.png"
+
+# (7) Bug: a new path with the content of a file the range removes passed although no lane saw it.
+fresh_branch moved
+git -C "$R" mv a.txt moved.sh || die "mv"; echo "a fifth module" > "$R/five.sh"; commit_all move
+driver zuvo/proofs/moved.txt "mock-a mock-b" --multi || die "move driver run failed"
+wra --slug moved --proof zuvo/proofs/moved.txt
+refused_none "(7a) a file that matches one deleted in the range needs its own review" "moved.sh"
+git -C "$R" diff --no-renames main HEAD > "$TMP/moved.patch" || die "patch"
+( cd "$R" && PATH="$BIN:$PATH" ZUVO_ADVERSARIAL_TEST_HARNESS=1 ZUVO_REVIEW_TEST_PROVIDERS="mock-a mock-b" \
+    bash "$ADV" --mode code --multi --artifact zuvo/proofs/moved-full.txt < "$TMP/moved.patch" >/dev/null 2>"$TMP/adv.err" ) || die "stdin driver run failed"
+wra --slug moved --proof zuvo/proofs/moved-full.txt
+if [ "$RC" = 0 ]; then
+  pass "(7b) reviewing the move as delete+add, as the refusal says, is accepted"
+else
+  bad "(7b) rc=$RC: $(printf '%s' "$OUT" | tr '\n' '|')"
+fi
+
+# (8) Bug: from a linked worktree without memory/, the artifact went into the main checkout.
+git -C "$R" checkout -q -f feat || die "checkout feat"
+mkdir -p "$R/memory/reviews" || die "main reviews"
+WT="$TMP/wt"
+git -C "$R" worktree add -q "$WT" revert || die "worktree add"
+mkdir -p "$WT/zuvo/proofs" && cp "$R/zuvo/proofs/revert.txt" "$WT/zuvo/proofs/" || die "worktree proof"
+OUT="$(cd "$WT" && bash "$WRA" --base main --head HEAD --slug wt --proof zuvo/proofs/revert.txt 2>&1)"; RC=$?
+if [ "$RC" = 0 ] && ls "$WT"/memory/reviews/*-wt.md >/dev/null 2>&1 && ! ls "$R"/memory/reviews/*-wt.md >/dev/null 2>&1; then
+  pass "(8) in a linked worktree the artifact lands in the worktree's own memory/reviews/"
+else
+  bad "(8) rc=$RC: $(printf '%s' "$OUT" | tr '\n' '|')"
+fi
+
 if [ "$fail" = 0 ]; then echo "ALL PASS"; exit 0; fi
 echo "SOME FAILED"; exit 1

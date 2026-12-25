@@ -20,11 +20,10 @@ memory/reviews/<base7>..<head7>-<slug>.md
 - `<head7>` — short (7-char) SHA of `HEAD` at completion (range end)
 - `<slug>`  — kebab-case feature / scope slug
 
-**Where `memory/reviews/` is.** The checkout's own, when it has a `memory/` directory. A linked
-worktree WITHOUT `memory/` (a repo that keeps `memory/` in the main checkout only, as
-tgm-survey-platform's rules require) writes into the MAIN checkout's `memory/reviews/` — never create
-`memory/` in such a worktree, and no symlink is needed. The pipeline gate reads the same place: its
-own `memory/reviews/` when that exists, else the main checkout's (`pg_reviews_dir`). The proof file
+**Where `memory/reviews/` is.** The checkout's own — also in a linked worktree that keeps no other
+`memory/` content; the script creates the directory (keep it git-ignored). The pipeline gate reads a
+checkout's own `memory/reviews/` when that exists, else the main checkout's (`pg_reviews_dir`), so once a
+worktree has its own, artifacts kept only in the main checkout no longer count there. The proof file
 stays in the worktree's own `zuvo/proofs/`, where the gate resolves it.
 
 ## Writing the artifact (REQUIRED — run the script, NEVER write the file by hand)
@@ -36,10 +35,10 @@ stays in the worktree's own `zuvo/proofs/`, where the gate resolves it.
 
 The script is the only writer. It computes everything the gate reads: the range
 (`merge-base(<BASE>, <head>)..<head>`, full SHAs in `range:`, the 7-char forms in the file name),
-`files:` (`git diff --name-only` over the range, comma-separated), the `adversarial:` header and a
-`generator: write-review-artifact.sh <n>` stamp. It lands in the checkout's `memory/reviews/`, or the main
-checkout's when a linked worktree has no `memory/` (never create `memory/` in such a worktree — the script
-follows the gate's `pg_reviews_dir`), then lints itself with `review-artifact-sync.sh --check` and archives the pair.
+`files:` (every path a commit of the range touches, plus the net diff; renames as delete+add — the push gate
+counts a file one commit edits and a later one reverts), the `adversarial:` header and a
+`generator: write-review-artifact.sh <n>` stamp. It lands in the checkout's own `memory/reviews/`, then lints
+itself with `review-artifact-sync.sh --check` and archives the pair.
 
 **It refuses (exit 1, nothing written) unless** every cited proof:
 - is repo-relative, exists, and is a record `adversarial-review.sh` wrote — the full header (`artifact_kind`,
@@ -50,8 +49,10 @@ follows the gate's `pg_reviews_dir`), then lints itself with `review-artifact-sy
   (`--allow-single-provider` accepts one provider only when the driver itself wrote a `single_provider_note=`);
 - is not a blind-audit record and is not truncated (the gate refuses both too);
 - covers the head's content: every file of the range has, at head, a blob listed in a proof's `reviewed_blob=` lines —
-  the driver rebuilds these from the patch it actually sent to the providers (deleted, binary, submodule, empty and
-  content-unchanged files need none). A file edited after the review, or left out of the reviewed diff, is refused:
+  the driver rebuilds these from the patch it actually sent to the providers (deleted, submodule, empty and
+  content-unchanged files need none). A changed binary is refused: no reviewer can see it. A renamed or copied file
+  needs its content reviewed too — git's rename form carries none, so pipe `git diff --no-renames <base> <head>` into
+  the driver. A file edited after the review, or left out of the reviewed diff, is refused:
   re-run `adversarial-review.sh --diff <base> --artifact <proof>` on the current head. The id is per file, so it
   cannot prove every earlier hunk of a file was shown: review from the range's base, not from the last commit.
 

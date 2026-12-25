@@ -848,8 +848,8 @@ Record the doc paths for the `### Documentation` line in the BUILD COMPLETE bloc
 ### 4.8b Content-keyed review artifact (REQUIRED — on success only)
 
 After verify + acceptance proofs pass (and ONLY then), write the content-keyed review
-artifact `memory/reviews/<base7>..<head7>-<slug>.md` (in a linked worktree with no `memory/`, the main
-checkout's — `review-artifact.md` → Path; never create `memory/` there) carrying the machine-readable
+artifact `memory/reviews/<base7>..<head7>-<slug>.md` (in the checkout you work in, also a linked
+worktree — `review-artifact.md` → Path) carrying the machine-readable
 `range:` / `files:` / **`adversarial:`** header per `../../shared/includes/review-artifact.md`. Write it by RUNNING `~/.zuvo/write-review-artifact.sh --base <BUILD_BASE> --head HEAD --slug <slug> --proof <proof> --verdict <V>` (`../../shared/includes/review-artifact.md` → "Writing the artifact"). **Never hand-write it** (Write/Edit tool, heredoc, `printf >`): the script computes the range, `files:` and the proof binding itself and refuses without a real two-provider driver proof, which a typed file would fake. If it refuses, fix the cause it names (re-run the review or the adversarial pass); never work around it.
 Compute the range base as the `BUILD_BASE` SHA printed in 3.1 (HEAD before the first edit), range `<BUILD_BASE>..HEAD`, never `merge-base HEAD <default-branch>`: on the default branch (or any branch already at the default tip) that merge-base is HEAD itself and the range is empty (four live-test runs each had to invent a base). In a repo with no commit before the build, `BUILD_BASE` is the empty-tree hash and there is no range: skip the artifact and print `[ARTIFACT] n/a (no base commit)`. The artifact is written only after 4.6 committed the implementation; if it did not (the user declined, `--auto-commit` absent on an interactive host), print `[ARTIFACT] n/a (implementation not committed)` rather than a range that does not contain it. The script computes `files:` itself; pass as `--proof` the
 `zuvo/proofs/build-<slug>-adversarial.txt` you saved with `--artifact` in Phase 4.4 — the

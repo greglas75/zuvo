@@ -27,7 +27,8 @@
 #                   (a `single_provider_note=` line). Without it two distinct providers are required.
 #
 # Computed here, never taken from the caller: the full range and the base7/head7 of the file name,
-# `files:` (git diff --name-only over the range, renames as delete+add, comma-separated), the
+# `files:` (every path a commit of the range touches plus the net diff, renames as delete+add,
+# comma-separated), the
 # `adversarial:` header, and a `generator:` stamp. Refused (exit 1, nothing written) unless:
 #   - every proof is repo-relative, exists, and is a record the driver wrote: the full header
 #     (artifact_kind, created_at, status, mode, providers_used, provider_count, input_truncated,
@@ -35,7 +36,8 @@
 #   - the proofs hold REVIEW BY: lines from at least 2 distinct providers, each named in that
 #     record's providers_used (REVIEW BY: lines in a review's BODY count for nothing here);
 #   - the proofs cover the head's content: every file of the range has, at head, a blob listed in a proof's
-#     reviewed_blob= (deleted, binary, submodule, empty and content-unchanged files need none);
+#     reviewed_blob= (deleted, submodule, empty and content-unchanged files need none; a changed binary
+#     is refused);
 #   - the push gate's own proof verdict accepts the artifact, and `review-artifact-sync.sh --check`
 #     passes on it after it is written.
 # The artifact and its proofs are then archived (review-artifact-sync.sh --archive). Prints
@@ -65,7 +67,7 @@ for _wra_c in "$_wra_dir/pipeline-gate-lib.sh" "$_wra_dir/lib/pipeline-gate-lib.
   fi
 done
 if [ "${PG_LIB_LOADED:-}" != 1 ] || ! command -v path_contained >/dev/null 2>&1 \
-   || ! command -v pg_artifact_proof_verdict >/dev/null 2>&1 || ! command -v pg_reviews_dir >/dev/null 2>&1 \
+   || ! command -v pg_artifact_proof_verdict >/dev/null 2>&1 \
    || ! command -v _pgl_clean >/dev/null 2>&1; then
   echo "write-review-artifact: pipeline-gate-lib.sh (with path-contain.sh) not found beside this script or in ~/.claude/hooks/lib; reinstall zuvo" >&2
   exit 2
@@ -125,7 +127,24 @@ BASE7="${BASE_SHA:0:7}"; HEAD7="${HEAD_SHA:0:7}"   # exactly 7, whatever core.ab
 STEM="${BASE7}..${HEAD7}-${SLUG}"
 
 # ── files: the range's changed paths, one per line ──
-FILES_NL=""; FILES_CSV=""
+# files: what the push gate counts is every path an un-pushed COMMIT touches, not the net diff — a file
+# edited and later reverted is still demanded (hooks/lib/pipeline-gate-lib.sh pg_changed_production).
+# Mirrored here as a superset: each non-merge commit's paths, each merge's `-c` paths, and the net diff,
+# all with renames as delete+add.
+range_paths() {
+  local m merges
+  git -C "$ROOT" -c core.quotePath=false -c log.showSignature=false log --no-merges --no-renames \
+    --format= --name-only -z "$BASE_SHA..$HEAD_SHA" || return 1
+  merges="$(git -C "$ROOT" rev-list --merges "$BASE_SHA..$HEAD_SHA")" || return 1
+  for m in $merges; do
+    git -C "$ROOT" -c core.quotePath=false -c log.showSignature=false log -1 --format= --name-only -z -c "$m" || return 1
+  done
+  git -C "$ROOT" -c core.quotePath=false diff --name-only -z --no-renames "$BASE_SHA" "$HEAD_SHA"
+}
+LIST="$(mktemp)" || { echo "write-review-artifact: mktemp failed" >&2; exit 2; }
+trap 'rm -f "$LIST"' EXIT
+range_paths > "$LIST" 2>/dev/null || { echo "write-review-artifact: git could not list the files of ${BASE7}..${HEAD7}" >&2; exit 2; }
+FILES_NL=""
 while IFS= read -r -d '' _f; do
   [ -n "$_f" ] || continue
   # `files:` is comma-separated, one line, trimmed: a path the format cannot express can never be
@@ -134,9 +153,12 @@ while IFS= read -r -d '' _f; do
     *,*|*$'\n'*|' '*|*' '|*$'\t'*) refuse "'$_f' cannot be expressed in the comma-separated files: header, so the artifact could never cover it — rename it" ;;
   esac
   FILES_NL="$FILES_NL$_f"$'\n'
-  FILES_CSV="${FILES_CSV:+$FILES_CSV, }$_f"
-done < <(git -C "$ROOT" -c core.quotePath=false diff --name-only -z --no-renames "$BASE_SHA" "$HEAD_SHA" 2>/dev/null)
-[ -n "$FILES_CSV" ] || refuse "no changed files in ${BASE7}..${HEAD7}"
+done < "$LIST"
+rm -f "$LIST"
+FILES_NL="$(printf '%s' "$FILES_NL" | LC_ALL=C sort -u)"
+[ -n "$FILES_NL" ] || refuse "no changed files in ${BASE7}..${HEAD7}"
+FILES_CSV=""
+while IFS= read -r _f; do FILES_CSV="${FILES_CSV:+$FILES_CSV, }$_f"; done <<<"$FILES_NL"
 
 # ── proofs ──
 # One awk pass over the proof, header-scoped: a REVIEW BY: line counts only inside a driver record
@@ -235,12 +257,12 @@ done
 # ── freshness: the proofs must have reviewed what the head now holds ──
 # The driver records reviewed_blob=<oid> for the content of each file it actually sent to the providers
 # (rebuilt from the reviewed patch, never read from HEAD). A file of the range is current when its blob at
-# head is one of them. Nothing else needs a review: a deleted file, a binary or submodule entry, an empty
-# file, or content that already existed at the base (pure rename, mode change).
+# head is one of them. Nothing else needs a review: a file absent at head, a submodule entry, an empty
+# file, or a path whose content at head is what it held at the base (mode change, edit then revert).
+# A changed binary has no reviewable patch and a renamed or copied file has none either when git sends
+# it as a rename: both are refused.
 BLOBS_U="$(printf '%s' "$BLOBS" | sort -u | awk 'NF')"
 [ -n "$BLOBS_U" ] || refuse "the proof records no reviewed_blob= — it cannot be tied to the head's content. Run adversarial-review.sh --diff <base> --artifact <proof> on the committed range (a truncated or partly omitted input records none)"
-# Blob ids of files this range removes or renames: the source a pure rename's content may come from.
-MOVED_OIDS="$(git -C "$ROOT" diff --raw --no-abbrev --no-renames --diff-filter=D "$BASE_SHA" "$HEAD_SHA" | awk '{ print $3 }')"
 EMPTY_OID="$(git -C "$ROOT" hash-object -t blob --stdin </dev/null)"
 STALE=""
 while IFS= read -r _f; do
@@ -252,9 +274,9 @@ while IFS= read -r _f; do
   [ "$_oid" != "$EMPTY_OID" ] || continue
   grep -qxF -- "$_oid" <<<"$BLOBS_U" && continue
   [ "$(git -C "$ROOT" rev-parse -q --verify "$BASE_SHA:$_f" 2>/dev/null)" != "$_oid" ] || continue   # mode change
-  grep -qxF -- "$_oid" <<<"$MOVED_OIDS" && continue
-  _num="$(git -C "$ROOT" --literal-pathspecs diff --numstat --no-renames "$BASE_SHA" "$HEAD_SHA" -- "$_f")"
-  case "$_num" in "-"*) continue ;; esac
+  case "$(git -C "$ROOT" --literal-pathspecs diff --numstat --no-renames "$BASE_SHA" "$HEAD_SHA" -- "$_f")" in
+    "-"*) _f="$_f (binary: no reviewer can see it)" ;;
+  esac
   STALE="$STALE$_f"$'\n'
 done <<<"$FILES_NL"
 if [ -n "$(printf '%s' "$STALE" | awk 'NF')" ]; then
@@ -263,11 +285,13 @@ if [ -n "$(printf '%s' "$STALE" | awk 'NF')" ]; then
   printf '%s' "$STALE" | awk 'NF' | head -10 | sed 's/^/  /' >&2
   [ "$_n" -le 10 ] || echo "  ... and $((_n - 10)) more" >&2
   echo "Re-run adversarial-review.sh --artifact <proof> on the current head, then run this script again." >&2
+  echo "A renamed or copied file: send it as delete+add — git diff --no-renames $BASE7 $HEAD7 | adversarial-review.sh ... --artifact <proof>" >&2
   exit 1
 fi
 
 # ── write: temp file beside the target (no .md suffix, so no gate reads it), gate verdict, move ──
-REVIEWS="$(pg_reviews_dir "$ROOT")"
+# This checkout's own directory, also in a linked worktree without memory/: the gate reads it from there.
+REVIEWS="$ROOT/memory/reviews"
 mkdir -p "$REVIEWS" 2>/dev/null || { echo "write-review-artifact: cannot create $REVIEWS" >&2; exit 2; }
 ART="$REVIEWS/$STEM.md"
 TMP="$REVIEWS/.$STEM.md.tmp.$$"
