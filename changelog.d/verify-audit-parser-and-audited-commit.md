@@ -11,4 +11,7 @@
   must resolve.
 - When the report's metadata names the audited commit (`Audited commit:`, a `Commit` row, `range: a..b`),
   citations and `Verified-against` are checked there instead of against whatever the checkout has out. If HEAD
-  already contains that commit, the cited file must be unchanged since.
+  already contains that commit, the cited file must be unchanged since. A commit that no branch or tag
+  contains, or a tree described as dirty, falls back to the checkout.
+- A heading such as `### CQ8: no timeout on outbound call` is a finding. It is a score only with a verdict
+  (`CQ8=1`, `CQ8 PASS`), without a title, or as a scorecard range (`Q1–Q25 evaluation`).

@@ -316,12 +316,12 @@ out=$(hybrid F1 "- F1 high-level design was fixed earlier" after); rc=$?
   && pass "a compound word after the id (high-level) is prose, not a severity marker" \
   || bad "'high-level' read as a marker: rc=$rc $(echo "$out" | tail -3)"
 
-# A bullet under a SCORING header (CQ3, dropped as a non-finding) is not swallowed with it.
-printf '# Review — probe\n\n### CQ3 validation scores\n- F2 [x] uncited finding under a score header\nVerified-against: %s\n\n### F1 · HIGH · cited\n- `.github/workflows/ci.yml:2`\nVerified-against: %s\n' "$SHA" "$SHA" > "$PROBE"
+# A bullet under a SCORING header (CQ1-CQ40, dropped as a non-finding) is not swallowed with it.
+printf '# Review — probe\n\n### CQ1-CQ40 validation scores\n- F2 [x] uncited finding under a score header\nVerified-against: %s\n\n### F1 · HIGH · cited\n- `.github/workflows/ci.yml:2`\nVerified-against: %s\n' "$SHA" "$SHA" > "$PROBE"
 out=$( cd "$TMP" && python3 "$BIN" "$PROBE" 2>&1 ); rc=$?
 [ "$rc" -eq 2 ] && grep -qF "[F2] no file:line citation" <<< "$out" \
   && pass "a bullet under a non-finding header is verified, not dropped with that header" \
-  || bad "bullet under CQ3 dropped unverified: rc=$rc $(echo "$out" | tail -3)"
+  || bad "bullet under CQ1-CQ40 dropped unverified: rc=$rc $(echo "$out" | tail -3)"
 
 # ── 24. citations next to links and dashes are still citations ──
 for cite in "[run](https://ci.example/1),scripts/zuvo-home/poll-cost:1" \
@@ -708,6 +708,58 @@ EOF
   uncited "${probe%%|*}" "a finding named after a gate is verified: '${probe#*|}'"
 done
 
+# A heading is a score only with an explicit score, bare gate ids, or a range from gate 1 (a scorecard title).
+for probe in "CQ8|### CQ8: no timeout on outbound call" "Q7|### Q7 — asserts nothing" "CQ8|**CQ8: no timeout on outbound call**" \
+             "CQ8|### CQ8: fail-open guard" "CQ3/CQ4|### CQ3/CQ4 untyped boundary" "CQ3=0(src/auth.ts:41)|### CQ3=0(src/auth.ts:41) [MUST-FIX] token" \
+             "CQ3=0(src/auth.ts:41)|- CQ3=0(src/auth.ts:41) [MUST-FIX] token" "CQ3=0(app/(a)/x.ts:41)|CQ3=0(app/(a)/x.ts:41) [MUST-FIX] token"; do
+  verify <<EOF
+### R-1 [MUST-FIX] first
+$GOOD
+
+${probe#*|}
+EOF
+  [ "$rc" -eq 2 ] && grep -qF "[${probe%%|*}] " <<< "$out" && pass "verified, not read as a score: '${probe#*|}'" \
+    || bad "read as a score: '${probe#*|}' rc=$rc $(tail -4 <<< "$out")"
+done
+for head in "### CQ8" "### CQ8=1 timeouts set" "### Q21: N/A for this scope" "**CQ8 PASS**" "## Q1–Q25 test-file evaluation"; do
+  verify <<EOF
+### R-1 [MUST-FIX] first
+$GOOD
+$head
+EOF
+  accepted 1 "a score heading: '$head'"
+done
+verify <<EOF
+### R-1 [MUST-FIX] first
+- CQ8=0
+  File: \`scripts/zuvo-home/poll-cost:3\`
+  Verified-against: 0000000
+EOF
+[ "$rc" -eq 2 ] && grep -qF "[R-1] Verified-against: 0000000 does not match" <<< "$out" \
+  && pass "a score item does not cut off the File: line and stamp after it" || bad "score item closed its finding: rc=$rc $(tail -12 <<< "$out")"
+verify <<EOF
+- R-1 [MUST-FIX] uncited
+**Gates**
+- CQ8=0
+  see \`scripts/zuvo-home/poll-cost:3\`
+EOF
+uncited R-1 "a score's own evidence does not back the finding above it"
+verify <<EOF
+### CQ8:TIMEOUT no timeout
+$GOOD
+- CQ8:RETRY no retry
+EOF
+uncited "CQ8:RETRY" "ids that differ in their suffix are different findings"
+verify <<EOF
+### R-1 [MUST-FIX] first
+$GOOD
+\`\`\`
+### R-2 — fenced, untagged
+\`\`\`
+EOF
+accepted 1 "an untagged header in a fence is not a finding"
+grep -q "^NOTE: .*R-2 — fenced" <<< "$out" && pass "... and it is reported" || bad "fenced header dropped silently: $out"
+
 # Header shapes that used to parse to nothing, so the report passed with zero findings checked.
 for head in "- **R-1 [MUST-FIX]** uncited" "### **R-1** [MUST-FIX] uncited" "R-1 [MUST-FIX, FIXED] uncited"; do
   verify <<EOF
@@ -788,6 +840,39 @@ audited "Audited commit: $BASE" src/fixed.py:1 "${BASE:0:7}"
 unresolved "changed since audited commit" "a finding in a file HEAD has changed since must be re-read"
 audited "Audited commit: $BASE" src/fixed.py:4
 unresolved "src/fixed.py:4 out of range" "without a stamp the citation must still resolve in the checkout"
+g checkout -q -b linked && ln -s same.py "$AU/src/link.py" && g add src && g commit -qm link || exit 1
+LINKED=$(g rev-parse HEAD)
+g checkout -q --detach && printf 'a\nb\n' > "$AU/src/orphan.py" && g add src && g commit -qm orphan || exit 1
+ORPHAN=$(g rev-parse HEAD)
+g checkout -q main
+audited "Audited commit: $OTHER" src/branch.py:2
+grep -qF "checked at ${OTHER:0:7}, a commit HEAD does not contain" <<< "$out" \
+  && pass "a check outside HEAD's history is announced" || bad "silent check outside HEAD's history: $out"
+audited "Audited commit: $LINKED" src/link.py:2
+accepted 1 "a symlink is read through, inside the audited tree"
+audited "Audited commit: $LINKED" src/link.py:3
+unresolved "src/link.py:3 out of range (file has 2 lines" "a symlink's target decides the line count"
+audited "Audited commit: $ORPHAN" src/orphan.py:2
+unresolved "file does not exist: src/orphan.py" "a commit no branch or tag contains is not an audited commit"
+grep -q "WARN: .*no branch or tag" <<< "$out" && pass "the unreachable commit is reported" || bad "no WARN for an orphan: $out"
+g tag audited-tag "$ORPHAN"
+audited "Audited commit: $ORPHAN" src/orphan.py:2
+accepted 1 "a tag makes the audited commit reachable"
+for meta in "Audited commit: $(tr a-f A-F <<< "$OTHER")" "- Range: ${BASE:0:7}..${OTHER:0:7}" "| Range | \`${BASE:0:7}..${OTHER:0:7}\` |" \
+            "Audited commit: $OTHER
+Working tree: clean, no uncommitted changes"; do
+  audited "$meta" src/branch.py:2
+  accepted 1 "audited commit read from '$meta'"
+done
+for state in "Working tree: dirty" "| Status | 3 uncommitted files |"; do
+  audited "Audited commit: $OTHER
+$state" src/branch.py:2
+  unresolved "file does not exist: src/branch.py" "a dirty tree stated on its own line: '$state'"
+done
+printf 'a\nb\n' > "$AU/src/target.py"; ln -s target.py "$AU/src/moved.py"; g add src && g commit -qm target || exit 1
+LINKBASE=$(g rev-parse HEAD); printf 'fixed\n' > "$AU/src/target.py"; g add src && g commit -qm retarget || exit 1
+audited "Audited commit: $LINKBASE" src/moved.py:1 "${LINKBASE:0:7}"
+unresolved "changed since audited commit" "a change behind a symlink is a change"
 
 echo
 [ "$fail" -eq 0 ] && { echo "ALL PASS"; exit 0; }
