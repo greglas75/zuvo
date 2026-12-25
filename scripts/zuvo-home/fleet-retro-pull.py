@@ -34,16 +34,23 @@ Usage:
   fleet-retro-pull.py --dry-run  # show what would be written, touch nothing
   fleet-retro-pull.py --days 30  # only rollups whose day is within N days (default: all)
 
-Exit: 0 = pulled (or nothing configured, stated out loud); 1 = the collector could not be read.
+The collector's files are cached in ~/.zuvo/cache/fleet-retros/ and only new or changed ones are
+transferred. ZUVO_FLEET_PULL_BUDGET (seconds, default 900) bounds the transfer of one run.
+
+Exit: 0 = pulled (or nothing configured, stated out loud); 1 = the collector could not be read in
+full (the previous output is left as it was).
 """
 import gzip
 import json
 import os
 import re
 import shlex
+import signal
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import zlib
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
@@ -53,7 +60,12 @@ FLEET = os.path.join(ZUVO, "remote", "fleet")
 SELF = os.path.join(ZUVO, "remote", "self")   # --restore-self target; retro-mine reads remote/*/*/
 REMOTE_DATA = "/opt/telemetry-collector/data/codesift"
 SSH_TIMEOUT = 25          # hard wall: an unreachable collector must fail, never hang a cron job
-NOTE_TAG = "retro-pull-note: "   # the remote pipeline's own stderr lines; nothing else there is relayed
+NOTE_TAG = "retro-pull-note: "   # the remote script's own stderr lines; nothing else there is relayed
+CACHE = os.path.join(ZUVO, "cache", "fleet-retros")
+NAME_OK = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\.jsonl\Z")
+BATCH = 16                # files per SSH
+BUDGET = int(os.environ.get("ZUVO_FLEET_PULL_BUDGET") or 900)   # seconds of transfer per run
+DRY = False               # --dry-run: nothing on disk changes, the cache included
 
 
 def collector_ssh():
@@ -87,77 +99,271 @@ def local_anon_id():
     return ""
 
 
-def fetch(vps):
-    """One SSH, whole namespace. Bounded: a hung collector must not wedge the caller."""
-    # gzip ON THE COLLECTOR, not plain cat. This pulls the WHOLE namespace every run, so the wire
-    # cost grows with history while the content barely changes. Measured 2026-10-01 at 79.5 MB,
-    # collector load ~110: a plain transfer took 136 s — past this function's own 100 s wall, so
-    # every run failed and the fleet view silently stopped advancing (the same "181 retros from 14
-    # installs" for a month). Gzipped: 7.1 MB in 13.6 s, byte-identical after decompression, and
-    # the pull then returned 256 retros from 19 installs in 36 s.
-    #
-    # Beware how you measure this: `ssh host 'cat … | wc -c'` runs the pipe REMOTELY and crosses
-    # the network with ~9 bytes. It reports 3 s for a transfer that takes two minutes.
-    #
-    # The remote pipeline must FAIL when reading fails. A pipe's status is its last command's, and
-    # gzip succeeds on any input — even none — so a plain `cat … | gzip` turned a missing data dir or
-    # an unreadable file into an rc-0 "empty namespace" (or a silently partial one): the same
-    # stopped-advancing fleet view, now without even a stderr line. pipefail makes a failed
-    # find/xargs/cat the pipeline's status. Spelled out, each rule keeping what the old glob did or
-    # closing what it got wrong:
-    #   bash -c        ssh runs the command through the remote user's LOGIN shell; under dash
-    #                  `set -o pipefail` is an error, and every pull would fail.
-    #   find -L … ! -name '.*'   the glob's file set: symlinked *.jsonl followed, dotfiles skipped.
-    #   sort -z | xargs          the glob's sorted order, with no ARG_MAX ceiling on the list.
-    #   cat || { [ -e ] … }      a file rotated away between find and cat is gone, not a failed read —
-    #                            judged on cat's own failure (a pre-check would leave the window open
-    #                            between the check and the read) and named on stderr with a
-    #                            NOTE_TAG line (relayed below; a newline in the name cannot forge one),
-    #                            never silent. A failed read of a file that still exists (permissions,
-    #                            I/O) fails the pull, with cat's own error and the file named.
-    #   echo after each file     a file without a final newline would glue its last record onto the
-    #                            next file's first, and the parser would drop both. Always one newline,
-    #                            decided from nothing but the bytes already sent: a second read of the
-    #                            file to check its last byte races a writer appending to it. The
-    #                            parser skips the blank line this leaves after a file that had one.
-    script = (f"set -o pipefail; find -L {shlex.quote(REMOTE_DATA)} -maxdepth 1 -type f -name '*.jsonl' "
-              "! -name '.*' -print0 | sort -z | xargs -0 -r sh -c "
-              "'for f; do cat -- \"$f\" || { if [ -e \"$f\" ]; then "
-              "echo \"unreadable, pull failed: $f\" >&2; exit 1; fi; "
-              f"printf \"%s\\n\" \"{NOTE_TAG}vanished before it was read: "
-              "$(printf %s \"$f\" | tr \"\\n\" \" \")\" >&2; "
-              "continue; }; echo; done' sh | gzip -1 -c")
-    remote = "bash -c " + shlex.quote(script)
-    cmd = ["ssh", "-o", "BatchMode=yes", "-o", f"ConnectTimeout={SSH_TIMEOUT}", vps, remote]
+# What runs on the collector (python3 -c, so nothing is installed there). `list` prints the gzipped
+# JSON [name, size, mtime_ns] of every namespace file; `get` streams one frame per requested name:
+# a JSON header line [name, mtime_ns, length] followed by that many bytes of gzip.
+REMOTE_SCRIPT = r"""
+import gzip, json, os, stat, sys
+data, tag, mode = sys.argv[1:4]
+out = sys.stdout.buffer
+
+def note(msg):
+    sys.stderr.write(tag + "".join(c if c.isprintable() else " " for c in msg) + "\n")
+
+if mode == "list":
+    found = []
+    for n in os.listdir(data):
+        if n.startswith(".") or not n.endswith(".jsonl"):
+            continue
+        try:
+            st = os.stat(os.path.join(data, n))
+        except FileNotFoundError:
+            continue
+        if stat.S_ISREG(st.st_mode):
+            found.append([n, st.st_size, st.st_mtime_ns])
+    out.write(gzip.compress(json.dumps(found).encode()))
+else:
+    failed = 0
+    for n in sys.argv[4:]:
+        try:
+            with open(os.path.join(data, n), "rb") as fh:
+                st = os.fstat(fh.fileno())
+                body = fh.read(st.st_size)
+        except FileNotFoundError:
+            note("vanished before it was read: " + n)
+            out.write(json.dumps([n, None, 0]).encode() + b"\n")
+            continue
+        except OSError as e:
+            sys.stderr.write("unreadable, pull failed: %s: %s\n" % (n, e))
+            failed = 1
+            continue
+        z = gzip.compress(body, 6)
+        out.write(json.dumps([n, st.st_mtime_ns, len(z)]).encode() + b"\n" + z)
+        out.flush()
+    sys.exit(failed)
+"""
+
+
+def _ssh_cmd(vps, *args):
+    # One quoted word per argument: ssh runs the line through the remote user's LOGIN shell, which may
+    # be dash — nothing here needs anything beyond POSIX quoting.
+    remote = " ".join(shlex.quote(a) for a in ("python3", "-c", REMOTE_SCRIPT, REMOTE_DATA, NOTE_TAG) + args)
+    return ["ssh", "-o", "BatchMode=yes", "-o", f"ConnectTimeout={SSH_TIMEOUT}",
+            "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4", vps, remote]
+
+
+def _ssh_failed(vps, rc, stderr):
+    errors = "\n".join(l for l in stderr.decode("utf-8", "replace").splitlines()
+                       if not l.startswith(NOTE_TAG)).strip()
+    print(f"fleet-retro-pull: ssh to {vps} failed (rc={rc}): {errors[-300:]}", file=sys.stderr)
+
+
+def _listing(vps):
+    """{name: (size, mtime_ns)} of the collector's namespace, or None."""
     try:
-        out = subprocess.run(cmd, capture_output=True, timeout=SSH_TIMEOUT * 4)
+        out = subprocess.run(_ssh_cmd(vps, "list"), capture_output=True, timeout=SSH_TIMEOUT * 4)
     except subprocess.TimeoutExpired:
         print(f"fleet-retro-pull: collector {vps} did not answer in {SSH_TIMEOUT * 4}s", file=sys.stderr)
         return None
+    _relay_notes(out.stderr, vps)
     if out.returncode != 0:
-        print(f"fleet-retro-pull: ssh to {vps} failed (rc={out.returncode}): "
-              f"{out.stderr.decode('utf-8', 'replace').strip()[:200]}", file=sys.stderr)
+        _ssh_failed(vps, out.returncode, out.stderr)
         return None
     if not out.stdout:
-        # gzip writes a header and trailer even for empty input, so zero bytes with rc 0 means the
-        # pipeline never produced its output — a fault, not an empty namespace.
+        # an empty namespace still arrives as gzipped "[]" — zero bytes is a fault, not "nothing there"
         print(f"fleet-retro-pull: {vps} returned no payload at all (rc 0) — nothing pulled", file=sys.stderr)
-        _relay_notes(out.stderr, vps)
         return None
     try:
-        payload = gzip.decompress(out.stdout).decode("utf-8", "replace")
-    except (OSError, EOFError, zlib.error) as e:
-        # A truncated or corrupt stream is a transport fault, not data to parse: skip this run.
+        rows = json.loads(gzip.decompress(out.stdout).decode("utf-8"))
+        listed = {str(n): (int(size), int(mtime)) for n, size, mtime in rows}
+    except (OSError, EOFError, zlib.error, ValueError, TypeError) as e:
         # zlib.error is not an OSError: a valid gzip header over a damaged deflate body raises it.
         print(f"fleet-retro-pull: could not decompress the payload from {vps}: {e}", file=sys.stderr)
-        _relay_notes(out.stderr, vps)   # a file skipped mid-pull may be the very cause
         return None
-    _relay_notes(out.stderr, vps)
-    return payload
+    # A name becomes a local path and a word in a remote command: allowlisted, or not used at all.
+    for name in sorted(n for n in listed if not NAME_OK.match(n)):
+        print(f"fleet-retro-pull: {vps}: ignoring file with an unexpected name: {name[:80]!r}", file=sys.stderr)
+        del listed[name]
+    return listed
+
+
+def _kill(proc):
+    try:
+        if hasattr(os, "killpg"):
+            os.killpg(proc.pid, signal.SIGKILL)
+        else:
+            proc.kill()
+    except OSError:
+        pass
+
+
+def _get(vps, names, deadline, keep):
+    """Fetch `names` over one SSH, handing each COMPLETE file to keep(name, mtime_ns, bytes|None, wire_bytes) as
+    it arrives, so a run cut off half way keeps what it got. False = the link is unusable, stop."""
+    wanted = set(names)
+    expired = threading.Event()
+    broken = ""
+    with tempfile.TemporaryFile() as err:
+        proc = subprocess.Popen(_ssh_cmd(vps, "get", *names), stdout=subprocess.PIPE, stderr=err,
+                                start_new_session=True)
+
+        def expire():
+            expired.set()
+            _kill(proc)
+
+        timer = threading.Timer(max(0.0, deadline - time.monotonic()), expire)
+        timer.start()
+        try:
+            while True:
+                head = proc.stdout.readline()
+                if not head:
+                    break
+                try:
+                    name, mtime, length = json.loads(head)
+                    if name not in wanted:
+                        raise ValueError("a file that was not asked for")
+                    body = proc.stdout.read(length)
+                    if len(body) != length:
+                        raise EOFError("stream ended inside a file")
+                    data = None if mtime is None else gzip.decompress(body)
+                    keep(name, None if mtime is None else int(mtime), data, length)
+                except (EOFError, zlib.error, ValueError, TypeError) as e:
+                    broken = str(e)
+                    _kill(proc)
+                    break
+            rc = proc.wait()
+        finally:
+            timer.cancel()
+            if proc.poll() is None:
+                _kill(proc)
+                proc.wait()
+            proc.stdout.close()
+        err.seek(0)
+        stderr = err.read()
+    _relay_notes(stderr, vps)
+    if expired.is_set():
+        print(f"fleet-retro-pull: collector {vps}: time budget spent mid-transfer", file=sys.stderr)
+        return False
+    if rc not in (0, 1) and rc > 0:
+        _ssh_failed(vps, rc, stderr)
+        return False
+    if broken:
+        print(f"fleet-retro-pull: damaged transfer from {vps}: {broken}", file=sys.stderr)
+        return False
+    if rc != 0:
+        _ssh_failed(vps, rc, stderr)    # 1 = the script's own "unreadable": the other batches still come
+    return True
+
+
+def _cached(name, size, mtime):
+    try:
+        st = os.stat(os.path.join(CACHE, name))
+    except OSError:
+        return False
+    return st.st_size == size and st.st_mtime_ns // 1000 == mtime // 1000
+
+
+def _store(name, mtime, data):
+    """Atomic: a cache entry is complete or absent. It carries the collector's mtime, which with the
+    size is what says on the next run that it is still current."""
+    fd, tmp = tempfile.mkstemp(dir=CACHE, prefix=".part-")
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+        os.utime(tmp, ns=(mtime, mtime))
+        os.replace(tmp, os.path.join(CACHE, name))
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+
+
+def _prune(listed):
+    """Drop what the collector no longer has, and temp files a killed run left behind."""
+    for name in os.listdir(CACHE):
+        path = os.path.join(CACHE, name)
+        try:
+            if name.startswith(".part-"):
+                if time.time() - os.path.getmtime(path) > 86400 * 2:
+                    os.remove(path)
+            elif NAME_OK.match(name) and name not in listed:
+                os.remove(path)
+        except OSError:
+            pass
+
+
+def fetch(vps):
+    """The whole namespace as one text, transferring only what changed. None = could not be read.
+
+    The collector keeps one file per day and only the newest ones still grow, so each file is cached
+    under CACHE and fetched again only when its size or mtime differs. Newest first, in batches, each
+    file stored as soon as it is complete: the link is slow enough that the first fill can outlast a
+    run, and the next one continues where it stopped.
+
+    What this must keep true:
+      - a read that fails, FAILS the pull, with the file named: a missing data dir or an unreadable
+        file must never read as an empty or smaller namespace (the fleet view silently stops
+        advancing). A file rotated away after the listing is gone, not failed, and is named.
+      - nothing is returned until EVERY listed file is held locally, so a view built from part of the
+        data never replaces the previous one.
+      - dotfiles are skipped, symlinked *.jsonl followed, files concatenated in name order with one
+        newline after each (a file without a final newline must not glue onto the next).
+      - only the script's NOTE_TAG lines are relayed from the collector's stderr on success; a file
+        name cannot forge one.
+    """
+    deadline = time.monotonic() + BUDGET
+    listed = _listing(vps)
+    if listed is None:
+        return None
+    if not DRY:
+        os.makedirs(CACHE, exist_ok=True)
+        _prune(listed)
+    stale = sorted((n for n in listed if not _cached(n, *listed[n])), reverse=True)
+    held = {}       # --dry-run only: fetched, used for this view, never written
+    arrived = set()
+    wire = [0]
+
+    def keep(name, mtime, data, length):
+        if data is None:                # vanished on the collector
+            listed.pop(name, None)
+            if not DRY and os.path.exists(os.path.join(CACHE, name)):
+                os.remove(os.path.join(CACHE, name))
+            return
+        if DRY:
+            held[name] = data
+        else:
+            _store(name, mtime, data)
+        arrived.add(name)
+        wire[0] += length
+
+    for i in range(0, len(stale), BATCH):
+        if time.monotonic() >= deadline or not _get(vps, stale[i:i + BATCH], deadline, keep):
+            break
+
+    missing = [n for n in stale if n in listed and n not in arrived]
+    if stale:
+        print(f"fleet-retro-pull: fetched {len(arrived)} new or changed file(s), {wire[0]} bytes "
+              f"transferred; {len(listed) - len(arrived) - len(missing)} unchanged")
+    if missing:
+        print(f"fleet-retro-pull: {len(missing)} of {len(listed)} file(s) from {vps} are not held locally "
+              "yet — previous output kept; the next run continues", file=sys.stderr)
+        return None
+
+    parts = []
+    try:
+        for name in sorted(listed):
+            data = held.get(name)
+            if data is None:
+                with open(os.path.join(CACHE, name), "rb") as fh:
+                    data = fh.read()
+            parts.append(data.decode("utf-8", "replace") + "\n")
+    except OSError as e:
+        print(f"fleet-retro-pull: could not read the local cache: {e}", file=sys.stderr)
+        return None
+    return "".join(parts)
 
 
 def _relay_notes(stderr, vps):
-    """The remote pipeline's own tagged notes — a pull can succeed and still have skipped a rotated
+    """The remote script's own tagged notes — a pull can succeed and still have skipped a rotated
     file, and saying so is the point. Only NOTE_TAG lines: ssh banners and host-key notices on the
     same stream are not about the data."""
     for note in stderr.decode("utf-8", "replace").splitlines():
@@ -270,7 +476,8 @@ def local_earliest_day():
 
 
 def main():
-    dry = "--dry-run" in sys.argv
+    global DRY
+    dry = DRY = "--dry-run" in sys.argv
     restore_self = "--restore-self" in sys.argv
     days = None
     if "--days" in sys.argv:
