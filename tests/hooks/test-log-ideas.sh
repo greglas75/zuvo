@@ -24,12 +24,35 @@ for args in "--skill" "--count" "--project" "--count 3 --skill" "--skill build -
 done
 
 echo "=== hardening ==="
-rm -f "$ZUVO_HOME/ideas.log"
+mkdir -p "$ZUVO_HOME"; rm -f "$ZUVO_HOME/ideas.log"
 bash "$LI" --skill "x'; rm -rf /tmp/xx" --count "9a9" >/dev/null 2>&1
 line="$(tail -1 "$ZUVO_HOME/ideas.log")"
 case "$line" in *"rm"*"/"*|*";"*|*"'"*) bad "injection chars survived: $line" ;; *) ok "skill/count sanitized to safe tokens" ;; esac
-bash "$LI" >/dev/null 2>&1 && ok "no args -> exit 0 (best-effort, never fails a skill)" || bad "no-args failed"
-grep -q $'\tunknown\t' "$ZUVO_HOME/ideas.log" && ok "missing --skill defaults to 'unknown'" || bad "missing skill not defaulted"
+echo "=== no receipt for a call that does not show the step ran ==="
+refused() {  # <label> <args…>
+  local label="$1" err rc; shift
+  rm -f "$ZUVO_HOME/ideas.log"
+  err="$(bash "$LI" "$@" 2>&1 >/dev/null)"; rc=$?
+  [ "$rc" -eq 0 ] && [ ! -e "$ZUVO_HOME/ideas.log" ] && case "$err" in *"receipt NOT written"*) true ;; *) false ;; esac \
+    && ok "$label: nothing written, said so, exit 0" || bad "$label: rc=$rc err=[$err]"
+}
+refused "no arguments"
+refused "--count without --skill" --count 2
+refused "unknown flag" --skill build --cuont 2
+refused "--skill with no value" --skill --count 2
+rm -f "$ZUVO_HOME/ideas.log"
+out="$(bash "$LI" --skill build --help 2>&1)"; rc=$?
+[ "$rc" -eq 0 ] && [ ! -e "$ZUVO_HOME/ideas.log" ] && printf '%s' "$out" | grep -q 'Usage:' \
+  && ok "--help after other flags: usage, no receipt" || bad "late --help wrote a receipt: $out"
+
+echo "=== #278: concurrent first writers keep one header and every row ==="
+lost=0
+for round in $(seq 1 40); do
+  d="$TMP/conc$round"
+  for i in 1 2 3 4 5 6 7 8; do ZUVO_HOME="$d" bash "$LI" --project p --skill "c$i" >/dev/null 2>&1 & done; wait
+  [ "$(grep -c '^# DATE' "$d/ideas.log")" -eq 1 ] && [ "$(grep -c '^[0-9]' "$d/ideas.log")" -eq 8 ] || { lost=$round; break; }
+done
+[ "$lost" -eq 0 ] && ok "40 rounds of 8 first writers: one header, 8 rows" || bad "round $lost: $(cat "$TMP/conc$lost/ideas.log")"
 
 echo "=== worktree-safe project resolution ==="
 mkdir -p "$TMP/r"; ( cd "$TMP/r" || exit 1; git init -q; bash "$LI" --skill review >/dev/null 2>&1 )

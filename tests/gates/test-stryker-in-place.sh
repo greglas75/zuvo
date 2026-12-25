@@ -90,6 +90,16 @@ out="$(scope core-ts7)"
   && pass "the TypeScript resolved from @stryker-mutator/core decides, not the project's own 5" \
   || bad "core-ts7: in_place=$(kv "$out" in_place) reason=[$(kv "$out" in_place_reason)]"
 
+# ── 2c. nothing installed yet (a fresh worktree; the farm installs before the run): the declared major ──
+for range in '^7.0.0:true' '^5.6.0:false'; do
+  n="declared-${range%%.*}"; n="${n//^/}"
+  fixture "$n" none || { bad "fixture $n"; continue; }
+  printf '{"name":"t","devDependencies":{"vitest":"^2.0.0","typescript":"%s"}}\n' "${range%:*}" > "$TMP/$n/package.json"
+  out="$(scope "$n")"
+  [ "$(kv "$out" in_place)" = "${range#*:}" ] && pass "typescript ${range%:*} declared, not installed: in_place=${range#*:}" \
+    || bad "typescript ${range%:*} declared: in_place=$(kv "$out" in_place) reason=[$(kv "$out" in_place_reason)]"
+done
+
 # ── 3. the switches: --in-place on a healthy TypeScript keeps its preprocessor; --no-in-place wins ────
 out="$(scope ok-with-api --in-place)"; cfg="$(kv "$out" config_path)"
 [ "$(cfg_key "$cfg" inPlace)" = true ] && [ "$(cfg_key "$cfg" tsconfigFile)" = absent ] && [ "$(kv "$out" in_place_reason)" = "--in-place" ] \

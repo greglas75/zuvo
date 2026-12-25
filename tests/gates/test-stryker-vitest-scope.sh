@@ -421,9 +421,35 @@ G="$TMP/ignored"; mkdir -p "$G/src" && git init -q "$G"
 printf '{"name":"g","devDependencies":{"vitest":"^4"}}\n' > "$G/package.json"; printf 'export const g = 1;\n' > "$G/src/g.ts"
 printf '.stryker-scoped-*\n' > "$G/.gitignore"
 GIT_CONFIG_GLOBAL=/dev/null git -C "$G" add -A && GIT_CONFIG_GLOBAL=/dev/null git -C "$G" -c user.email=t@t -c user.name=t -c commit.gpgsign=false commit -qm init
-(cd "$G" && bash "$STRYKER" --repo "$G" --diff HEAD --whole-files --runner vitest --file src/g.ts >/dev/null 2>"$TMP/ign.err")
-grep -q 'WARNING.*git-ignored' "$TMP/ign.err" && pass "warns when the repo ignores .stryker-scoped-* (rt would not sync the run files)" \
-  || bad "no warning for an ignored .stryker-scoped-*: $(head -c 300 "$TMP/ign.err")"
+# A repo that ignores .stryker-scoped-*: `rt` ships `git ls-files --cached --others --exclude-standard`, so
+# the run files under those names never reach the farm and the run dies on a missing module.
+ign_out="$(cd "$G" && bash "$STRYKER" --repo "$G" --diff HEAD --whole-files --runner vitest --file src/g.ts 2>"$TMP/ign.err")"
+synced="$(git -C "$G" ls-files --cached --others --exclude-standard)"
+ign_cmd="$(sed -n 's/^run_command=//p' <<<"$ign_out")"
+missing=""
+for w in $(grep -o '\./zuvo-mutation-[^ ;)]*' <<<"$ign_cmd" | sort -u); do
+  grep -qxF -- "${w#./}" <<<"$synced" || missing="$missing $w"
+done
+if [[ "$ign_cmd" == *"bash ./zuvo-mutation-"*".watchdog.sh "*"npx stryker run ./zuvo-mutation-"*".conf.json"* ]] && [ -z "$missing" ] \
+   && grep -q '^zuvo-mutation-.*\.vitest\.config\.mts$' <<<"$synced" && ! grep -q 'WARNING git-ignored' "$TMP/ign.err"; then
+  pass "ignored .stryker-scoped-*: the run files get names git keeps, so rt ships them"
+else bad "ignored repo: cmd=$ign_cmd missing=$missing synced=$synced err=$(head -c 300 "$TMP/ign.err")"; fi
+case "$(sed -n 's/^report_path=//p' <<<"$ign_out")" in */.stryker-scoped-*.report.json) pass "ignored repo: the report keeps its ignored name" ;;
+  *) bad "ignored repo: report_path=$(sed -n 's/^report_path=//p' <<<"$ign_out")" ;; esac
+# The renamed files are visible to git add: the run removes them and keeps Stryker's exit status.
+mkdir -p "$TMP/failbin"; printf '#!/bin/sh\nexit 7\n' > "$TMP/failbin/npx"; chmod +x "$TMP/failbin/npx"
+(cd / && PATH="$TMP/failbin:$PATH" bash -c "$ign_cmd" >/dev/null 2>&1); rc=$?
+left="$(git -C "$G" status --porcelain)"
+if bash -c 'test "${BASH_VERSINFO[0]}" -ge 4'; then want=7; else want=125; fi
+[ "$rc" = "$want" ] && [ -z "$left" ] && pass "ignored repo: run_command leaves nothing to commit and exits with the run's status" \
+  || bad "ignored repo after run: rc=$rc (want $want) left=$left"
+[[ "$ign_out" == *"cleanup_command=(cd "*"rm -f -- ./zuvo-mutation-"* ]] && pass "ignored repo: cleanup_command for an rt run" \
+  || bad "no cleanup_command: $ign_out"
+# Both names ignored: nothing to rename to — keep the usual names and say so.
+printf '.stryker-scoped-*\nzuvo-mutation-*\n' > "$G/.gitignore"
+(cd "$G" && bash "$STRYKER" --repo "$G" --diff HEAD --whole-files --runner vitest --file src/g.ts >/dev/null 2>"$TMP/ign2.err")
+grep -q 'WARNING git-ignored: .stryker-scoped-' "$TMP/ign2.err" && pass "both names ignored: warns that rt would not sync the run files" \
+  || bad "no warning when both names are ignored: $(head -c 300 "$TMP/ign2.err")"
 # run_command is executed by a shell: a repo path with a space must still land in the repo.
 SP="$TMP/sp ace"; mkdir -p "$SP/src" "$TMP/fakebin"
 printf '{"name":"s","devDependencies":{"vitest":"^4"}}\n' > "$SP/package.json"; printf 'export const s = 1;\n' > "$SP/src/s.ts"

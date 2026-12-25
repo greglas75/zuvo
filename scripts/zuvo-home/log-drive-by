@@ -11,15 +11,11 @@
 #
 # Best-effort: every error exits 0 so it can never break a skill's completion path — but a receipt
 # that was NOT written says so on stderr, so the agent can report it instead of reading silence.
+# That covers an unknown flag (a misspelled count would be recorded as 0) and a missing --skill.
 set -u
 
 _unwritten() { echo "log-drive-by: receipt NOT written ($1)" >&2; exit 0; }
-[ -n "${ZUVO_HOME:-}" ] || [ -n "${HOME:-}" ] || _unwritten "neither ZUVO_HOME nor HOME is set"
-ZUVO_HOME="${ZUVO_HOME:-$HOME/.zuvo}"
-mkdir -p "$ZUVO_HOME" 2>/dev/null || _unwritten "cannot create $ZUVO_HOME"
-LOG="$ZUVO_HOME/drive-by.log"
-
-SKILL="" PROJECT=""
+SKILL="" PROJECT="" BADFLAG=""
 SEC=0 BUG=0 SIZE=0 DUP=0 CPLX=0 PERF=0 DEAD=0 READ=0
 # Never `shift 2`: on a trailing flag it fails without shifting and spins forever (B-29).
 while [ $# -gt 0 ]; do
@@ -40,9 +36,17 @@ while [ $# -gt 0 ]; do
     --project) PROJECT="$_val" ;;
     --sec)  SEC="$_val" ;;  --bug)  BUG="$_val" ;;  --size) SIZE="$_val" ;; --dup)  DUP="$_val" ;;
     --cplx) CPLX="$_val" ;; --perf) PERF="$_val" ;; --dead) DEAD="$_val" ;; --read) READ="$_val" ;;
-    *) echo "log-drive-by: ignored unknown flag: $_flag" >&2 ;;   # a typo must not read as a 0
+    *) BADFLAG="$_flag" ;;
   esac
 done
+
+[ -z "$BADFLAG" ] || _unwritten "unknown flag: $BADFLAG; see --help"
+SKILL="$(printf '%s' "$SKILL" | tr -cd 'a-zA-Z0-9:_-')"
+[ -n "$SKILL" ] || _unwritten "no --skill; see --help"
+[ -n "${ZUVO_HOME:-}" ] || [ -n "${HOME:-}" ] || _unwritten "neither ZUVO_HOME nor HOME is set"
+ZUVO_HOME="${ZUVO_HOME:-$HOME/.zuvo}"
+mkdir -p "$ZUVO_HOME" 2>/dev/null || _unwritten "cannot create $ZUVO_HOME"
+LOG="$ZUVO_HOME/drive-by.log"
 
 # Digits only, or 0 named on stderr: stripping `3.5` to 35 would record a count nobody gave.
 # Clipped so an absurd count cannot overflow TOTAL.
@@ -60,9 +64,6 @@ SEC="$(_count sec "$SEC")" BUG="$(_count bug "$BUG")" SIZE="$(_count size "$SIZE
 CPLX="$(_count cplx "$CPLX")" PERF="$(_count perf "$PERF")" DEAD="$(_count dead "$DEAD")" READ="$(_count read "$READ")"
 TOTAL=$((10#$SEC + 10#$BUG + 10#$SIZE + 10#$DUP + 10#$CPLX + 10#$PERF + 10#$DEAD + 10#$READ))
 
-[ -n "$SKILL" ] || SKILL="unknown"
-SKILL="$(printf '%s' "$SKILL" | tr -cd 'a-zA-Z0-9:_-')"; [ -n "$SKILL" ] || SKILL="unknown"
-
 if [ -z "$PROJECT" ]; then
   _main="$(git worktree list --porcelain 2>/dev/null | head -1 | sed 's/^worktree //')"
   [ -n "$_main" ] || _main="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
@@ -71,9 +72,13 @@ fi
 PROJECT="$(printf '%s' "$PROJECT" | tr -cd 'a-zA-Z0-9._-')"; [ -n "$PROJECT" ] || PROJECT="unknown"
 
 DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-# The header is created with noclobber (O_EXCL): a check-then-`>` lets a second concurrent first
-# writer truncate the row the first one already appended.
-{ [ -e "$LOG" ] || ( set -C; printf '# DATE\tSKILL\tPROJECT\tTOTAL\tSEC\tBUG\tSIZE\tDUP\tCPLX\tPERF\tDEAD\tREAD\n' > "$LOG" ); } 2>/dev/null
+# The header arrives whole or not at all: written aside, then hard-linked into place, which fails if
+# the log exists (a header written through `>` could overwrite a concurrent writer's first row).
+if [ ! -e "$LOG" ]; then
+  { printf '# DATE\tSKILL\tPROJECT\tTOTAL\tSEC\tBUG\tSIZE\tDUP\tCPLX\tPERF\tDEAD\tREAD\n' > "$LOG.hdr.$$" \
+      && ln "$LOG.hdr.$$" "$LOG"; } 2>/dev/null
+  rm -f "$LOG.hdr.$$" 2>/dev/null
+fi
 { printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$DATE" "$SKILL" "$PROJECT" "$TOTAL" \
     "$SEC" "$BUG" "$SIZE" "$DUP" "$CPLX" "$PERF" "$DEAD" "$READ" >> "$LOG"; } 2>/dev/null \
   || _unwritten "cannot append to $LOG"
