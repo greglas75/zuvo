@@ -35,7 +35,8 @@ Usage:
   fleet-retro-pull.py --days 30  # only rollups whose day is within N days (default: all)
 
 The collector's files are cached in ~/.zuvo/cache/fleet-retros/ and only new or changed ones are
-transferred. ZUVO_FLEET_PULL_BUDGET (seconds, default 900) bounds the transfer of one run.
+transferred. ZUVO_FLEET_PULL_BUDGET (seconds, default 900) bounds the file transfers of one run; the
+listing before them has its own timeout and is not cut off by it.
 
 Exit: 0 = pulled (or nothing configured, stated out loud); 1 = the collector could not be read in
 full (the previous output is left as it was).
@@ -64,7 +65,23 @@ NOTE_TAG = "retro-pull-note: "   # the remote script's own stderr lines; nothing
 CACHE = os.path.join(ZUVO, "cache", "fleet-retros")
 NAME_OK = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\.jsonl\Z")
 BATCH = 16                # files per SSH
-BUDGET = int(os.environ.get("ZUVO_FLEET_PULL_BUDGET") or 900)   # seconds of transfer per run
+
+
+def _budget():
+    """Seconds of transfer per run. A bad value is reported, never a crash at import."""
+    raw = os.environ.get("ZUVO_FLEET_PULL_BUDGET") or "900"
+    try:
+        seconds = int(raw)
+    except ValueError:
+        seconds = 0
+    if seconds > 0:
+        return seconds
+    print(f"fleet-retro-pull: ZUVO_FLEET_PULL_BUDGET={raw!r} is not a positive number of seconds — using 900",
+          file=sys.stderr)
+    return 900
+
+
+BUDGET = _budget()
 DRY = False               # --dry-run: nothing on disk changes, the cache included
 
 
@@ -129,6 +146,8 @@ else:
             with open(os.path.join(data, n), "rb") as fh:
                 st = os.fstat(fh.fileno())
                 body = fh.read(st.st_size)
+            if len(body) != st.st_size:
+                raise OSError("short read: %d of %d bytes" % (len(body), st.st_size))
         except FileNotFoundError:
             note("vanished before it was read: " + n)
             out.write(json.dumps([n, None, 0]).encode() + b"\n")
@@ -197,7 +216,7 @@ def _kill(proc):
         pass
 
 
-def _get(vps, names, deadline, keep):
+def _get(vps, names, sizes, deadline, keep):
     """Fetch `names` over one SSH, handing each COMPLETE file to keep(name, mtime_ns, bytes|None, wire_bytes) as
     it arrives, so a run cut off half way keeps what it got. False = the link is unusable, stop."""
     wanted = set(names)
@@ -222,13 +241,21 @@ def _get(vps, names, deadline, keep):
                     name, mtime, length = json.loads(head)
                     if name not in wanted:
                         raise ValueError("a file that was not asked for")
+                    # gzip never grows data by more than a fraction; 16 MiB covers a file that grew since
+                    # the listing.
+                    if type(length) is not int or not 0 <= length <= sizes[name] + sizes[name] // 100 + (16 << 20):
+                        raise ValueError(f"impossible frame length for {name}: {length!r}")
                     body = proc.stdout.read(length)
                     if len(body) != length:
                         raise EOFError("stream ended inside a file")
                     data = None if mtime is None else gzip.decompress(body)
                     keep(name, None if mtime is None else int(mtime), data, length)
-                except (EOFError, zlib.error, ValueError, TypeError) as e:
-                    broken = str(e)
+                except (EOFError, gzip.BadGzipFile, zlib.error, ValueError, TypeError) as e:
+                    broken = f"damaged transfer: {e}"
+                    _kill(proc)
+                    break
+                except OSError as e:
+                    broken = f"could not store a file in {CACHE}: {e}"
                     _kill(proc)
                     break
             rc = proc.wait()
@@ -244,15 +271,16 @@ def _get(vps, names, deadline, keep):
     if expired.is_set():
         print(f"fleet-retro-pull: collector {vps}: time budget spent mid-transfer", file=sys.stderr)
         return False
-    if rc not in (0, 1) and rc > 0:
+    if rc > 1:
         _ssh_failed(vps, rc, stderr)
         return False
     if broken:
-        print(f"fleet-retro-pull: damaged transfer from {vps}: {broken}", file=sys.stderr)
+        print(f"fleet-retro-pull: {vps}: {broken}", file=sys.stderr)
         return False
-    if rc != 0:
-        _ssh_failed(vps, rc, stderr)    # 1 = the script's own "unreadable": the other batches still come
-    return True
+    if rc:
+        _ssh_failed(vps, rc, stderr)
+    # 1 = the script's own "unreadable": the other batches still come. Negative = ssh died on a signal.
+    return rc >= 0
 
 
 def _cached(name, size, mtime):
@@ -336,7 +364,8 @@ def fetch(vps):
         wire[0] += length
 
     for i in range(0, len(stale), BATCH):
-        if time.monotonic() >= deadline or not _get(vps, stale[i:i + BATCH], deadline, keep):
+        sizes = {n: listed[n][0] for n in stale[i:i + BATCH] if n in listed}
+        if time.monotonic() >= deadline or not _get(vps, stale[i:i + BATCH], sizes, deadline, keep):
             break
 
     missing = [n for n in stale if n in listed and n not in arrived]
