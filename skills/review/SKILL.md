@@ -377,13 +377,27 @@ WORK_FILES = <changed files from the diff>
 | `codesift dup-check --base <REVIEWED_FROM>` (Bash) | Diff adds or changes production code AND the `codesift` CLI has `dup-check` (`codesift dup-check --help` exits 0) | Each new/changed function compared with the whole index: copies of existing code. Exit 1 = findings → MUST-FIX (reuse/extend the existing symbol) unless the copy carries `codesift-dup-ok: <reason>` and the reason holds. Record `dup-check: <N> duplicates` (or `dup-check: absent-in-build` when the CLI lacks it) | **NO** when condition holds |
 | Stack-specific tools (nest_audit/framework_audit/python_audit/etc.) | Framework/language detected AND diff touches framework code | Framework-aware gates the diff inherits | **NO** when conditions hold |
 
-**Absent-in-build substitution (per-tool, NOT whole-server).** If a required tool above is genuinely absent from THIS build's tool surface (verified absent, not merely deferred — see `codesift-setup.md` absent-in-build detection), run the documented equivalent and record `<tool>: absent-in-build (<equivalent>: <result>)`, which SATISFIES the gate. This is distinct from whole-server absence (`codesift-setup.md` handles that). Substitution map:
+**A required tool that gives no answer (per-tool; `codesift-setup.md` handles whole-server absence).** Run its fallback and record what happened. The first four forms satisfy the gate; none may be written as a plain `0`:
 
-| Absent tool | Equivalent | Recorded as |
-|-------------|-----------|-------------|
-| `review_diff` | `audit_scan` (compound 5-gate) | `review_diff: absent-in-build (audit_scan: <findings>)` |
-| `changed_symbols` + `diff_outline` | `impact_analysis` + `get_file_outline` | `changed_symbols: absent-in-build (impact_analysis+get_file_outline: <result>)` |
-| `scan_secrets` | `~/.zuvo/secret-scan <changed files that still exist>` (prints location, rule and name; the value is cut to its first 4 chars + length, length only under 12 chars; add `--history` for a committed range). Helper missing: report `secret-scan: NOT RUN`, never a raw `grep`/`rg -n` that prints the matched line | `scan_secrets: absent-in-build (secret-scan: <count> or NOT RUN)` |
+| What happened | Recorded as |
+|---------------|-------------|
+| Absent from THIS build (verified absent, not merely deferred: `codesift-setup.md`) | `<tool>: absent-in-build (<fallback>: <result>)` |
+| Timed out: retry once, narrowed to the changed files, then | `<tool>: call-failed(timeout) (<fallback>: <result>)` |
+| Permission denied (never retry), transport closed, any other error | `<tool>: call-failed(<reason>) (<fallback>: <result>)` |
+| Answered, but `not_analyzed` or incomplete for some changed files | `<tool>: <result> + not-analyzed(<files>) (<fallback> on those files: <result>)` |
+| The fallback did not run either | `<tool>: call-failed(<reason>) (fallback NOT RUN: <reason>)`: a required gate could not run, `gate_status: FAIL` |
+
+List every form but the first under SKIPPED STEPS (TIER 0-1: under the banner). One check failing inside `review_diff` is recorded the same way as `review_diff.<check>`, with that check's standalone tool as its fallback. A denied schema load (`describe_tools`, `ToolSearch`) is `call-failed(permission-denied)` for each tool it covers, not a `[PRELOAD MATH MISMATCH]` abort.
+
+| Tool | Fallback while CodeSift answers | Fallback when it does not |
+|------|---------------------------------|---------------------------|
+| `review_diff` | `audit_scan` (compound 5-gate) | the other rows of this table, over the changed files |
+| `changed_symbols`, `diff_outline` | `impact_analysis` + `get_file_outline` | `git diff -U0` hunk headers + `Read` of the changed ranges |
+| `impact_analysis`, `find_references` | `search_text` for each changed or cited symbol | `git grep -nw <symbol>` over source and tests |
+| `scan_secrets` | `~/.zuvo/secret-scan <changed files that still exist>` (prints location, rule and name; the value is cut to its first 4 chars + length, length only under 12 chars; add `--history` for a committed range). Helper missing: `fallback NOT RUN`, never a raw `grep`/`rg -n` that prints the matched line | the same |
+| `search_patterns` | `search_text` over the changed files | `Read` the changed files for empty catches and the CAP patterns |
+| `codesift dup-check` | `search_symbols` for each new function's name and purpose | `git grep` for its name and one distinctive body line |
+| Stack-specific tools | `search_patterns` + `search_text` | the stack's `rules/*.md` checklist, read against the changed files |
 
 Tool quirks: `scan_secrets` with `file_pattern` may report "scanned 0 files" (run it unscoped, keep changed files); `impact_analysis(since=)` takes a short SHA or ref, not 40 hex. `changed_symbols`, `diff_outline` and `impact_analysis` do not see UNTRACKED files: for those use `build-review-patch` plus `get_file_outline` and record `<tool>: untracked-blind (build-review-patch+get_file_outline)`, which satisfies the gate only when every changed production file is untracked; otherwise also call the tool on the tracked ones.
 
@@ -1142,12 +1156,10 @@ VALIDITY GATE
     tier: <0|1|2|3>
   required_tool_calls:
     # VIOLATES_TRIGGER fires ONLY when the tool IS present in this build's surface
-    # but was not called. `absent-in-build (<equivalent>: <result>)` = PASS (see
-    # MANDATORY TOOL CALLS substitution map). NOT_CALLED on a present tool = violation.
-    # A tool CALLED but erroring in-provider (`Transport closed`, provider crash) is
-    # neither NOT_CALLED nor an infinite retry: per codesift-setup.md's transport
-    # protocol, record `<tool>: call-failed(<error>) (<substitution-map fallback>:
-    # <result>)` = PASS, and list the failure under SKIPPED STEPS.
+    # but was not called. Every line below also takes the recorded forms of MANDATORY
+    # TOOL CALLS: `absent-in-build (…)`, `call-failed(<reason>) (<fallback>: <result>)`
+    # and `<result> + not-analyzed(<files>) (…)` = PASS with the failure visible;
+    # `fallback NOT RUN` = FAIL. A failed call is never written as a plain 0.
     review_diff: [<N> findings across 9 checks | absent-in-build (audit_scan: <findings>) | NOT_CALLED — VIOLATES_TRIGGER]
     changed_symbols: [<N> symbols | absent-in-build (impact_analysis+get_file_outline: <result>) | untracked-blind (build-review-patch+get_file_outline: <result>) | NOT_CALLED — VIOLATES_TRIGGER]
     diff_outline: [<N> files outlined | absent-in-build (get_file_outline: <result>) | untracked-blind (build-review-patch+get_file_outline: <result>) | NOT_CALLED — VIOLATES_TRIGGER]
