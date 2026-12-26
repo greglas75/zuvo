@@ -686,6 +686,7 @@ new_remote_fixture "$UDT" "$UDR" || { bad "UDT fixture init failed"; echo "SOME 
 ) >/dev/null 2>&1
 ud() { (cd "$UDT" && PG_REPO_ROOT="$UDT" bash -c "${1:-}"'. "'"$LIB"'"; pg_changed_production "@unpushed..HEAD"' 2>/dev/null | sort | tr '\n' ' '); }
 ud_f="$(ud)"
+case " $ud_f" in *" keep.js "*) ;; *) bad "UPSTREAM DELETE: the file set is missing keep.js [$ud_f]" ;; esac
 case " $ud_f" in *" up.js "*) bad "UPSTREAM DELETE: a merged-in remote deletion still demands review [$ud_f]" ;;
   *) pass "UPSTREAM DELETE: a file the remote deleted and the branch had edited drops out after the merge" ;; esac
 case " $ud_f" in *" mine.js "*) pass "UPSTREAM DELETE: a deletion made by an un-pushed commit still needs coverage" ;;
@@ -697,6 +698,8 @@ case " $ud_f" in *" late.js "*) pass "UPSTREAM DELETE: a hand-drop beside a pare
 ud_f="$(ud 'git() { case " $* " in *" merge-base --all "*) return 128 ;; esac; command git "$@"; }; ')"
 case " $ud_f" in *" up.js "*) pass "UPSTREAM DELETE: a git error keeps the path (no fail-open drop)" ;;
   *) bad "UPSTREAM DELETE: a failing merge-base dropped up.js [$ud_f]" ;; esac
+( cd "$UDT" && PG_REPO_ROOT="$UDT" bash -c 'set -eu -o pipefail; . "'"$LIB"'"; s="$(pg_changed_production "@unpushed..HEAD")"; case "$s" in *up.js*) exit 1 ;; *keep.js*) ;; *) exit 1 ;; esac' ) >/dev/null 2>&1 \
+  && pass "UPSTREAM DELETE: same verdict under set -e" || bad "UPSTREAM DELETE: differs or aborts under set -e"
 rm -rf "$UDT" "$UDR"
 
 # ---------- Task 3: pg_unpushed_range emits @unpushed, NO merge-base loop ----------

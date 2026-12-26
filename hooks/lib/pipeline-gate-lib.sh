@@ -192,28 +192,31 @@ _pgl_path_state() {
 _pgl_deleted_upstream() {
   local root="$1" tip="$2" f="$3" unpushed="$4" merges="$5" nl='
 ' ours m parents p h b bases has lacks deleter ok remote=0 rc
-  _pgl_path_state "$root" "$tip" "$f"; [ "$?" -eq 1 ] || return 1
+  rc=0; _pgl_path_state "$root" "$tip" "$f" || rc=$?   # `||`: rc 1 is an answer, not a set -e abort
+  [ "$rc" -eq 1 ] || return 1
   ours="$(GIT_LITERAL_PATHSPECS=1 git -C "$root" -c log.showSignature=false log --full-history --no-merges \
             --no-renames --diff-filter=D --format=%H "$tip" --not --remotes -- "$f" 2>/dev/null)" || return 1
   [ -z "$ours" ] || return 1
   while read -r m parents; do
     [ -n "$m" ] || continue
-    _pgl_path_state "$root" "$m" "$f"; rc=$?
+    rc=0; _pgl_path_state "$root" "$m" "$f" || rc=$?
     [ "$rc" -ne 2 ] || return 1
     [ "$rc" -eq 1 ] || continue
     has=""; lacks=""
     for p in $parents; do
-      _pgl_path_state "$root" "$p" "$f"
-      case "$?" in 0) has="$has $p" ;; 1) lacks="$lacks $p" ;; *) return 1 ;; esac
+      rc=0; _pgl_path_state "$root" "$p" "$f" || rc=$?
+      case "$rc" in 0) has="$has $p" ;; 1) lacks="$lacks $p" ;; *) return 1 ;; esac
     done
     [ -n "$has" ] || continue
     deleter=""
     for p in $lacks; do
       ok=1
       for h in $has; do
-        bases="$(git -C "$root" merge-base --all "$p" "$h" 2>/dev/null)" && [ -n "$bases" ] || { ok=0; break; }
+        # No common ancestor or a failed query proves nothing, whatever another parent would say.
+        bases="$(git -C "$root" merge-base --all "$p" "$h" 2>/dev/null)" && [ -n "$bases" ] || return 1
         for b in $bases; do
-          _pgl_path_state "$root" "$b" "$f" || { ok=0; break; }
+          rc=0; _pgl_path_state "$root" "$b" "$f" || rc=$?
+          case "$rc" in 0) ;; 1) ok=0; break ;; *) return 1 ;; esac
         done
         [ "$ok" -eq 1 ] || break
       done
