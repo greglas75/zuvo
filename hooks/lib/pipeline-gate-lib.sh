@@ -157,10 +157,24 @@ _pgl_absent_at() {
   [ -z "$out" ]
 }
 
+# _pgl_same_at_bounds <root> <tip> <path> <bounds> — rc 0 only when <path>'s tree entry (mode + blob)
+# at <tip> is the one every boundary commit already holds: the branch changed the file and put it back,
+# so the push ships nothing there (rdesigner #23829). A boundary that differs (another branch's edit
+# undone here) or a git error keeps the path.
+_pgl_same_at_bounds() {
+  local root="$1" want got b
+  [ -n "$4" ] || return 1   # nothing to compare with proves nothing
+  want="$(GIT_LITERAL_PATHSPECS=1 git -C "$root" ls-tree "$2" -- "$3" 2>/dev/null)" && [ -n "$want" ] || return 1
+  for b in $4; do
+    got="$(GIT_LITERAL_PATHSPECS=1 git -C "$root" ls-tree "$b" -- "$3" 2>/dev/null)" && [ "$got" = "$want" ] || return 1
+  done
+}
+
 # _pgl_drop_transient <root> <tip> — filter stdin (one path per line): drop a path that lived only
 # inside un-pushed commits — a migration directory renamed through intermediate slots — so the push
 # changes nothing there and no review of the final state can list it (zuvo #427, rdesigner #17914).
-# A path is dropped only when all three are PROVEN: absent at <tip>, touched under that exact name by
+# A path present at <tip> is dropped only when every boundary holds the same content (_pgl_same_at_bounds).
+# An absent one is dropped only when all three are PROVEN: absent at <tip>, touched under that exact name by
 # an un-pushed commit, and absent at every boundary commit the un-pushed walk starts from (what the
 # remote-tracking refs hold). Anything unproven stays: a path the remote holds and <tip> lacks is a
 # real deletion, a piece of a newline-containing name matches no real path, a git error keeps the
@@ -179,7 +193,10 @@ _pgl_drop_transient() {
     git -C "$root" ls-tree -r -z --name-only "$tip" -- 2>/dev/null | tr '\0' '\n'; exit "${PIPESTATUS[2]}")" \
     || { printf '%s\n' "$paths"; return 1; }
   printf '%s\n' "$paths" | while IFS= read -r f; do
-    case "$nl$attip$nl" in *"$nl$f$nl"*) printf '%s\n' "$f"; continue ;; esac
+    case "$nl$attip$nl" in *"$nl$f$nl"*)
+      _pgl_same_at_bounds "$root" "$tip" "$f" "$bounds" || printf '%s\n' "$f"
+      continue ;;
+    esac
     gone=0
     if touched="$(GIT_LITERAL_PATHSPECS=1 git -C "$root" rev-list -1 "$tip" --not --remotes -- "$f" 2>/dev/null)" \
        && [ -n "$touched" ] && _pgl_absent_at "$root" "$tip" "$f"; then
@@ -367,7 +384,8 @@ pg_changed_lines() {
   #   commits, not a single final-range delta — a base-free log has no single boundary to diff
   #   against (that base is exactly what this rewrite removes). Churn ≥ final delta, so the only
   #   effect is that edit-then-revert across commits may cross the line threshold slightly sooner:
-  #   a SAFE OVER-COUNT (more review, never less — never an under-scope). The authoritative gate
+  #   a SAFE OVER-COUNT (more review, never less — never an under-scope); a file put back completely
+  #   is not in the file set and counts 0. The authoritative gate
   #   signal is the exact FILE count (pg_changed_production, ≥MIN_FILES); the line threshold is the
   #   secondary trip. Merge conflict-resolution files still count toward FILES via
   #   pg_changed_production even when their combined-numstat rows are skipped here.
