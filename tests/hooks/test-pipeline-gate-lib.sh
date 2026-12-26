@@ -665,6 +665,40 @@ case "$nz_f" in *"back.js"*) pass "NET ZERO: a git error keeps the path (no fail
   && bad "NET ZERO: an empty boundary list counted as a match" || pass "NET ZERO: no boundary to compare with keeps the path"
 rm -rf "$NZT" "$NZR"
 
+# ---------- UPSTREAM DELETE: a deletion the remote made and the branch only merged needs no review ----------
+# Bug caught: a branch edited a file in an un-pushed commit, then merged a main that had DELETED it. At the
+# tip the file is gone, exactly as on the remote, yet the gate demanded coverage and no artifact could give
+# it (no un-pushed commit deletes it). Our own deletions — a commit's, or a merge result's — still count.
+UDT="$(mktemp -d)"; UDR="$(mktemp -d)"
+new_remote_fixture "$UDT" "$UDR" || { bad "UDT fixture init failed"; echo "SOME FAILED"; exit 1; }
+(
+  cd "$UDT" || exit 1
+  for n in up mine evil; do echo one > "$n.js"; done; git add -A; git commit -qm base; git push -q origin main
+  git branch older
+  echo one > late.js; git add -A; git commit -qm "add late"; git push -q origin main
+  git checkout -q -b feat; echo two > up.js; echo two > late.js; echo keep > keep.js; git add -A; git commit -qm "edit"
+  git checkout -q main; git rm -q up.js; git commit -qm "upstream deletes"; git push -q origin main
+  git checkout -q older; echo o > older.js; git add -A; git commit -qm "older branch"; git push -q origin older
+  git checkout -q feat; git merge -q --no-edit main; git rm -q up.js; git commit -qm "take the upstream deletion"
+  git rm -q mine.js; git commit -qm "our own deletion"
+  # `older` never had late.js and the merge result drops it by hand: our deletion, not an upstream one.
+  git merge -q --no-commit --no-ff older; git rm -q late.js evil.js; git commit -qm "merge older, drop late and evil"
+) >/dev/null 2>&1
+ud() { (cd "$UDT" && PG_REPO_ROOT="$UDT" bash -c "${1:-}"'. "'"$LIB"'"; pg_changed_production "@unpushed..HEAD"' 2>/dev/null | sort | tr '\n' ' '); }
+ud_f="$(ud)"
+case " $ud_f" in *" up.js "*) bad "UPSTREAM DELETE: a merged-in remote deletion still demands review [$ud_f]" ;;
+  *) pass "UPSTREAM DELETE: a file the remote deleted and the branch had edited drops out after the merge" ;; esac
+case " $ud_f" in *" mine.js "*) pass "UPSTREAM DELETE: a deletion made by an un-pushed commit still needs coverage" ;;
+  *) bad "UPSTREAM DELETE: our own deletion dropped out [$ud_f]" ;; esac
+case " $ud_f" in *" evil.js "*) pass "UPSTREAM DELETE: a path every parent holds and the merge result drops stays" ;;
+  *) bad "UPSTREAM DELETE: evil.js (hand-dropped in a merge) dropped out [$ud_f]" ;; esac
+case " $ud_f" in *" late.js "*) pass "UPSTREAM DELETE: a hand-drop beside a parent that never had the path stays" ;;
+  *) bad "UPSTREAM DELETE: late.js (hand-dropped in a merge) dropped out [$ud_f]" ;; esac
+ud_f="$(ud 'git() { case " $* " in *" merge-base --all "*) return 128 ;; esac; command git "$@"; }; ')"
+case " $ud_f" in *" up.js "*) pass "UPSTREAM DELETE: a git error keeps the path (no fail-open drop)" ;;
+  *) bad "UPSTREAM DELETE: a failing merge-base dropped up.js [$ud_f]" ;; esac
+rm -rf "$UDT" "$UDR"
+
 # ---------- Task 3: pg_unpushed_range emits @unpushed, NO merge-base loop ----------
 # G5: no merge-base call inside pg_unpushed_range (O(N) loop deleted)
 # count only merge-base INVOCATIONS — strip trailing '# ...' comments first so a comment that

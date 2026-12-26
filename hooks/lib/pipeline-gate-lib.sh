@@ -170,9 +170,68 @@ _pgl_same_at_bounds() {
   done
 }
 
+# _pgl_path_state <root> <commit> <path> — rc 0 <commit> has <path> · rc 1 it does not · rc 2 git did
+# not answer. A caller that drops a path on the answer must treat 2 as "keep".
+_pgl_path_state() {
+  local out
+  out="$(GIT_LITERAL_PATHSPECS=1 git -C "$1" ls-tree --name-only "$2" -- "$3" 2>/dev/null)" || return 2
+  [ -n "$out" ]
+}
+
+# _pgl_deleted_upstream <root> <tip> <path> <unpushed> <unpushed-merges-with-parents> — rc 0 only when
+# <path> is gone at <tip> because the un-pushed history MERGED IN somebody's pushed deletion of it, so
+# the push ships nothing there. Without this a branch that edited a file and then merged a main that had
+# deleted it was blocked for good: no un-pushed commit deletes the path, so no artifact can cover it.
+# All of it must be proven:
+#   - <tip> lacks the path, and no un-pushed non-merge commit deletes it (that one is our deletion);
+#   - every un-pushed merge that lacks it while a parent holds it has a parent that lacks it AND deleted
+#     it: all merge bases of that parent with each holding parent still have the path. A parent that
+#     never had it, or a merge result that drops it against every parent, is our own removal;
+#   - at least one such deleting parent is on a remote.
+# Anything else, including any git error, is rc 1: the path stays in the set.
+_pgl_deleted_upstream() {
+  local root="$1" tip="$2" f="$3" unpushed="$4" merges="$5" nl='
+' ours m parents p h b bases has lacks deleter ok remote=0 rc
+  _pgl_path_state "$root" "$tip" "$f"; [ "$?" -eq 1 ] || return 1
+  ours="$(GIT_LITERAL_PATHSPECS=1 git -C "$root" -c log.showSignature=false log --full-history --no-merges \
+            --no-renames --diff-filter=D --format=%H "$tip" --not --remotes -- "$f" 2>/dev/null)" || return 1
+  [ -z "$ours" ] || return 1
+  while read -r m parents; do
+    [ -n "$m" ] || continue
+    _pgl_path_state "$root" "$m" "$f"; rc=$?
+    [ "$rc" -ne 2 ] || return 1
+    [ "$rc" -eq 1 ] || continue
+    has=""; lacks=""
+    for p in $parents; do
+      _pgl_path_state "$root" "$p" "$f"
+      case "$?" in 0) has="$has $p" ;; 1) lacks="$lacks $p" ;; *) return 1 ;; esac
+    done
+    [ -n "$has" ] || continue
+    deleter=""
+    for p in $lacks; do
+      ok=1
+      for h in $has; do
+        bases="$(git -C "$root" merge-base --all "$p" "$h" 2>/dev/null)" && [ -n "$bases" ] || { ok=0; break; }
+        for b in $bases; do
+          _pgl_path_state "$root" "$b" "$f" || { ok=0; break; }
+        done
+        [ "$ok" -eq 1 ] || break
+      done
+      [ "$ok" -eq 1 ] || continue
+      deleter="$p"
+      case "$nl$unpushed$nl" in *"$nl$p$nl"*) ;; *) remote=1 ;; esac
+    done
+    [ -n "$deleter" ] || return 1
+  done <<EOF
+$merges
+EOF
+  [ "$remote" -eq 1 ]
+}
+
 # _pgl_drop_transient <root> <tip> — filter stdin (one path per line): drop a path that lived only
 # inside un-pushed commits — a migration directory renamed through intermediate slots — so the push
 # changes nothing there and no review of the final state can list it (zuvo #427, rdesigner #17914).
+# So is a path whose deletion the push only merged in from a remote (_pgl_deleted_upstream).
 # A path present at <tip> is dropped only when every boundary holds the same content (_pgl_same_at_bounds).
 # An absent one is dropped only when all three are PROVEN: absent at <tip>, touched under that exact name by
 # an un-pushed commit, and absent at every boundary commit the un-pushed walk starts from (what the
@@ -180,7 +239,7 @@ _pgl_same_at_bounds() {
 # real deletion, a piece of a newline-containing name matches no real path, a git error keeps the
 # path. No boundary (history shares nothing with a remote) keeps every path; a failed walk exits 1.
 _pgl_drop_transient() {
-  local root="$1" tip="$2" paths bounds attip b f gone touched nl='
+  local root="$1" tip="$2" paths bounds attip b f gone touched unpushed merges nl='
 '
   paths="$(cat)"
   [ -n "$paths" ] || return 0
@@ -191,6 +250,10 @@ _pgl_drop_transient() {
   # -z: unquoted names, whatever they contain. One ls-tree for the whole set; literal pathspecs.
   attip="$(printf '%s\n' "$paths" | tr '\n' '\0' | GIT_LITERAL_PATHSPECS=1 xargs -0 \
     git -C "$root" ls-tree -r -z --name-only "$tip" -- 2>/dev/null | tr '\0' '\n'; exit "${PIPESTATUS[2]}")" \
+    || { printf '%s\n' "$paths"; return 1; }
+  unpushed="$(git -C "$root" rev-list "$tip" --not --remotes 2>/dev/null)" \
+    || { printf '%s\n' "$paths"; return 1; }
+  merges="$(git -C "$root" rev-list --min-parents=2 --parents "$tip" --not --remotes 2>/dev/null)" \
     || { printf '%s\n' "$paths"; return 1; }
   printf '%s\n' "$paths" | while IFS= read -r f; do
     case "$nl$attip$nl" in *"$nl$f$nl"*)
@@ -205,7 +268,9 @@ _pgl_drop_transient() {
         _pgl_absent_at "$root" "$b" "$f" || { gone=0; break; }
       done
     fi
-    [ "$gone" -eq 1 ] || printf '%s\n' "$f"
+    [ "$gone" -eq 1 ] \
+      || { [ -n "$merges" ] && _pgl_deleted_upstream "$root" "$tip" "$f" "$unpushed" "$merges"; } \
+      || printf '%s\n' "$f"
   done
 }
 
