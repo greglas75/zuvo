@@ -661,6 +661,8 @@ nz_f="$(cd "$NZT" && PG_REPO_ROOT="$NZT" bash -c '. "'"$LIB"'"; pg_changed_produ
 nz_f="$(cd "$NZT" && PG_REPO_ROOT="$NZT" bash -c 'git() { case " $* " in *" ls-tree -r "*) ;; *" ls-tree "*) return 128 ;; esac; command git "$@"; }; . "'"$LIB"'"; pg_changed_production "@unpushed..HEAD"' 2>/dev/null | sort | tr '\n' ' ')"
 case "$nz_f" in *"back.js"*) pass "NET ZERO: a git error keeps the path (no fail-open drop)" ;;
   *) bad "NET ZERO: a failing ls-tree dropped back.js [$nz_f]" ;; esac
+( cd "$NZT" && bash -c '. "'"$LIB"'"; _pgl_same_at_bounds "$PWD" HEAD back.js ""' ) >/dev/null 2>&1 \
+  && bad "NET ZERO: an empty boundary list counted as a match" || pass "NET ZERO: no boundary to compare with keeps the path"
 rm -rf "$NZT" "$NZR"
 
 # ---------- Task 3: pg_unpushed_range emits @unpushed, NO merge-base loop ----------

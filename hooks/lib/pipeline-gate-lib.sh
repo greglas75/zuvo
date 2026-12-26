@@ -163,6 +163,7 @@ _pgl_absent_at() {
 # undone here) or a git error keeps the path.
 _pgl_same_at_bounds() {
   local root="$1" want got b
+  [ -n "$4" ] || return 1   # nothing to compare with proves nothing
   want="$(GIT_LITERAL_PATHSPECS=1 git -C "$root" ls-tree "$2" -- "$3" 2>/dev/null)" && [ -n "$want" ] || return 1
   for b in $4; do
     got="$(GIT_LITERAL_PATHSPECS=1 git -C "$root" ls-tree "$b" -- "$3" 2>/dev/null)" && [ "$got" = "$want" ] || return 1
