@@ -665,6 +665,67 @@ case "$nz_f" in *"back.js"*) pass "NET ZERO: a git error keeps the path (no fail
   && bad "NET ZERO: an empty boundary list counted as a match" || pass "NET ZERO: no boundary to compare with keeps the path"
 rm -rf "$NZT" "$NZR"
 
+# #467: the older boundary differs even though the feature restored develop's exact entry.
+# A feature's tracking branch and a remote side branch are both unsafe comparison targets.
+DT="$(mktemp -d)"; DR="$(mktemp -d)"
+new_remote_fixture "$DT" "$DR" || exit 1
+(
+  set -e
+  cd "$DT"
+  printf 'old\n' > exact.js
+  cp exact.js byte.js
+  cp exact.js mode.js
+  cp exact.js side.js
+  cp exact.js restored.js
+  git add exact.js byte.js mode.js side.js restored.js
+  git commit -qm base
+  git update-ref refs/remotes/origin/main HEAD
+  git checkout -qb develop
+  printf 'new\n' > exact.js
+  cp exact.js byte.js
+  cp exact.js mode.js
+  git commit -qam develop
+  git update-ref refs/remotes/origin/develop HEAD
+  git checkout -qb side main
+  printf 'side\n' > side.js
+  git commit -qam side
+  git update-ref refs/remotes/origin/side HEAD
+  git checkout -qb feature main
+  git update-ref refs/remotes/origin/feature HEAD
+  git branch --set-upstream-to=origin/feature >/dev/null
+  printf 'local\n' > exact.js
+  printf 'local\n' > restored.js
+  git commit -qam feature
+  git merge -q --no-ff -X theirs -m 'merge develop' origin/develop >/dev/null
+  git checkout -q origin/side -- side.js
+  printf 'nex\n' > byte.js
+  git add byte.js
+  git checkout -q main -- restored.js
+  git update-index --chmod=+x mode.js
+  git commit -qm 'keep local changes'
+) || { bad "#467: fixture setup failed"; exit 1; }
+develop_uncovered() {
+  ( cd "$DT" && ZUVO_DEFAULT_BRANCH="${1:-}" PG_REPO_ROOT="$DT" pg_uncovered_files "@unpushed..HEAD" )
+}
+dt_expected=$'byte.js\nmode.js\nside.js'
+dt_all=$'byte.js\nexact.js\nmode.js\nside.js'
+dt_out="$(develop_uncovered)" && [ "$dt_out" = "$dt_expected" ] \
+  && pass "#467: exact develop match drops out, byte, mode and unmerged side matches stay" \
+  || bad "#467: expected [$dt_expected], got [$dt_out]"
+dt_out="$(develop_uncovered main)" && [ "$dt_out" = "$dt_all" ] \
+  && pass "#467: configured main prevents a develop exemption" || bad "#467: configured main got [$dt_out]"
+dt_out="$(git() { case " $* " in *" for-each-ref "*) return 128 ;; esac; command git "$@"; }; develop_uncovered)" \
+  && [ "$dt_out" = $'byte.js\nexact.js\nmode.js\nrestored.js\nside.js' ] \
+  && pass "#467: failed target lookup keeps even a unanimous match" \
+  || bad "#467: failed target lookup got [$dt_out]"
+dt_out="$(git() { case " $* " in *" ls-tree "*" exact.js "*) return 128 ;; esac; command git "$@"; }; develop_uncovered)" \
+  && [ "$dt_out" = "$dt_all" ] && pass "#467: failed tree lookup keeps the path" \
+  || bad "#467: failed lookup got [$dt_out]"
+git -C "$DT" update-ref -d refs/remotes/origin/develop || exit 1
+dt_out="$(develop_uncovered)" && [ "$dt_out" = "$dt_all" ] \
+  && pass "#467: missing develop keeps the path" || bad "#467: missing target got [$dt_out]"
+rm -rf "$DT" "$DR"
+
 # ---------- UPSTREAM DELETE: a deletion the remote made and the branch only merged needs no review ----------
 # Bug caught: a branch edited a file in an un-pushed commit, then merged a main that had DELETED it. At the
 # tip the file is gone, exactly as on the remote, yet the gate demanded coverage and no artifact could give
