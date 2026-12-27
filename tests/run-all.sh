@@ -297,7 +297,8 @@ done < <(build_child_list)
 RUN_ELAPSED=$(( $(date +%s) - RUN_START ))
 
 echo "=== slowest children (wall clock) ==="
-printf '%s' "$TIMINGS" | sort -rn | head -10 | while IFS='	' read -r secs n; do
+# awk reads to the end: `head` closes the pipe early, sort dies of SIGPIPE, and pipefail turns a green run red.
+printf '%s' "$TIMINGS" | sort -rn | awk 'NR <= 10' | while IFS='	' read -r secs n; do
   [ -n "${n:-}" ] || continue
   printf '  %5ss  %s\n' "$secs" "$n"
 done
