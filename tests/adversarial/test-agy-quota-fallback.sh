@@ -391,13 +391,13 @@ agy_run_unpinned() { # agy_run_unpinned <pick index> <log> — no pin anywhere, 
 }
 reset_calls; LOGF="$AGYHOME/adv14a.log"; : > "$LOGF"
 out=$(agy_run_unpinned 0 "$LOGF")
-assert_eq "Gemini 4 Hydrogen (Medium)" "$(cat "$CALLS")" "draw 0 calls Hydrogen, once"
-assert_eq "Gemini 4 Hydrogen (Medium)|medium" "$(agy_effort_row "$LOGF")" "…and the row names Hydrogen"
+assert_eq "gemini-4-hydrogen-medium" "$(cat "$CALLS")" "draw 0 calls Hydrogen, once"
+assert_eq "gemini-4-hydrogen-medium|medium" "$(agy_effort_row "$LOGF")" "…and the row names Hydrogen"
 reset_calls; LOGF="$AGYHOME/adv14b.log"; : > "$LOGF"
 out=$(agy_run_unpinned 1 "$LOGF")
-assert_eq "Gemini 4 Neon (Medium)" "$(cat "$CALLS")" "draw 1 calls Neon, once"
-assert_eq "Gemini 4 Neon (Medium)|medium" "$(agy_effort_row "$LOGF")" "…and the row names Neon"
-assert_contains "$out" "mock finding from Gemini 4 Neon (Medium)" "the review is Neon's"
+assert_eq "gemini-4-neon-medium" "$(cat "$CALLS")" "draw 1 calls Neon, once"
+assert_eq "gemini-4-neon-medium|medium" "$(agy_effort_row "$LOGF")" "…and the row names Neon"
+assert_contains "$out" "mock finding from gemini-4-neon-medium" "the review is Neon's"
 
 # ─── 15. a pin turns the rotation off ───────────────────────────────────────
 # Bug caught: a bench label measuring one model while the lane silently rotated to the other.
@@ -406,9 +406,9 @@ reset_calls
 for pick in 0 1; do
   env -u ZUVO_AGY_MODEL MOCK_AGY_MODE=ok MOCK_AGY_CALLS="$CALLS" PATH="$BIN:$PATH" HOME="$AGYHOME" ZUVO_HOME="$AGYHOME" \
     ZUVO_PROVIDER_BENCH=0 ZUVO_REVIEW_TIMEOUT=20 ZUVO_AGY_FALLBACK_MODEL="" ZUVO_TEST_AGY_PICK="$pick" \
-    ZUVO_MODEL_AGY="Gemini 4 Neon (Low)" bash "$ADV" --provider agy --mode code --files "$EMPTY" >/dev/null 2>&1
+    ZUVO_MODEL_AGY="gemini-4-neon-low" bash "$ADV" --provider agy --mode code --files "$EMPTY" >/dev/null 2>&1
 done
-assert_eq "Gemini 4 Neon (Low)|Gemini 4 Neon (Low)" "$(tr '\n' '|' < "$CALLS" | sed 's/|$//')" "both draws call the pinned model"
+assert_eq "gemini-4-neon-low|gemini-4-neon-low" "$(tr '\n' '|' < "$CALLS" | sed 's/|$//')" "both draws call the pinned model"
 
 # ─── 16. without the test seam, every draw stays inside the pool, and both arms come up ─
 # Bugs caught: a blank or untrimmed entry reaching the CLI, and a rotation collapsed to the first entry
@@ -432,12 +432,12 @@ else fail "the rotation never drew one of the two pool entries"; fi
 # while Hydrogen had quota. The row must name the model that ran.
 start_test "agy.17 unpinned: a drawn model on cooldown runs the other pool model instead"
 reset_calls; LOGF="$AGYHOME/adv17.log"; : > "$LOGF"
-slug=$(printf '%s' "Gemini 4 Neon (Medium)" | tr 'A-Z ()' 'a-z---' | tr -cd 'a-z0-9.-')
+slug=$(printf '%s' "gemini-4-neon-medium" | tr 'A-Z ()' 'a-z---' | tr -cd 'a-z0-9.-')
 printf '%s\n' "$(( $(date +%s) + 3600 ))" > "$AGYHOME/agy-cooldown-$slug"
 out=$(ZUVO_AGY_ROTATE=0 agy_run_unpinned 1 "$LOGF")
 rm -f "$AGYHOME/agy-cooldown-$slug"
-assert_eq "Gemini 4 Hydrogen (Medium)" "$(cat "$CALLS")" "draw 1 (Neon, cooling) calls Hydrogen, once"
-assert_eq "Gemini 4 Hydrogen (Medium)|medium" "$(agy_effort_row "$LOGF")" "…and the row names Hydrogen"
+assert_eq "gemini-4-hydrogen-medium" "$(cat "$CALLS")" "draw 1 (Neon, cooling) calls Hydrogen, once"
+assert_eq "gemini-4-hydrogen-medium|medium" "$(agy_effort_row "$LOGF")" "…and the row names Hydrogen"
 
 # ─── 18. the health bench asks about the model this run drew ───────────────────
 # Bug caught: a per-call draw recorded Neon's failures as agy@Neon while the bench, asking
@@ -447,7 +447,7 @@ for pick in 0 1; do
   got=$(env -u ZUVO_AGY_MODEL -u ZUVO_MODEL_AGY -u ZUVO_MODEL_AGY_POOL HOME="$AGYHOME" ZUVO_ADVERSARIAL_TEST_HARNESS=1 \
     ZUVO_TEST_AGY_PICK="$pick" bash -c 'set -euo pipefail; . "$1/lib/adversarial-providers.sh"
       printf "%s|%s|%s" "$(lane_model agy)" "$(ledger_model agy)" "$(agy_pick_model)"' _ "$(dirname "$ADV")" 2>/dev/null)
-  m=$([[ $pick == 0 ]] && echo "Gemini 4 Hydrogen (Medium)" || echo "Gemini 4 Neon (Medium)")
+  m=$([[ $pick == 0 ]] && echo "gemini-4-hydrogen-medium" || echo "gemini-4-neon-medium")
   assert_eq "$m|$m|$m" "$got" "draw $pick: one model everywhere"
 done
 got=$(env -u ZUVO_AGY_MODEL -u ZUVO_MODEL_AGY HOME="$AGYHOME" ZUVO_MODEL_AGY_POOL=$'\nMock A (Medium)\nMock B (Medium)|' \

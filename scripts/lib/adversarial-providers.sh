@@ -763,7 +763,7 @@ agy_pinned_model() { printf '%s' "${ZUVO_AGY_MODEL:-${ZUVO_MODEL_AGY:-}}"; }
 # dropped; split by `read -a`, never an unquoted expansion, so an entry with * ? or [ stays literal. A pool
 # with no entry left yields the one default, so every caller sees the same model (status always 0).
 agy_model_pool() {
-  local pool="${ZUVO_MODEL_AGY_POOL:-Gemini 4 Hydrogen (Medium)|Gemini 4 Neon (Medium)}" m n=0
+  local pool="${ZUVO_MODEL_AGY_POOL:-gemini-4-hydrogen-medium|gemini-4-neon-medium}" m n=0
   local -a parts=()
   pool="${pool//$'\n'/|}"   # read reads ONE line: a newline in the value separates entries too
   IFS='|' read -r -a parts <<< "$pool" || true
@@ -772,7 +772,7 @@ agy_model_pool() {
     [[ -n "$m" ]] || continue
     printf '%s\n' "$m"; n=$((n + 1))
   done
-  [[ "$n" -gt 0 ]] || printf '%s\n' "Gemini 4 Hydrogen (Medium)"
+  [[ "$n" -gt 0 ]] || printf '%s\n' "gemini-4-hydrogen-medium"
   return 0
 }
 
@@ -912,9 +912,12 @@ record_lane_effort() {
   else rm -f -- "$JSON_TMPDIR/effort-$1" 2>/dev/null || true; fi
 }
 
-# effort_in_model_name <model> — the level an agy display name ends with ("Gemini 3.8 Flash (Medium)" → Medium).
+# effort_in_model_name <model> — the level an agy model id ("gemini-4-neon-medium" → medium) or display name
+# ("Gemini 3.8 Flash (Medium)" → Medium) ends with.
 effort_in_model_name() {
-  [[ "$1" =~ \((Low|Medium|High)\)$ ]] && printf '%s\n' "${BASH_REMATCH[1]}"
+  if [[ "$1" =~ \((Low|Medium|High|XHigh)\)$ || "$1" =~ -(low|medium|high|xhigh)$ ]]; then
+    printf '%s\n' "${BASH_REMATCH[1]}"
+  fi
   return 0
 }
 
