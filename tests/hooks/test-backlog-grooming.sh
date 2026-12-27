@@ -34,6 +34,7 @@
 # never be misaimed, and its only benefit is a few kilobytes. The path is printed at the end so a
 # failing run can be inspected instead of re-created.
 set -uo pipefail
+umask 022 # Mutant M/PL4 must differ from 0600; a 0077 umask hides it.
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/../.." && pwd)"
 LEDGER_MOD="$ROOT/scripts/zuvo-home/zuvo_backlog_ledger.py"

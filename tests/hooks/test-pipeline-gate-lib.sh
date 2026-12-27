@@ -26,6 +26,7 @@ export PG_REVIEW_PROOF_CUTOFF=99999999999
 # hooks) and blocked as "substantial unreviewed work" — which corrupts the fixture's remote state
 # (the pushed ref never advances) and makes a correct gate look broken. Fixtures must be hermetic.
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_CONFIG_NOSYSTEM=1
+export LC_ALL=C # The expected lists below are in byte order.
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 LIB="$ROOT/hooks/lib/pipeline-gate-lib.sh"
