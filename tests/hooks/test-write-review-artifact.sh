@@ -273,7 +273,7 @@ else
 fi
 
 # (9) Bug: a review of a frozen range got an artifact for HEAD instead of the range it covered.
-git -C "$R" checkout -q -f revert || die "checkout revert"; rm -rf "$REVIEWS"
+git -C "$R" checkout -q -f -b frozen revert || die "branch frozen"; rm -rf "$REVIEWS"
 FROZEN="$(git -C "$R" rev-parse HEAD)"
 git -C "$R" commit -q --allow-empty -m later || die "commit after the review"
 wra --slug frozen --proof zuvo/proofs/revert.txt --head "$FROZEN"
