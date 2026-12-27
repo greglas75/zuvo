@@ -612,6 +612,40 @@ new_remote_fixture "$DST" "$DSR" || { bad "DST fixture init failed"; echo "SOME 
   || bad "SENTINEL: reviewed deletion falsely blocked (git log @unpushed..HEAD bad-revision bug)"
 rm -rf "$DST" "$DSR"
 
+# A later merge with the file absent in both parents can hide the deletion merge
+# from a path-limited history walk. Both range forms must honor its review.
+MDT="$(mktemp -d)"
+new_local_fixture "$MDT" || { bad "MDT fixture init failed"; exit 1; }
+(
+  set -e
+  cd "$MDT"
+  echo doomed > doomed.js
+  git add doomed.js
+  git commit -qm "add doomed"
+  git update-ref refs/remotes/origin/main main
+  git checkout -q -b side
+  git commit -qm side --allow-empty
+  git checkout -q -b deletion main
+  git merge -q --no-ff --no-commit side
+  git rm -q doomed.js
+  git commit -qm "delete doomed in merge"
+  git checkout -q -b combined main^
+  git commit -qm combined --allow-empty
+  git merge -q --no-edit deletion
+  mkdir -p memory/reviews
+  printf '<!-- zuvo-review -->\nrange: %s..%s\nfiles: doomed.js\nverdict: PASS\n' \
+    "$(git rev-parse main)" "$(git rev-parse deletion)" > memory/reviews/cov.md
+)
+[ "$?" -eq 0 ] || { bad "MDT fixture setup failed"; exit 1; }
+for range in 'main..HEAD' '@unpushed..HEAD'; do
+  PG_REPO_ROOT="$MDT" bash -eu -o pipefail -c '. "$1"; pg_range_reviewed "$2"' _ "$LIB" "$range"
+  rc=$?
+  [ "$rc" -eq 0 ] \
+    && pass "MERGE DELETE: $range covers the reviewed merge deletion" \
+    || bad "MERGE DELETE: $range missed the reviewed merge deletion (rc=$rc)"
+done
+rm -rf "$MDT"
+
 # ---------- TRANSIENT: a path only intermediate un-pushed commits held needs no review (#427) ----------
 # Bug caught: a migration dir renamed through intermediate slots in un-pushed commits left paths absent
 # at HEAD and on the remote; the gate demanded coverage for them, and no review of the final state can

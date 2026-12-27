@@ -1193,10 +1193,14 @@ _pgl_uncovered() {
           # Resolve the deleting commit over the SAME commit set the range denotes. For the
           # @unpushed sentinel, `git log "@unpushed..HEAD"` is a bad revision — use the un-pushed
           # walk (HEAD --not --remotes); any real A..B range uses the two-dot form directly.
+          # Full history retains the deletion behind later merges; -c includes deletions
+          # made by the merge itself. Read the full stream to avoid SIGPIPE under pipefail.
           if [ "${range%%..*}" = "@unpushed" ]; then
-            delc="$(git -C "$root" log --diff-filter=D --no-renames --format=%H -c "${range##*..}" --not --remotes -- "$cur" 2>/dev/null | head -1)"
+            delc="$(git -C "$root" log --full-history -c --diff-filter=D --no-renames --format=%H \
+              "${range##*..}" --not --remotes -- "$cur" 2>/dev/null | sed -n '1p')" || delc=""
           else
-            delc="$(git -C "$root" log --diff-filter=D --no-renames --format=%H "$range" -- "$cur" 2>/dev/null | head -1)"
+            delc="$(git -C "$root" log --full-history -c --diff-filter=D --no-renames --format=%H \
+              "$range" -- "$cur" 2>/dev/null | sed -n '1p')" || delc=""
           fi
         fi
         art_head="${e##*..}"; art_base="${e%%..*}"
