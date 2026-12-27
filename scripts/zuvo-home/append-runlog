@@ -541,7 +541,30 @@ case "$SKILL" in
       # name, which carries no date at all.
       if [ -z "$AUDIT_REPORT" ] && [ "$SKILL" = "review" ]; then
         REVIEW_DIR="$(git rev-parse --show-toplevel 2>/dev/null || pwd)/memory/reviews"
-        AUDIT_REPORT=$(ls -t "$REVIEW_DIR"/$AUDIT_DATE-*.md 2>/dev/null | head -1)
+        # Several reviews of one repo end on the same day, so "newest" is often another run's report:
+        # 2026-12-26 a stranger's was verified, "OK" was printed, and this run's own was never read.
+        # Take the one that names this run's commit, else its branch. When none does, still verify the
+        # newest (a report without a stamp must not slip past the gate), but say whose it may be.
+        _ar_sha=$(printf '%s' "$RUN_LINE" | awk -F'\t' '{print substr($11,1,7)}')
+        _ar_branch=$(printf '%s' "$RUN_LINE" | awk -F'\t' '{print $10}')
+        case "$_ar_sha" in *[!0-9a-f]*|''|?|??|???|????|?????|??????) _ar_sha="" ;; esac
+        # A bare word (main, HEAD, release) names no single run and turns up in any prose.
+        case "$_ar_branch" in N/A|-) _ar_branch="" ;; *[/0-9-]*) ;; *) _ar_branch="" ;; esac
+        _names_commit(){ tr -cs '0-9A-Za-z' '\n' < "$1" | awk -v want="$_ar_sha" \
+          'length($0) >= 7 && length($0) <= 40 && !/[^0-9a-f]/ && substr($0, 1, 7) == want { found = 1 } END { exit !found }'; }
+        _names_branch(){ tr -cs 'A-Za-z0-9._/-' '\n' < "$1" | awk -v want="$_ar_branch" \
+          '{ sub(/[.]+$/, "") } $0 == want || $0 == "origin/" want { found = 1 } END { exit !found }'; }
+        _newest_report(){ # $1 = the test a report must pass
+          while IFS= read -r candidate; do
+            if [ -f "$candidate" ] && "$1" "$candidate"; then printf '%s\n' "$candidate"; return 0; fi
+          done < <(ls -t "$REVIEW_DIR"/$AUDIT_DATE-*.md 2>/dev/null)
+        }
+        [ -z "$_ar_sha" ] || AUDIT_REPORT=$(_newest_report _names_commit)
+        [ -n "$AUDIT_REPORT" ] || [ -z "$_ar_branch" ] || AUDIT_REPORT=$(_newest_report _names_branch)
+        if [ -z "$AUDIT_REPORT" ]; then
+          AUDIT_REPORT=$(ls -t "$REVIEW_DIR"/$AUDIT_DATE-*.md 2>/dev/null | head -1)
+          [ -z "$AUDIT_REPORT" ] || echo "WARN: no report of $AUDIT_DATE in memory/reviews/ names this run's commit or branch — verifying the newest, $(basename "$AUDIT_REPORT"), which may belong to another run." >&2
+        fi
         # Ownership matters more than recency here. memory/reviews/ accumulates every review
         # this repo has ever run (73 of them at the time of writing, most months old), so
         # "newest file carrying the marker" will happily hand a STRANGER's stale artifact to
