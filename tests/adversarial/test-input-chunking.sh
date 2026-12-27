@@ -1122,3 +1122,36 @@ assert_eq "1|1|1" "$(cat "$CK_HK/parts-53"/*.in | grep -c '^ w\{200\} … \[line
   "the context line keeps its first 200 bytes; the added line and the other file reached a part"
 assert_contains "$(cat "$CK_HK/art-53" 2>/dev/null)" "input_omitted=data/ctx.json: context line 2 of 40000 bytes cut to its first 200" \
   "the proof records the shortened context line"
+
+start_test "CK.54 the omission pass gives one result under the system awk and the awk on PATH"
+# Bug: a bare `nl == 1 ? …` among printf arguments is a syntax error in macOS /usr/bin/awk, so the pass failed on
+# every Mac. Where a GNU awk comes first on PATH only this case runs the program under the system one.
+if [[ -x /usr/bin/awk ]] && ! /usr/bin/awk --version 2>/dev/null | grep -q 'GNU Awk'; then
+  mkdir -p "$CK_TMP/sysawk"; ln -sf /usr/bin/awk "$CK_TMP/sysawk/awk"
+  { ck_deleted_file_diff gen/one.json 60000
+    ck_deleted_file_diff gen/two.json 60000 | sed 's/@@ -1 +0,0 @@/@@ -1,2 +0,0 @@/'; printf -- '-second line\n'
+    cat "$CK_HK/remlong.diff" "$CK_HK/ctxlong.diff"; } > "$CK_HK/awks.diff"
+  ck_run_parts 54p "$CK_HK/awks.diff"
+  PATH="$CK_TMP/sysawk:$PATH" ck_run_parts 54s "$CK_HK/awks.diff"; rc=$?
+  assert_exit_code "0" "$rc" "every part reviewed whole under /usr/bin/awk"
+  assert_eq "4" "$(grep -c '^input_omitted=' "$CK_HK/art-54s" 2>/dev/null)" "all four omissions are in the proof"
+  assert_eq "$(grep '^NOTE: input' "$CK_HK/err-54p")" "$(grep '^NOTE: input' "$CK_HK/err-54s")" "the same notes as the awk on PATH"
+  assert_contains "$(cat "$CK_HK/err-54s")" "deleted file gen/two.json: 2 lines, 60026 bytes" "the plural form"
+else
+  pass "no non-GNU /usr/bin/awk on this host: nothing to compare"
+fi
+
+start_test "CK.55 a failed omission pass is recorded in the proof and the JSON, and the input is neither emptied nor passed as whole"
+# Bug: the failure was one stderr line; the proof of the cut review did not say why its input was over the cap.
+mkdir -p "$CK_TMP/omitshim"
+{ printf '#!/usr/bin/env bash\nfor a in "$@"; do case "$a" in datafile=*) echo partial; exit 2 ;; esac; done\n'
+  printf 'exec %q "$@"\n' "$ck_real_awk"; } > "$CK_TMP/omitshim/awk"
+chmod +x "$CK_TMP/omitshim/awk"
+ck55_note="the pass that omits content over the chunk cap failed (awk exit 2)"
+PATH="$CK_TMP/omitshim:$PATH" ck_run_parts 55 "$CK_HK/remlong.diff"; rc=$?
+assert_exit_code "4" "$rc" "the over-cap part is cut: exit 4, never a green"
+assert_contains "$(cat "$CK_HK/art-55" 2>/dev/null)" "input_unsplittable=$ck55_note" "the proof names the failed pass"
+assert_contains "$(cat "$CK_HK/err-55")" "WARN: $ck55_note" "stderr names it, with awk's exit code"
+assert_eq "1" "$(ck_parts_count 55 +MARKER-OTHER)" "the rest of the input still reached a part"
+ck55_json=$(PATH="$CK_TMP/omitshim:$PATH" ZUVO_REVIEW_TEST_PROVIDERS="mock-success" bash "$ADV" --single --json < "$CK_HK/delalone.diff" 2>/dev/null) || true
+assert_contains "$(printf '%s' "$ck55_json" | jq -r '.input_unsplittable[0]' 2>/dev/null)" "$ck55_note" "--json carries it in input_unsplittable"

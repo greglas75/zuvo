@@ -169,4 +169,80 @@ out=$(pj | env ZUVO_ALLOW_ADHOC=1 ZUVO_AGENT=1 PG_REPO_ROOT="$TMP/copy" bash "$G
   && pass "(p6c) repo-wide missing hooksPath → warning, push allowed" || bad "(p6c) repo-wide missing hooksPath should only warn: $out"
 git config --local --unset core.hooksPath
 
+# (c) --check is a dry run of the push of the current branch. It exited 0 and said nothing (empty stdin fell
+# into the PreToolUse path), which read as a pass for work a real push blocks.
+export GIT_CONFIG_GLOBAL=/dev/null
+CK="$TMP/ck"; git init -q --bare "$TMP/ck.git"
+git init -q -b main "$CK" 2>/dev/null || { git init -q "$CK"; git -C "$CK" symbolic-ref HEAD refs/heads/main; }
+git -C "$CK" config user.email t@t.t; git -C "$CK" config user.name t; git -C "$CK" config commit.gpgsign false
+git -C "$CK" remote add origin "$TMP/ck.git"
+echo base > "$CK/base.txt"; git -C "$CK" add -A; git -C "$CK" commit -qm base; git -C "$CK" push -q -u origin main 2>/dev/null
+# check [env...] — runs the dry run in the fixture; sets rc and out.
+check() { out="$(cd "$CK" && env ZUVO_AGENT=1 PG_REPO_ROOT="$CK" "$@" bash "$GATE" --check </dev/null 2>&1)"; rc=$?; }
+says() { case "$out" in *"$1"*) true ;; *) false ;; esac; }
+check
+[ "$rc" -eq 2 ] && says "nothing to push" && says "NOT EVALUATED" && ! says "PASS" \
+  && pass "(c1) --check with nothing un-pushed: exit 2, says so, no pass" || bad "(c1) rc=$rc out=$out"
+git -C "$CK" checkout -q -b feature; echo tiny > "$CK/tiny.sh"; git -C "$CK" add -A; git -C "$CK" commit -qm tiny
+check
+[ "$rc" -eq 0 ] && says "PASS — @unpushed.." && pass "(c2) --check below the threshold: passes and names the range" || bad "(c2) rc=$rc out=$out"
+mkdir -p "$CK/src"; echo a > "$CK/src/a.sh"; echo b > "$CK/src/b.sh"; echo c > "$CK/src/c.sh"
+git -C "$CK" add -A; git -C "$CK" commit -qm feat
+check
+[ "$rc" -eq 1 ] && says "BLOCKED" && pass "(c3) --check on unreviewed work: BLOCKED, as the push would be" || bad "(c3) rc=$rc out=$out"
+real="$(cd "$CK" && printf 'refs/heads/feature %s refs/heads/feature %s\n' "$(git rev-parse HEAD)" "$ZEROS" \
+  | ZUVO_AGENT=1 PG_REPO_ROOT="$CK" bash "$GATE" 2>&1)"; rrc=$?
+[ "$rrc" -eq 1 ] && [ "$(grep -o 'unreviewed work ([^)]*)' <<<"$real")" = "$(grep -o 'unreviewed work ([^)]*)' <<<"$out")" ] \
+  && pass "(c4) --check and the real push judge the same range" || bad "(c4) real rc=$rrc: $real / check: $out"
+check ZUVO_ALLOW_ADHOC=1 ZUVO_ADHOC_LOG="$TMP/ck-adhoc.log"
+[ "$rc" -eq 1 ] && says "would skip this verdict" && [ ! -e "$TMP/ck-adhoc.log" ] \
+  && pass "(c5) --check under ZUVO_ALLOW_ADHOC: same verdict, nothing logged as a bypass" || bad "(c5) rc=$rc out=$out"
+out="$(cd "$CK" && env -i PATH="$PATH" PG_REPO_ROOT="$CK" bash "$GATE" --check </dev/null 2>&1)"; rc=$?
+[ "$rc" -eq 1 ] && says "human push is exempt" && pass "(c6) --check from a human shell still evaluates" || bad "(c6) rc=$rc out=$out"
+git -C "$CK" push -q origin feature 2>/dev/null
+check
+[ "$rc" -eq 2 ] && ! says "PASS" && pass "(c7) --check after the push: not evaluated, not a pass" || bad "(c7) rc=$rc out=$out"
+mkdir -p "$TMP/norepo"
+out="$(cd "$TMP/norepo" && env ZUVO_AGENT=1 GIT_CEILING_DIRECTORIES="$TMP" bash "$GATE" --check </dev/null 2>&1)"; rc=$?
+[ "$rc" -eq 2 ] && says "NOT EVALUATED" && pass "(c8) --check outside a repository: exit 2" || bad "(c8) rc=$rc out=$out"
+# git itself runs the hook with the remote's name and URL, and with empty stdin when there is nothing to push.
+out="$(cd "$CK" && ZUVO_AGENT=1 PG_REPO_ROOT="$CK" bash "$GATE" origin "$TMP/ck.git" </dev/null 2>&1)"; rc=$?
+[ "$rc" -eq 0 ] && [ -z "$out" ] && pass "(c9) git-native with nothing to push stays silent exit 0" || bad "(c9) rc=$rc out=$out"
+
+# (d) exit 0 only ever means "evaluated and would pass".
+line="refs/heads/x $(git -C "$CK" rev-parse HEAD) refs/heads/x $ZEROS"
+out="$(cd "$TMP/norepo" && printf '%s\n' "$line" | env ZUVO_AGENT=1 GIT_CEILING_DIRECTORIES="$TMP" bash "$GATE" --check --stdin 2>&1)"; rc=$?
+[ "$rc" -eq 2 ] && pass "(d1) ref lines outside a repository: exit 2" || bad "(d1) rc=$rc out=$out"
+
+git -C "$CK" checkout -q -b dangling main; echo t > "$CK/t.sh"; git -C "$CK" add -A; git -C "$CK" commit -qm t
+git -C "$CK" config --local core.hooksPath .nohooks
+check
+[ "$rc" -eq 2 ] && says "runs no gate" && pass "(d2) repo-wide dangling hooksPath: never exit 0" || bad "(d2) rc=$rc out=$out"
+git -C "$CK" config --local --unset core.hooksPath
+
+# (d3) two refs, one passing and one with no base to compare with (no remotes, orphan, no empty tree).
+NR="$TMP/nr"; git init -q -b main "$NR"; git -C "$NR" config user.email t@t; git -C "$NR" config user.name t
+git -C "$NR" config commit.gpgsign false
+echo b > "$NR/b.txt"; git -C "$NR" add -A; git -C "$NR" commit -qm base
+git -C "$NR" checkout -q -b small; echo s > "$NR/s.sh"; git -C "$NR" add -A; git -C "$NR" commit -qm s; SM=$(git -C "$NR" rev-parse HEAD)
+git -C "$NR" checkout -q --orphan lone; git -C "$NR" commit -qm lone; LONE=$(git -C "$NR" rev-parse HEAD)
+mkdir -p "$TMP/nobase-bin"
+printf '#!/bin/sh\nfor a in "$@"; do [ "$a" = hash-object ] && exit 1; done\nexec %s "$@"\n' "$(command -v git)" > "$TMP/nobase-bin/git"
+chmod +x "$TMP/nobase-bin/git"
+out="$(cd "$NR" && printf 'refs/heads/small %s refs/heads/small %s\nrefs/heads/lone %s refs/heads/lone %s\n' "$SM" "$ZEROS" "$LONE" "$ZEROS" \
+  | env PATH="$TMP/nobase-bin:$PATH" ZUVO_AGENT=1 PG_REPO_ROOT="$NR" bash "$GATE" --check --stdin 2>&1)"; rc=$?
+[ "$rc" -eq 2 ] && says "no base to compare with" && pass "(d3) a ref with no base is not hidden by a passing one" || bad "(d3) rc=$rc out=$out"
+
+# `dangling` still holds one small commit: evaluated, exit 0. A hang shows as 124, a missing `timeout` as 127.
+out="$(cd "$CK" && env ZUVO_AGENT=1 PG_REPO_ROOT="$CK" timeout 10 bash "$GATE" --check 2>&1 < <(sleep 20))"; rc=$?
+[ "$rc" -eq 0 ] && says "PASS — @unpushed.." && pass "(d4) --check does not wait on an open idle stdin" || bad "(d4) rc=$rc out=$out"
+# A mistyped dry run must not fall through to the hook, whose exit 0 reads as "would pass".
+for args in "--check some-url" "--check --verbose" "--check --stdin extra" "--check=1" "--chekc"; do
+  # shellcheck disable=SC2086
+  out="$(cd "$CK" && env ZUVO_AGENT=1 PG_REPO_ROOT="$CK" bash "$GATE" $args </dev/null 2>&1)"; rc=$?
+  [ "$rc" -eq 2 ] && says "NOT EVALUATED" && pass "(d5) '$args': exit 2, not a pass" || bad "(d5) '$args': rc=$rc out=$out"
+done
+out="$(cd "$CK" && printf 'garbage\n%s\n' "$line" | env ZUVO_AGENT=1 PG_REPO_ROOT="$CK" bash "$GATE" --check --stdin 2>&1)"; rc=$?
+[ "$rc" -eq 2 ] && says "not a ref line" && pass "(d6) a line that is not a ref line is not hidden by a good one" || bad "(d6) rc=$rc out=$out"
+
 if [ "$fail" -eq 0 ]; then echo "ALL PASS"; else echo "SOME FAILED"; exit 1; fi

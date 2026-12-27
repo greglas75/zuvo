@@ -34,6 +34,8 @@ If a CodeSift query fails with a repo/index error such as `Repository not found`
 
 Do not abandon CodeSift after the first repo/index failure when initialization has not yet been attempted.
 
+`search_text` reads `a|b` as literal text: pass `regex=true` for alternatives, or search each one.
+
 If CodeSift succeeds at indexing/init but later queries fail with `Transport closed` (or equivalent transport/session teardown), stop retrying CodeSift for the rest of the current skill run. Print one degraded-mode note and switch to native tools immediately.
 
 **Stale ON ARRIVAL (the index predates the working tree, before you changed anything).** Check this
@@ -47,7 +49,7 @@ git status --porcelain | head -1 # any uncommitted work at all
 
 If either is newer than `last_indexed`, the index describes a tree that no longer exists. Refresh
 before the first symbol/pattern query: `index_file(path=…)` per file when `git diff --name-only`
-lists a handful, `index_folder(path=<root>)` once when the gap is broad or the count is unknown.
+lists a handful, `index_folder(path=<root>)` once when the gap is broad (a large merge, rebase or branch switch) or the count is unknown.
 Then record `OK (N files / N symbols, reindexed)` in the availability block.
 
 **This is NOT the after-an-edit case below, and the cost argument there does not transfer.** That
@@ -168,6 +170,22 @@ a degraded parse, or a per-file parse error, its *silent* sections are unexamine
 which files failed to parse and re-check those natively; reporting the run's clean sections without
 that caveat converts a coverage hole into false confidence. The same applies to any tool whose
 response carries a `degraded`/`partial`/`errors[]` field — read it before quoting the result.
+
+### A scan that failed or did not cover the target is never clean
+
+| What happened | Record | Do |
+|---|---|---|
+| Call timed out | `call-failed(timeout) (<fallback>: <result>)` | narrow the scope and retry once, then fall back |
+| Host refused the call (permission mode) | `call-failed(permission) (<fallback>: <result>)` | do not retry; use the `codesift` CLI if it has the command, else native |
+| Language not parsed (`not_analyzed`, or `review_diff` / `changed_symbols` skip every changed file) | `not_analyzed(<language>) (<fallback>: <result>)` | do not retry; `git diff` + bounded `Read` |
+| Tool does not support this scope (path, workspace, untracked files) | `call-failed(unsupported-scope) (<fallback>: <result>)` | fall back for that scope only |
+
+The fallback is a tool or command that actually ran over the same files, and `<result>` is what it found
+there, with the file count. If none ran, write `(<fallback>: not run)`: the check is unmet and its dimension
+is unverified. A partly successful scan keeps its results and lists the unscanned part in one of these forms.
+
+**Repositories over about 20k files:** run `audit_scan` once per workspace (`file_pattern=`) and `nest_audit`
+once per workspace (`workspace=`); name the workspaces covered. The rest are unscanned, not clean.
 
 **Multi-git-root workspace** (CWD is NOT a git repo but contains N sub-repos): detect via `git rev-parse --show-toplevel` failing at CWD but succeeding in subdirs. Then `analyze_hotspots` returns empty (churn cannot span sub-roots) and `analyze_project` reports the largest sub-repo's stack as the whole workspace. Fall back to per-sub-repo `git log --name-only` for churn, and detect stack per sub-repo from each manifest — do not trust root-level `analyze_project` here.
 
@@ -535,6 +553,8 @@ Audit skills MUST emit this block at the top of their report (after the audit ti
 - `TRANSPORT-CLOSED` — MCP transport died mid-run; switched to native fallback
 - `EMPTY-RESULT (<fallback>)` — tool returned empty on a non-empty repo (anomaly); used `<fallback>`
 - `UNAVAILABLE` — CodeSift MCP not present in tool list at all
+- `call-failed(timeout) (<fallback>: <result>)`, `call-failed(permission) (…)`, `call-failed(unsupported-scope) (…)`,
+  `not_analyzed(<language>) (…)` — see "A scan that failed or did not cover the target is never clean"
 - `HOOKS-BLOCKED (<fallback>)` — CodeSift unreachable AND its precheck hooks refused the native fallback (Grep/Read/find); used `<fallback>` per "When the fallback itself is blocked"
 
 ### External CLI tools (madge, jscpd, radon, depcruise…) — availability is MEASURED, never assumed

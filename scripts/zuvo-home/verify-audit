@@ -22,10 +22,13 @@ This script verifies the audit report at write time. For every finding:
      `path/to/file.ext:LINE` or `path/to/file.ext:START-END`.
   2. The cited file MUST exist relative to the project root.
   3. The cited line number MUST be within the file's actual line count.
-  4. The finding section MUST contain a "Verified-against: <sha>"
-     line where <sha> matches the current git HEAD short SHA — proves
-     the agent re-read the file in this session, not just copied from
-     a prior audit at a different SHA.
+     Every citation on a `File:` line must resolve; elsewhere one is
+     enough, because prose also names moved code and bare file names.
+  4. A "Verified-against: <sha>" line, when present, MUST match the
+     current git HEAD — proves the agent re-read the file in this
+     session, not just copied from a prior audit at a different SHA.
+When the report's metadata names another commit as the audited one, 2-4
+are checked against that commit (see verify_citation_at for the limits).
 
 Usage:
   ~/.zuvo/verify-audit <audit_report_path>
@@ -51,6 +54,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from typing import NamedTuple
 
 
 def fail(msg: str, exit_code: int = 3) -> None:
@@ -114,16 +118,30 @@ def find_project_root(audit_path: Path) -> Path:
 # opener set and making the dash optional is what turns those vacuous passes into real checks.
 # A bare `R-1 [MUST-FIX] title` line (no opener) is also a header: the review SKILL's own finding
 # example used exactly that shape and parsed to zero findings (live test D3, 2026-11-21).
-SEVERITY_TAG = r"\[(?:MUST-FIX|RECOMMENDED|NIT|CRITICAL|HIGH|MEDIUM|LOW|BLOCKER)\]"
+# A bold id inside a list item or heading (`- **R-1 [MUST-FIX]** title`) needs the severity tag too: without
+# one, `- **P0** …` / `- **H1** tag` prose would become findings.
+# The tag may carry a disposition after a separator: `[MUST-FIX, FIXED]`.
+SEVERITY_TAG = (
+    r"\[(?P<tier>MUST-FIX|RECOMMENDED|NIT|CRITICAL|HIGH|MEDIUM|LOW|BLOCKER)"
+    r"(?:\s*[,;/|·+:][^\]\n]*|\s+[—–-][^\]\n]*)?\]"
+)
+_TAG = SEVERITY_TAG.replace("?P<tier>", "?:")
+_ID = r"[A-Z]{1,8}-?\d+(?:\.\d+)?(?:[-:][A-Z0-9-]+)*\b"
+# What may stand between a gate id and its severity tag: `CQ3=0(src/auth.ts:41) [MUST-FIX]`.
+# Its `\s*` belongs to the parenthesis: free-standing beside the `\s*` that follows it in the patterns
+# below, it made a long run of spaces cost cubic time.
+_SCORE_NOTE = r"(?:=(?:\d+|N/?A|PASS|FAIL)\b)?(?:\s*\((?:[^()\n]|\([^()\n]*\))*\))?"
+_BLOCK_OPENER = r"(?:#{2,4}\s+|[-*+]\s+|\d+[.)]\s+)"
 FINDING_LINE_RE = re.compile(
-    r"^\s*(?:#{1,4}\s+|[*_]{2}\s*|[-*]\s+|\d+[.)]\s+)?(?:[A-Z]{1,8}-?\d+(?:\.\d+)?\s*[—–:.-]*\s*)?[*_]{0,2}"
-    + SEVERITY_TAG,
+    r"^\s*(?:#{1,4}\s+|[-*+]\s+|\d+[.)]\s+)?[*_]{0,2}\s*"
+    r"(?:[A-Z]{1,8}-?\d+(?:\.\d+)?[*_]{0,2}\s*[—–:.·-]*\s*)?[*_]{0,2}" + SEVERITY_TAG,
     re.IGNORECASE,
 )
 FINDING_HEADER_RE = re.compile(
-    r"^(?:(?:#{2,4}\s+|[*_]{2}\s*|[-*]\s+|\d+\.\s+)|(?=[A-Z]{1,8}-?\d+(?:\.\d+)?\s*[—–:.-]*\s*"
-    + SEVERITY_TAG + r"))"
-    r"(?:[HMLC]\d+\b|(?:HIGH|MEDIUM|LOW|CRITICAL)-\d+\b|[A-Z]{1,8}-?\d+(?:\.\d+)?(?:[-:][A-Z0-9-]+)*\b)",
+    r"^(?:" + _BLOCK_OPENER + r"|[*_]{2}\s*"
+    r"|" + _BLOCK_OPENER + r"[*_]{2}\s*(?=" + _ID + r"[*_]{0,2}" + _SCORE_NOTE
+    + r"[*_]{0,2}\s*[—–:.·-]*\s*[*_]{0,2}" + _TAG + r")"
+    r"|(?=[A-Z]{1,8}-?\d+(?:\.\d+)?" + _SCORE_NOTE + r"\s*[—–:.-]*\s*" + _TAG + r"))" + _ID,
     re.IGNORECASE,
 )
 
@@ -142,14 +160,46 @@ FINDING_HEADER_RE = re.compile(
 #
 # This does not loosen the check: `verify_citation` still requires the path to EXIST, to be a file,
 # to sit inside the project root, and the line to be in range. A bare word cannot match (a `/` is
-# required) and a URL cannot (`://` is excluded), so the added shape either resolves to a real file
-# or is rejected exactly as before.
+# required, except for the closed list of root files below) and a URL cannot: every URL span is
+# removed before the scan (URL_RE), so no part of a link becomes a citation. A
+# range must be well formed — `:12–999x` is refused rather than read as `:12`, while a dash that
+# does not continue a range (`src/a.ts:12-based`, `:12->next`) leaves `:12` a citation. So the added shapes
+# either resolve to a real file or are rejected exactly as before.
+#
+# The opening anchor is a lookbehind, not `\b`: there is no word boundary between a backtick or a
+# space and `.`, so `\b` started the match one character late and `.github/workflows/ci.yml:12`
+# was resolved as `github/workflows/ci.yml` — every GitHub Actions ci-audit was rejected this way.
+# The lookbehind still refuses to start inside a longer path or word.
+#
+# The third shape is a short list of conventional EXTENSIONLESS root files (`Dockerfile:44`):
+# no `/` and no extension, so neither shape above could cite them. It is a closed list, not "any
+# word", so prose like `step:3` stays out.
+#
+# A path segment after a `/` may be a framework route: `[id]`, `[[...slug]]`, `(group)`, `@modal`, `$id`,
+# `+page`. Brackets count only as a balanced group inside a segment, so Markdown around a path stays out.
+_SEGMENT = r"[@+$]?(?:[\w.-]|\[{1,2}[\w.-]+\]{1,2}|\([\w.-]+\))+"
 FILE_LINE_RE = re.compile(
-    r"\b(?!\w+://)("
-    r"[\w./-]+\.(?:ts|tsx|js|jsx|mjs|cjs|py|php|kt|sql|prisma|json|md|yml|yaml|toml|sh|rb|go|rs|java|cs|swift|dart|scala)"
-    r"|[\w.-]+(?:/[\w.-]+)+"
+    r"(?<![\w./-])(?!\w+://)("
+    r"/?[\w.-]+(?:/+" + _SEGMENT + r")+"
+    r"|/?[\w.-]+\.(?:ts|tsx|js|jsx|mjs|cjs|py|php|kt|sql|prisma|json|md|yml|yaml|toml|sh|rb|go|rs|java|cs|swift|dart|scala)"
+    r"|(?:Dockerfile|Containerfile|Makefile|Justfile|Jenkinsfile|Procfile|Gemfile|Rakefile|Vagrantfile)(?:\.[\w-]+)?"
     r")"
-    r":(\d+)(?:[-–](\d+))?\b"
+    r":(\d+)(?:[-–](\d+))?\b(?![-–]\d)"
+)
+
+# A URL is removed whole before citations are scanned: a repo path in its path, query, fragment or
+# userinfo (`https://h/?f=src/a.ts:1`, `https://u@src/a.ts:1`) is a link, not a citation. The URL
+# stops at an UNMATCHED Markdown delimiter (`<>|)]`, backtick, quote; balanced `(…)`/`[…]` such as
+# `job(1)` or `[::1]` stay inside), so a citation glued to a link
+# (`[run](https://ci/1),src/a.ts:12`, `|https://ci/1|src/a.ts:12|`) survives. Only `scheme://`
+# URLs are removed; a scheme-less `example.com/a.ts:1` still has to resolve to a real file.
+URL_RE = re.compile(
+    r"\b[a-z][a-z0-9+.-]*://(?:[^\s<>|()\[\]`\"]|\([^\s<>|()\[\]`\"]*\)|\[[^\s<>|()\[\]`\"]*\])+",
+    re.IGNORECASE,
+)
+
+LOCATION_LINE_RE = re.compile(
+    r"^[ \t]*(?:[-*+][ \t]+)?[*_]{0,2}(?:Files?|Location)[*_]{0,2}[ \t]*:.*$", re.IGNORECASE | re.MULTILINE
 )
 
 # verification stamp inside a finding section
@@ -159,46 +209,328 @@ VERIFIED_RE = re.compile(
 )
 
 
-def split_findings(text: str) -> list[tuple[str, str]]:
-    """Return list of (header_line, body) for every finding section."""
-    lines = text.splitlines(keepends=True)
-    findings: list[tuple[str, list[str]]] = []
-    cur_header: str | None = None
-    cur_body: list[str] = []
-    for line in lines:
-        if FINDING_HEADER_RE.match(line.strip()):
-            if cur_header is not None:
-                findings.append((cur_header, cur_body))
-            cur_header = line.strip()
-            cur_body = []
-        elif cur_header is not None:
-            cur_body.append(line)
-    if cur_header is not None:
-        findings.append((cur_header, cur_body))
-    return [(h, "".join(body)) for h, body in findings]
+# ---- report structure ------------------------------------------------------
+#
+# Which lines open a finding, and which lines are evidence for it.
+#
+# A heading (`### R-1 …`), a bold line (`**R-1 — …**`) or a bare `R-1 [MUST-FIX] …` always opens a finding.
+# A LIST ITEM that starts with an id opens one too, except in these cases, which are all about an
+# id that is accounted for elsewhere or was explicitly not raised:
+#
+#   reference  the id is DEFINED by another finding of this report, and the item either carries no
+#              severity marker (`- F3 was fixed first` under `### F1`) or sits in a summary/roadmap
+#              section (`- R-1: do X (P2)`). An id nobody defines is a finding wherever it stands. Numbering
+#              can restart per section, so an item that cites file:line must cite something that resolves.
+#   dropped    the item sits under DROPPED / DISCARDED / REJECTED.
+#   question   the item sits under QUESTIONS (FOR AUTHOR) and has no severity marker.
+#
+# Such an item, with its indented continuation, is not evidence either: a citation in it must not back
+# the finding it happens to follow. Each one is printed as a NOTE. Only list items are exempt: a
+# heading, bold or bare tagged finding under DROPPED is still verified.
+#
+# A section ends at a heading of its own or a higher level, and at any label line (`**Findings**`,
+# `QUALITY WINS`), so an exempt section never reaches the findings after it. One opened by a label
+# instead of a heading covers its list only and ends at the first prose line, or at a tagged item
+# (`- R-2 [MUST-FIX] …`) after a blank line.
+#
+# Quality-gate vocabulary (`CQ3 …`, `Q1–Q25`, `Q11=0(path:42)`) is a score, not a finding, unless a
+# severity tag follows it; a heading must also carry a verdict or no title (VERDICT_NEXT_RE). A score item
+# in a list neither ends the finding around it nor backs it.
+#
+# A fenced block holds examples as often as findings, so inside one only an id with a severity tag
+# (`R-1 [MUST-FIX] …`) opens a finding; an untagged one is printed as a NOTE. Fenced lines are evidence
+# like any other: findings are routinely written with their `File:` line or the grep output in a fence.
+#
+# A finding's evidence ends at the next finding or at a heading that is not nested under it, so the
+# last finding cannot borrow a citation from QUALITY WINS. Stamps are read past that point: a stale one
+# still counts.
+LIST_OPENER_RE = re.compile(r"^(?:[-*+]\s+|\d+[.)]\s+)")
+MARKER_AFTER_ID_RE = re.compile(
+    r"^\S+\s*(?:[·:|—–-]\s*)?"
+    r"(?:[\[(]conf(?:idence)?[^\])]*[\])]\s*)?(?:severity\s*:\s*)?[\[(*_`]*\s*"
+    r"(?:MUST[- ]FIX|BLOCKER|CRITICAL|HIGH|MEDIUM|LOW|WARNING|RECOMMENDED|NIT|INFO)(?![\w-])",
+    re.IGNORECASE,
+)
+_GATE = r"(?:CQ|Q)-?\d+"
+GATE_SCORE_RE = re.compile(
+    _GATE + r"(?:\s?(?:[-–—/,+&]|\.{2,3})\s?" + _GATE + r")*"
+    r"(?P<score>=(?:\d+|N/?A|PASS|FAIL)\b)?"
+    # what may follow: `CQ8-001`, `CQ8.1` and `CQ8:TIMEOUT` are finding ids and must not match
+    r"(?(score)|(?=$|[\s*_]|[,;](?:\s|$)|:(?:\s|$|[*_]|[01]\b)|\.(?:\s|$)|[—–-]+(?:\s|$)))",
+    re.IGNORECASE,
+)
+TAG_NEXT_RE = re.compile(r"[*_]{0,2}" + _SCORE_NOTE + r"[\s*_—–:.·-]*" + _TAG, re.IGNORECASE)
+# A heading or bold line is a score only when it says so: after its gate ids comes a verdict or nothing. A
+# range from gate 1 (`Q1–Q25 test-file evaluation`) is the title of a scorecard. Anything else with a prose
+# title (`CQ8: no timeout on outbound call`) is a finding.
+VERDICT_NEXT_RE = re.compile(r"[\s*_:=—–-]*(?:$|(?:N/?A|PASS|FAIL)(?![\w-]))")
+SCORECARD_RE = re.compile(r"(?:CQ|Q)-?1\s?[-–—]\s?" + _GATE, re.IGNORECASE)
+# CommonMark: a fence is indented at most three spaces; four or more is an indented code line.
+FENCE_OPEN_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+HEADING_RE = re.compile(r"^(#{1,6})\s+(.*)$")
+# A title that starts with one of these and goes on as a section name, not as a sentence
+# ("Dropped tenant filter in the list query", "Rejected by the server: unvalidated input").
+# "Rejected or deferred" holds open work: not exempt.
+_TITLE_END = (
+    r"(?=\s*(?:$|[(:,/—–-]|(?:issues?|findings?|candidates?|claims?|items?|ids?|adversarial"
+    r")\b|(?:as|with|after|checked|by|in)\b(?!.*:\s*\S)))"
+)
+DROPPED_TITLE_RE = re.compile(r"(?:DROPPED|DISCARDED|REJECTED)" + _TITLE_END, re.IGNORECASE)
+OPEN_WORK_RE = re.compile(r"defer|backlog|accepted|open|unfixed", re.IGNORECASE)
+QUESTION_TITLE_RE = re.compile(r"QUESTIONS?(?=\s*(?:$|[(:]|for\b))", re.IGNORECASE)
+REFERENCE_TITLE_RE = re.compile(
+    r"\b(?:roadmap|summary|action (?:plan|items?)|next (?:steps?|actions?)|cross-?cutting|cross-?area|top \d+"
+    r"|quick wins|(?:short|medium|long)-term|fix order|priorit\w+)\b",
+    re.IGNORECASE,
+)
+# A whole-line label: `**Dropped (verified false):**`, `QUESTIONS FOR AUTHOR`, `Rejected, with reasons:`
+BOLD_LABEL_RE = re.compile(r"^\*\*([^*]+)\*\*:?$")
+CAPS_LABEL_RE = re.compile(r"^(?:\d+[.)]\s+)?([A-Z][A-Z0-9 /&()'-]{3,}):?$")
+PLAIN_LABEL_RE = re.compile(r"^([A-Za-z][^.:|`]{3,70}):$")
+# `CQ8:TIMEOUT` and `CQ8:RETRY` are two ids; `F4:HIGH` is F4 with its severity, `R-1:filter …` is R-1 + prose.
+ID_KEY_RE = re.compile(
+    r"(?i:[A-Z]{1,8}-?\d+(?:\.\d+)?(?:-[A-Z0-9]+)*)"
+    r"(?::(?!(?:MUST-FIX|BLOCKER|CRITICAL|HIGH|MEDIUM|LOW|WARNING|RECOMMENDED|NIT|INFO)\b)[A-Z][A-Z0-9-]*\b)*"
+)
+LABEL_RES = (BOLD_LABEL_RE, CAPS_LABEL_RE, PLAIN_LABEL_RE)
+LABEL_LEVEL = 99
 
 
-def unparsed_tagged_lines(text: str, parsed_ids: frozenset | set = frozenset()) -> list[str]:
-    """Severity-tagged finding lines (`- [MUST-FIX] title`, `R-1 [MUST-FIX] title`) that
-    split_findings does not treat as a header, with a file:line citation on the line itself or in the
-    lines below it up to the next blank line (max 6). A clean report that merely mentions `[LOW]`
-    without a citation is not matched; neither is a parsed header."""
+def _item_text(line: str) -> str:
+    """The line without its opener (`##`, `-`, `1.`, `**`)."""
+    return LIST_OPENER_RE.sub("", line.strip().lstrip("#").strip()).strip("*_ ")
+
+
+def _finding_id(header: str) -> str:
+    return (_item_text(header).split() or [""])[0].strip("*_").rstrip(":—–-.").strip("*_")
+
+
+def _id_key(header: str) -> str:
+    m = ID_KEY_RE.match(_item_text(header))
+    return m.group(0).upper() if m else ""
+
+
+def _is_tagged(header: str) -> bool:
+    """`R-1 [MUST-FIX] …`: the severity tag follows the id directly."""
+    item = _item_text(header)
+    m = re.match(_ID, item, re.IGNORECASE)
+    return m is not None and TAG_NEXT_RE.match(item, m.end()) is not None
+
+
+def _is_gate_score(header: str) -> bool:
+    item = _item_text(header)
+    m = GATE_SCORE_RE.match(item)
+    if m is None or TAG_NEXT_RE.match(item, m.end()):
+        return False
+    return bool(
+        LIST_OPENER_RE.match(header.strip()) or m.group("score")
+        or VERDICT_NEXT_RE.match(item, m.end()) or SCORECARD_RE.match(item)
+    )
+
+
+def _section_kind(title: str) -> str | None:
+    title = re.sub(r"^\d+[.)]\s*", "", title.strip().strip("*_ "))
+    if DROPPED_TITLE_RE.match(title) and not OPEN_WORK_RE.search(title):
+        return "dropped"
+    if QUESTION_TITLE_RE.match(title):
+        return "question"
+    return "reference" if REFERENCE_TITLE_RE.search(title) else None
+
+
+def _fenced(lines: list[str]) -> list[bool]:
+    """True for every line of a CLOSED fenced code block, the fence lines included. An unclosed fence is
+    ignored rather than allowed to hide the rest of the report."""
+    inside = [False] * len(lines)
+    # Shortest opener per fence character that found no closer: a later opener of that character
+    # and at least that length cannot find one either (its closer would have closed the earlier
+    # one), so it is skipped without rescanning — linear, not quadratic, on unclosed fences.
+    unclosed: dict[str, int] = {}
+    i = 0
+    while i < len(lines):
+        m = FENCE_OPEN_RE.match(lines[i])
+        if m and not (m.group(1)[0] == "`" and "`" in m.group(2)):
+            char, length = m.group(1)[0], len(m.group(1))
+            close = None
+            if length < unclosed.get(char, length + 1):
+                closer = re.compile(" {0,3}" + re.escape(char) + "{" + str(length) + r",}\s*")
+                close = next((j for j in range(i + 1, len(lines)) if closer.fullmatch(lines[j])), None)
+                if close is None:
+                    unclosed[char] = length
+            if close is not None:
+                for k in range(i, close + 1):
+                    inside[k] = True
+                i = close + 1
+                continue
+        i += 1
+    return inside
+
+
+class Finding(NamedTuple):
+    header: str
+    evidence: str  # header + the lines that may back it
+    extent: str    # header + everything up to the next finding (stamps are looked up here)
+
+
+class Report(NamedTuple):
+    findings: list[Finding]
+    exempt: list[str]        # list items with an id that were not read as findings
+    references: list[str]    # those of them that name a defined finding
+    fenced: list[str]        # untagged finding headers inside a code block
+    accounted: set[int]      # line numbers of finding headers and exempt items
+    preamble: list[str]      # the lines before the first finding (metadata)
+
+
+def _section_kinds(lines: list[str], fenced: list[bool]) -> list[str | None]:
+    """The kind of exempt section each line sits in."""
+    out: list[str | None] = []
+    kind: str | None = None
+    level = 0
+    after_blank = False
+    for line, is_fenced in zip(lines, fenced, strict=True):
+        stripped = line.strip()
+        if is_fenced or not stripped:
+            after_blank = not stripped
+            out.append(kind)
+            continue
+        heading = HEADING_RE.match(stripped)
+        is_finding = FINDING_HEADER_RE.match(stripped) is not None
+        label = None
+        if not heading and not is_finding:
+            label = next((m for p in LABEL_RES if (m := p.match(stripped))), None)
+        if heading:
+            new = None if is_finding else _section_kind(heading.group(2))
+            if new or kind is None or len(heading.group(1)) <= level:
+                kind, level = new, len(heading.group(1))
+        elif label:
+            kind, level = _section_kind(label.group(1)), LABEL_LEVEL
+        elif level == LABEL_LEVEL and line[:1] not in " \t" and (
+            not LIST_OPENER_RE.match(stripped) or (after_blank and _is_tagged(line))
+        ):
+            kind = None
+        after_blank = False
+        out.append(kind)
+    return out
+
+
+def parse_report(text: str, honour_fences: bool = True) -> Report:
+    lines = text.splitlines()
+    fenced = _fenced(lines) if honour_fences else [False] * len(lines)
+    kinds = _section_kinds(lines, fenced)
+    headers = [
+        FINDING_HEADER_RE.match(line.strip()) is not None and (not f or _is_tagged(line))
+        for line, f in zip(lines, fenced, strict=True)
+    ]
+    listed = [LIST_OPENER_RE.match(line.strip()) is not None for line in lines]
+    scores = [h and _is_gate_score(line) for h, line in zip(headers, lines, strict=True)]
+    by_heading = {
+        _id_key(line) for line, h, li, s in zip(lines, headers, listed, scores, strict=True)
+        if h and not li and not s
+    }
+    defined = by_heading | {
+        _id_key(line) for line, h, li, s, k in zip(lines, headers, listed, scores, kinds, strict=True)
+        if h and li and not s and k is None
+    }
+
+    def exempt_item(n: int) -> bool:
+        key, kind = _id_key(lines[n]), kinds[n]
+        if kind == "dropped" or (kind == "reference" and key in defined):
+            return True
+        if MARKER_AFTER_ID_RE.match(_item_text(lines[n])):
+            return kind == "question" and key in defined
+        return kind == "question" or key in by_heading
+
+    findings: list[Finding] = []
+    exempt: list[str] = []
+    references: list[str] = []
+    in_fence = [
+        line.strip() for line, f, h in zip(lines, fenced, headers, strict=True)
+        if f and not h and FINDING_HEADER_RE.match(line.strip()) and not _is_gate_score(line)
+    ]
+    accounted: set[int] = set()
+    preamble: list[str] = []
+    header = key = None
+    evidence: list[str] = []
+    extent: list[str] = []
+    citable = False       # the open finding still collects evidence
+    close_level = 0       # a heading at this level or above ends that evidence
+    parent_level = 2
+    opened_in = None      # the exempt section the open finding's own header sits in
+    muted = -1            # indentation of the exempt or score item being skipped, -1 when none
+    in_score = False      # that item is a score: a `File:` line under it is the finding's own
+
+    def close() -> None:
+        if header is not None:
+            findings.append(Finding(header, "\n".join(evidence), "\n".join(extent)))
+
+    for n, line in enumerate(lines):
+        stripped = line.strip()
+        indent = len(line) - len(line.lstrip())
+        heading = None if fenced[n] else HEADING_RE.match(stripped)
+        if (stripped and indent <= muted) or (in_score and LOCATION_LINE_RE.match(line)):
+            muted, in_score = -1, False
+        if headers[n]:
+            if scores[n]:
+                if listed[n]:
+                    if muted < 0:
+                        muted, in_score = indent, True
+                    continue
+                close()
+                header = None
+                continue
+            # `- F1 evidence: a.ts:3` under `### F1` is that finding's own text
+            own = (listed[n] and header is not None and citable and key in by_heading and _id_key(line) == key
+                   and not MARKER_AFTER_ID_RE.match(_item_text(line)))
+            if listed[n] and not own and exempt_item(n):
+                accounted.add(n)
+                exempt.append(stripped)
+                if kinds[n] not in ("dropped", "question"):
+                    references.append(stripped)
+                muted, in_score = indent, False
+                continue
+            if not own:
+                close()
+                accounted.add(n)
+                header, key, opened_in = stripped, _id_key(line), kinds[n]
+                evidence, extent, citable = [stripped], [stripped], True
+                close_level = len(heading.group(1)) if heading else parent_level
+                continue
+        elif heading:
+            parent_level = max(2, len(heading.group(1)))
+            if len(heading.group(1)) <= close_level:
+                citable = False
+        if header is None:
+            if not findings:
+                preamble.append("" if fenced[n] else line)
+            continue
+        if kinds[n] not in ("dropped", "question") or kinds[n] == opened_in:
+            extent.append(line)
+            if citable and muted < 0:
+                evidence.append(line)
+    close()
+    if not findings and honour_fences and any(fenced):
+        # Nothing outside the fences: a report pasted as one code block is still a report.
+        return parse_report(text, honour_fences=False)
+    return Report(findings, exempt, references, in_fence, accounted, preamble)
+
+
+def unparsed_tagged_lines(text: str, accounted: set[int], parsed_ids: set[str]) -> list[str]:
+    """Severity-tagged finding lines (`- [MUST-FIX] title`) that parse_report did not account for,
+    with a file:line citation on the line itself or in the lines below it up to the next blank line
+    (max 6). A clean report that merely mentions `[LOW]` without a citation is not matched."""
     lines = text.splitlines()
     out = []
     for idx, ln in enumerate(lines):
-        if not FINDING_LINE_RE.match(ln):
+        tagged = FINDING_LINE_RE.match(ln)
+        if not tagged or idx in accounted:
             continue
         # a NIT / LOW / MEDIUM bullet (and the "Pre-existing" block's `[NIT] (true severity [MUST-FIX])`) is
         # not a finding the gate verifies, so its citation being unchecked is not a hole
-        first_tag = re.search(SEVERITY_TAG, ln, re.IGNORECASE)
-        if first_tag and first_tag.group(0).strip("[]").upper() in ("NIT", "LOW", "MEDIUM"):
+        if tagged.group("tier").upper() in ("NIT", "LOW", "MEDIUM"):
             continue
         # a summary or body line that names an already-parsed finding (`- [MUST-FIX] fixed R-1 in a.ts:12`)
         # restates it; its citation was checked under its own header
         if any(re.search(r"(?<![A-Za-z0-9])" + re.escape(i) + r"(?![0-9])", ln, re.IGNORECASE)
                for i in parsed_ids):
-            continue
-        if FINDING_HEADER_RE.match(ln.strip()) and looks_like_finding(ln.strip()):
             continue
         window = [ln]
         for nxt in lines[idx + 1: idx + 7]:
@@ -210,66 +542,196 @@ def unparsed_tagged_lines(text: str, parsed_ids: frozenset | set = frozenset()) 
     return out
 
 
-def looks_like_finding(header: str) -> bool:
-    """Heuristic: any of these patterns are findings:
-       - H/M/L/C<digit>  (generic severity)
-       - HIGH-<n>, MEDIUM-<n>, LOW-<n>, CRITICAL-<n>
-       - <DIM>[.<SUB>][-<VARIANT>]<digit*>  e.g. DB12-NEW-001, S2.3-A, PT4-001, CC1-encoding
-    """
-    h = header.lstrip("#").lstrip("*").lstrip("_").strip()
-
-    # Quality-GATE ids are zuvo's SCORING vocabulary, not finding ids: CQ1-CQ29 (code),
-    # Q1-Q19 (test). A section headed `CQ3 validation scores` / `Q7 test quality` reports a
-    # score, so it has no file:line and no per-finding stamp — but the generic dimension
-    # pattern below (`[A-Z]{1,3}\d+`) matches `CQ3`/`Q7`, classified them as findings, and
-    # REJECTED otherwise-valid reports for "no file:line citation". Exclude the BARE token
-    # only: a variant-suffixed `CQ8-001` is a real finding id and still counts.
-    # A list marker is an opener, not part of the id — strip it before matching, or every
-    # `- R-1 ...` finding reads as starting with a dash and falls through to False.
-    h = re.sub(r"^(?:[-*]\s+|\d+\.\s+)", "", h).strip()
-
-    first = h.split()[0].rstrip(":—–-.").strip("*_") if h.split() else ""
-    # A gate RANGE (`Q1-Q25`, `CQ1-CQ40`) is the same scoring vocabulary (a live run's "- Q1-Q25: not printed"
-    # skipped-steps bullet was rejected as a finding with no citation).
-    if re.fullmatch(r"(?:CQ|Q)\d+(?:-(?:CQ|Q)\d+)?", first, re.IGNORECASE):
-        return False
-    # Same exclusion for the dashed spelling: `CQ-8` is still a score, not a finding id.
-    if re.fullmatch(r"(?:CQ|Q)-\d+", first, re.IGNORECASE):
-        return False
-
-    return bool(
-        re.match(r"^[HMLC]\d+\b", h, re.IGNORECASE)
-        or re.match(r"^(?:HIGH|MEDIUM|LOW|CRITICAL)-\d+\b", h, re.IGNORECASE)
-        # The dash is OPTIONAL here: `R-1`/`ADV-1`/`P-1` is the shape 109 of this repo's
-        # findings actually use, and requiring `R1` made the parser blind to all of them.
-        or re.match(r"^[A-Z]{1,8}-?\d+(?:\.\d+)?(?:[-:][A-Z0-9-]+)*\b", h, re.IGNORECASE)
-    )
-
-
 # ---- citation verification -------------------------------------------------
+
+# The commit a report says it audited: a metadata row before the first finding
+# (`| Commit | develop @ <sha> |`, `Audited commit: <sha>`, `Tree: HEAD <sha>`), else the end of a
+# one-range `range: <base>..<head>` header. A `Verified-against:` line is not one: it is the claim
+# being checked.
+AUDITED_LINE_RE = re.compile(
+    r"^[\s>|*_-]*(?:(?P<explicit>(?:audited|reviewed)\s+(?:commit|sha|tree|head))"
+    r"|commit(?:\s*\(HEAD\))?|git\s+sha|head(?:\s+sha)?|tree)"
+    r"[\s*_]*[:|](?P<value>.*)$",
+    re.IGNORECASE,
+)
+RANGE_LINE_RE = re.compile(
+    r"^[\s>|*_-]*range[\s*_]*[:|][\s`]*[0-9a-f]{7,40}\.\.\.?([0-9a-f]{7,40})[\s`|]*$", re.IGNORECASE
+)
+SHA_RE = re.compile(r"\b[0-9a-f]{7,40}\b", re.IGNORECASE)
+# The findings of such a report are about files no commit holds.
+DIRTY_TREE_RE = re.compile(
+    r"dirty|uncommitted|untracked|working[- ]tree|staged|\bplus\b|\s\+\s", re.IGNORECASE
+)
+# ... also when the metadata says so on its own line (`Working tree: dirty`, `Status: 3 uncommitted files`).
+# A negation counts only right before the word it negates: `3 modified files, 0 untracked` is dirty.
+DIRTY_STATE_RE = re.compile(
+    r"^[\s>|*_-]*(?:(?:git\s+)?status|(?:working[- ]?|work)?tree(?:\s+state)?|working copy|checkout|state)"
+    r"[\s*_`]*[:|](?!.*\bclean\b)"
+    r".*(?<!\bno )(?<!\bnot )(?<!\bwithout )(?<!\b0 )(?<!\bor )"
+    r"\b(?:dirty|uncommitted|unstaged|untracked|modified)\b",
+    re.IGNORECASE,
+)
+
+
+def _git(root: Path, *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", "--literal-pathspecs", *args], cwd=str(root), capture_output=True)
+
+
+class Tree(NamedTuple):
+    """An audited commit other than the checkout's HEAD."""
+    sha: str
+    in_history: bool  # HEAD contains it, so what changed since then is known to be newer
+
+
+def find_audited_tree(project_root: Path, preamble: list[str]) -> Tree | None:
+    explicit: set[str] = set()
+    implicit: set[str] = set()
+    ranges: set[str] = set()
+    if any(DIRTY_STATE_RE.match(line) for line in preamble):
+        return None
+    for line in preamble:
+        if m := RANGE_LINE_RE.match(line):
+            ranges.add(m.group(1))
+        elif (m := AUDITED_LINE_RE.match(line)) and (sha := SHA_RE.search(m.group("value"))):
+            if DIRTY_TREE_RE.search(line):
+                return None
+            (explicit if m.group("explicit") else implicit).add(sha.group(0))
+    for named in (explicit, implicit, ranges):
+        if not named:
+            continue
+        full = {
+            _git(project_root, "rev-parse", "-q", "--verify", s + "^{commit}").stdout.decode().strip()
+            for s in named
+        }
+        if len(full) != 1 or "" in full:
+            print("WARN: the audited commit named by the report is ambiguous or not in this repository "
+                  f"({', '.join(sorted(named))}) — citations are checked against the checkout")
+            return None
+        sha = full.pop()
+        if sha == _git(project_root, "rev-parse", "HEAD").stdout.decode().strip():
+            return None
+        rc = _git(project_root, "merge-base", "--is-ancestor", sha, "HEAD").returncode
+        if rc == 1 and not _git(
+            project_root, "for-each-ref", "--count=1", "--contains", sha,
+            "refs/heads", "refs/remotes", "refs/tags",
+        ).stdout.strip():
+            print(f"WARN: no branch or tag contains the audited commit {sha[:7]} — "
+                  "citations are checked against the checkout")
+            return None
+        return Tree(sha, rc == 0) if rc in (0, 1) else None
+    return None
+
+
+def _repo_path(project_root: Path, file_path: str) -> str | None:
+    """The cited path relative to the project root, or None when it escapes it."""
+    root = project_root.resolve().as_posix()
+    if file_path.startswith("/") and not file_path.startswith(root + "/"):
+        file_path = file_path.lstrip("/")  # `/src/a.ts` = from the repository root
+    rel = os.path.relpath(os.path.normpath(os.path.join(root, file_path)), root).replace(os.sep, "/")
+    return None if rel == ".." or rel.startswith("../") else rel
+
+
+def _range_error(cited: str, where: str, start_line: int, end_line: int | None, line_count: int) -> str:
+    if start_line < 1 or start_line > line_count:
+        return f"{cited}:{start_line} out of range (file has {line_count} lines{where})"
+    if end_line is not None and (end_line < start_line or end_line > line_count):
+        return f"{cited}:{start_line}-{end_line} out of range (file has {line_count} lines{where})"
+    return ""
+
 
 def verify_citation(
     project_root: Path, file_path: str, start_line: int, end_line: int | None
-) -> tuple[bool, str]:
-    abs_path = (project_root / file_path).resolve()
+) -> str:
+    """The reason the citation does not resolve in the checkout, or "" when it does."""
+    rel = _repo_path(project_root, file_path)
+    if rel is None:
+        return f"path escapes project root: {file_path}"
+    abs_path = (project_root / rel).resolve()
     try:
         abs_path.relative_to(project_root.resolve())
     except ValueError:
-        return False, f"path escapes project root: {file_path}"
+        return f"path escapes project root: {file_path}"
     if not abs_path.exists():
-        return False, f"file does not exist: {file_path}"
+        return f"file does not exist: {file_path}"
     if not abs_path.is_file():
-        return False, f"path is not a file: {file_path}"
+        return f"path is not a file: {file_path}"
     try:
-        with abs_path.open() as f:
+        with abs_path.open("rb") as f:
             line_count = sum(1 for _ in f)
-    except Exception as e:
-        return False, f"cannot read {file_path}: {e}"
-    if start_line < 1 or start_line > line_count:
-        return False, f"{file_path}:{start_line} out of range (file has {line_count} lines)"
-    if end_line is not None and (end_line < start_line or end_line > line_count):
-        return False, f"{file_path}:{start_line}-{end_line} out of range (file has {line_count} lines)"
-    return True, f"{file_path}:{start_line}{f'-{end_line}' if end_line else ''} OK"
+    except OSError as e:
+        return f"cannot read {file_path}: {e}"
+    return _range_error(file_path, "", start_line, end_line, line_count)
+
+
+def _blob_at(project_root: Path, sha: str, rel: str) -> tuple[str, bytes] | None:
+    """(object id, content) of a file in a commit, symlinks followed inside that commit; None when there is
+    no such file or a link leaves the tree."""
+    out = subprocess.run(
+        ["git", "cat-file", "--batch", "--follow-symlinks"],
+        cwd=str(project_root), input=f"{sha}:{rel}\n".encode(), capture_output=True,
+    ).stdout
+    head, _, data = out.partition(b"\n")
+    m = re.fullmatch(rb"([0-9a-f]{40,64}) blob (\d+)", head)
+    return (m.group(1).decode(), data[: int(m.group(2))]) if m else None
+
+
+def _changed_since(project_root: Path, sha: str, rel: str, oid: str) -> bool:
+    """Whether the file the checkout has at `rel`, behind any symlink, differs from the audited blob."""
+    target = _repo_path(project_root, (project_root / rel).resolve().as_posix())
+    blob = _blob_at(project_root, sha, target) if target else None
+    if blob is None or blob[0] != oid:
+        return True
+    return _git(project_root, "diff", "--quiet", sha, "--", str(target)).returncode != 0
+
+
+def verify_citation_at(
+    project_root: Path, tree: Tree, stamped: bool, file_path: str, start_line: int, end_line: int | None
+) -> str:
+    """The same check against the audited commit.
+
+    When HEAD already contains that commit, a file changed since then may hold the fix: the finding
+    counts only while the checkout still backs it. Stamped with the older commit, that means an
+    unchanged file (otherwise it is the carried-forward finding the stamp exists to catch);
+    unstamped, it must resolve in the checkout as well."""
+    rel = _repo_path(project_root, file_path)
+    if rel is None:
+        return f"path escapes project root: {file_path}"
+    at = f" at audited commit {tree.sha[:7]}"
+    blob = _blob_at(project_root, tree.sha, rel)
+    if blob is None:
+        return f"file does not exist: {file_path}{at}"
+    oid, data = blob
+    line_count = data.count(b"\n") + (1 if data and not data.endswith(b"\n") else 0)
+    error = _range_error(file_path, at, start_line, end_line, line_count)
+    if error or not tree.in_history:
+        return error
+    if not stamped:
+        return verify_citation(project_root, file_path, start_line, end_line)
+    if _changed_since(project_root, tree.sha, rel, oid):
+        return (
+            f"{file_path} changed since audited commit {tree.sha[:7]}, which HEAD contains: "
+            "re-read it at HEAD"
+        )
+    return ""
+
+
+def location_lines(evidence: str) -> list[str]:
+    """The finding's own `File:` / `Location:` lines, without asides in parentheses. One inside a code block
+    is tool output, unless the finding has no other."""
+    lines = evidence.splitlines()
+    found = [
+        (re.sub(r"\s\([^()]*\)", " ", line), fenced)
+        for line, fenced in zip(lines, _fenced(lines), strict=True) if LOCATION_LINE_RE.match(line)
+    ]
+    return [line for line, fenced in found if not fenced] or [line for line, _ in found]
+
+
+def check_citation(project_root: Path, tree: Tree | None, stamped: bool, m: re.Match[str]) -> str:
+    """verify_citation / verify_citation_at for one FILE_LINE_RE match."""
+    path, start, end = m.group(1), int(m.group(2)), int(m.group(3)) if m.group(3) else None
+    if tree:
+        return verify_citation_at(project_root, tree, stamped, path, start, end)
+    return verify_citation(project_root, path, start, end)
 
 
 # ---- main ------------------------------------------------------------------
@@ -293,10 +755,19 @@ def main() -> None:
         print(f"WARN: cannot determine current git SHA for {project_root} — skipping SHA stamp check")
 
     text = audit_path.read_text()
-    findings = [(h, b) for h, b in split_findings(text) if looks_like_finding(h)]
-    parsed_ids = {m.group(0).upper() for h, _ in findings
-                  if (m := re.search(r"[A-Z]{1,8}-?\d+(?:\.\d+)?", h.lstrip("#*_ -"), re.IGNORECASE))}
-    unparsed = unparsed_tagged_lines(text, parsed_ids)
+    report = parse_report(text)
+    findings = report.findings
+    for item in report.exempt:
+        print(
+            "NOTE: not read as a finding (its id is a reference, or it is listed as dropped / a question): "
+            f"{item[:100]}",
+            file=sys.stderr,
+        )
+    for item in report.fenced:
+        print(f"NOTE: not read as a finding (untagged, inside a code block): {item[:100]}", file=sys.stderr)
+    parsed_ids = {_id_key(f.header) for f in findings}
+    unparsed = unparsed_tagged_lines(text, report.accounted, parsed_ids)
+    tree = find_audited_tree(project_root, report.preamble) if current_sha else None
 
     if findings and unparsed:
         # One parsed finding must not vouch for a second one the parser skipped (a bullet with no ID,
@@ -339,7 +810,6 @@ def main() -> None:
         ) is not None
         # Severity-tagged findings (`[MUST-FIX]`) that cite file:line but parsed to zero sections are
         # the same vacuous pass (live test D3: the SKILL's own example shape verified nothing).
-        # A finding LINE: opener, optional ID, then the severity tag, with the citation on the same line.
         # (Whole-file co-occurrence rejected clean reports that merely mention `[LOW]` and a file:line.)
         tagged = bool(unparsed)
         if claims_findings or tagged:
@@ -366,59 +836,75 @@ def main() -> None:
     errors: list[str] = []
     verified_count = 0
 
-    for header, body in findings:
-        finding_id = header.lstrip("#").strip().split()[0].rstrip(":—–-").strip()
-        section = header + "\n" + body
+    for header, evidence, extent in findings:
+        finding_id = _finding_id(header) or header[:60]
+        name = f"  [{finding_id}]"
+
+        stamp_match = VERIFIED_RE.search(evidence) or VERIFIED_RE.search(extent)
+        stamp = stamp_match.group(1).lower() if stamp_match else ""
+        cur_lc = current_sha.lower()
+        stamped_head = bool(stamp and cur_lc) and (stamp.startswith(cur_lc) or cur_lc.startswith(stamp))
+        # A finding stamped with HEAD was re-read there, whatever commit the audit started from.
+        at = tree if tree and not stamped_head else None
 
         # 1. Must contain at least one file:line citation
-        citations = list(FILE_LINE_RE.finditer(section))
+        citations = list(FILE_LINE_RE.finditer(URL_RE.sub(" ", evidence)))
         if not citations:
             errors.append(
-                f"  [{finding_id}] no file:line citation found in section. "
-                f"Every finding MUST cite at least one path/to/file.ext:LINE."
+                f"{name} no file:line citation found in section. "
+                f"Every finding MUST cite at least one path/to/file.ext:LINE. Header: {header[:90]}"
             )
             continue
 
         # 2. + 3. At least one citation must resolve to an existing file at a valid line
-        any_valid = False
         last_err = ""
         for m in citations:
-            file_path, start_line, end_line = m.group(1), int(m.group(2)), m.group(3)
-            end_int = int(end_line) if end_line else None
-            ok, msg = verify_citation(project_root, file_path, start_line, end_int)
-            if ok:
-                any_valid = True
+            last_err = check_citation(project_root, at, bool(stamp), m)
+            if not last_err:
                 break
-            else:
-                last_err = msg
-        if not any_valid:
-            errors.append(f"  [{finding_id}] every cited file:line is unverifiable. Last error: {last_err}")
+        if last_err:
+            errors.append(f"{name} every cited file:line is unverifiable. Last error: {last_err}")
+            continue
+        # The `File:` line states where the finding IS, so there every citation must resolve.
+        located = [
+            error
+            for line in location_lines(evidence)
+            for m in FILE_LINE_RE.finditer(URL_RE.sub(" ", line))
+            if (error := check_citation(project_root, at, bool(stamp), m))
+        ]
+        if located:
+            errors.append(f"{name} the File: line cites a location that does not resolve: {located[0]}")
             continue
 
-        # 4. (Optional, recommended) per-finding Verified-against stamp.
-        # The citation resolution above is the primary proof — if the cited
-        # file:line exists in the current tree, the agent had to look at it.
-        # The stamp is a stronger guarantee but is no longer strictly required
-        # per finding (single report-level stamp is also sufficient — see
-        # report-level check below). If a stamp is present but doesn't match
-        # current SHA, that IS still a hard fail — proves the finding was
-        # carried forward without re-verification.
-        if current_sha:
-            stamp_match = VERIFIED_RE.search(section)
-            if stamp_match:
-                stamp_sha = stamp_match.group(1).lower()
-                cur_lc = current_sha.lower()
-                if not (stamp_sha.startswith(cur_lc) or cur_lc.startswith(stamp_sha)):
-                    errors.append(
-                        f"  [{finding_id}] Verified-against: {stamp_sha} does not match "
-                        f"current SHA {cur_lc}. "
-                        f"Finding carried forward from a prior audit without re-verification."
-                    )
-                    continue
+        # 4. (Optional, recommended) per-finding Verified-against stamp. The citation is the primary
+        # proof; a stamp that names neither HEAD nor the audited commit is still a hard fail — it proves
+        # the finding was carried forward without re-verification.
+        if current_sha and stamp and not stamped_head and not (at and at.sha.startswith(stamp)):
+            expected = f"current SHA {cur_lc}" + (f" or audited commit {at.sha[:7]}" if at else "")
+            errors.append(
+                f"{name} Verified-against: {stamp} does not match {expected}. "
+                f"Finding carried forward from a prior audit without re-verification."
+            )
+            continue
 
         verified_count += 1
 
+    for item in report.references:
+        checks = [
+            check_citation(project_root, tree, False, m) for m in FILE_LINE_RE.finditer(URL_RE.sub(" ", item))
+        ]
+        if checks and all(checks):
+            errors.append(
+                f"  [{_finding_id(item)}] a list item reuses this id but cites nothing that resolves: "
+                f"{checks[-1]}. If it is another finding, give it its own id. Item: {item[:90]}"
+            )
+
     print(f"verify-audit: {audit_path.name}")
+    if tree:
+        print(f"  audited commit:    {tree.sha[:7]} (checkout HEAD is {current_sha})")
+        if not tree.in_history:
+            print(f"NOTE: citations not stamped with HEAD were checked at {tree.sha[:7]}, "
+                  "a commit HEAD does not contain")
     print(f"  findings detected: {len(findings)}")
     print(f"  verified:          {verified_count}")
     print(f"  unverified:        {len(errors)}")
@@ -431,7 +917,7 @@ def main() -> None:
         print("Each rejected finding either:")
         print("  - lacks a file:line citation,")
         print("  - cites a file:line that doesn't exist or is out of range,")
-        print("  - or lacks 'Verified-against: <current-sha>' stamp.")
+        print("  - or carries a Verified-against stamp of another commit.")
         print()
         print("To fix: re-read each cited file in the current working tree, ")
         print("update file:line if the line number drifted, and add ")

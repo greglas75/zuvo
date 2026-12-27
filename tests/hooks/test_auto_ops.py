@@ -74,6 +74,7 @@ class Env(unittest.TestCase):
         self.home = os.path.join(self.tmp, "zuvo")
         os.makedirs(self.home)
         self.env = {k: os.environ.get(k) for k in ("ZUVO_HOME", "ZUVO_RELEASE_REPO", "ZUVO_CLAUDE_BIN",
+                                                    "ZUVO_AUTOINSTALL_CLAUDE_BIN",
                                                     "ZUVO_OP_BIN", "GIT_CONFIG_GLOBAL")}
         os.environ.update(ZUVO_HOME=self.home, GIT_CONFIG_GLOBAL="/dev/null")
 
@@ -183,7 +184,7 @@ class Release(Env):
             f.write("0.0.0 ✔ enabled")
         self.claude = os.path.join(self.tmp, "claude")
         self.set_claude(update_rc=0)
-        os.environ.update(ZUVO_RELEASE_REPO=self.origin, ZUVO_CLAUDE_BIN=self.claude)
+        os.environ.update(ZUVO_RELEASE_REPO=self.origin, ZUVO_AUTOINSTALL_CLAUDE_BIN=self.claude)
 
     def set_claude(self, update_rc, marketplace_rc=0):
         self.claude_calls = os.path.join(self.tmp, "claude-calls")
@@ -226,6 +227,15 @@ esac
         rc, out = self.quiet(RA.locked_pass)
         self.assertEqual((rc, self.installs()), (0, ["v1.0.0"]), "an installed release is installed once")
         self.assertEqual(self.calls(), ["plugin list"], "a plugin already on the release is not updated")
+
+    def test_a_machine_with_the_claude_review_lane_switched_off_still_updates_the_plugin(self):
+        # catches reading the reviewers' ZUVO_CLAUDE_BIN: a host that sets it to a missing path to keep Claude
+        # out of reviews installed every release and never once updated the plugin
+        os.environ["ZUVO_CLAUDE_BIN"] = "/nonexistent/claude"
+        rc, out = self.quiet(RA.locked_pass)
+        self.assertEqual(rc, 0, out)
+        with open(self.plugin) as f:
+            self.assertEqual(f.read().split()[0], "1.0.0")
 
     def test_a_tag_off_main_is_skipped_and_the_newest_main_release_installed(self):
         # catches installing a tag pushed on a review branch, and such a tag blocking every release below it

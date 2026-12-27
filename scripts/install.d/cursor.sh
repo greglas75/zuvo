@@ -205,6 +205,7 @@ install_cursor() {
     install_files_atomic "cursor scripts" "$HOME/.cursor/scripts" "$ZUVO_DIR"/scripts/infra-collect.sh || _vc_rc=1
     # write-tests executable gate + Phase-0 reviewer canary + artifact pair sync (2026-07-31)
     install_files_atomic "cursor scripts" "$HOME/.cursor/scripts" "$ZUVO_DIR"/scripts/test-coverage-gate.py || _vc_rc=1
+    install_files_atomic "cursor scripts" "$HOME/.cursor/scripts" "$ZUVO_DIR"/scripts/validate-pentest-output.sh || _vc_rc=1
     install_files_atomic "cursor scripts" "$HOME/.cursor/scripts" "$ZUVO_DIR"/scripts/reviewer-preflight.sh || _vc_rc=1
     install_files_atomic "cursor scripts" "$HOME/.cursor/scripts" "$ZUVO_DIR"/scripts/review-artifact-sync.sh || _vc_rc=1
     # review-artifact-sync.sh sources path-contain.sh from its OWN directory, so the shared
@@ -224,7 +225,7 @@ install_cursor() {
     # verify_copied stays the hard verdict on the copies above; check before making the claim.
     # Not `&&`-chained — see the matching block in install.d/codex.sh for why a short-circuit under-reports.
     verify_copied "cursor scripts" "$ZUVO_DIR/scripts" "$HOME/.cursor/scripts" \
-      benchmark.sh adversarial-review.sh reviewer-model-route.sh blind-audit-codex.sh infra-collect.sh test-coverage-gate.py reviewer-preflight.sh review-artifact-sync.sh install-refactor-gate.sh || _vc_rc=1
+      benchmark.sh adversarial-review.sh reviewer-model-route.sh blind-audit-codex.sh infra-collect.sh test-coverage-gate.py reviewer-preflight.sh review-artifact-sync.sh install-refactor-gate.sh validate-pentest-output.sh || _vc_rc=1
     verify_copied "cursor scripts (gate)" "$ZUVO_DIR/hooks" "$HOME/.cursor/scripts" refactor-safety-gate.sh || _vc_rc=1
     verify_copied "cursor scripts (lib)" "$ZUVO_DIR/hooks/lib" "$HOME/.cursor/scripts" path-contain.sh || _vc_rc=1
     if [ "$_vc_rc" -eq 0 ]; then

@@ -473,12 +473,16 @@ new_remote_fixture "$CVT" "$CVR" || { bad "CVT fixture init failed"; echo "SOME 
   printf 'x\n' > f.js; git add -A; git commit -qm base; git push -q origin main
   git checkout -q -b feat
   printf 'a\nb\nc\nd\ne\n' > f.js; git add -A; git commit -qm add5   # +5 churn
-  printf 'x\n' > f.js; git add -A; git commit -qm revert            # -5 churn (net delta = 0)
+  printf 'x\ny\n' > f.js; git add -A; git commit -qm revert         # all but one line put back (net delta = 1)
 ) >/dev/null 2>&1
 cl="$(cd "$CVT" && PG_REPO_ROOT="$CVT" bash -c '. "'"$LIB"'"; pg_changed_lines "@unpushed..HEAD"' 2>/dev/null)"
 { [ "${cl:-0}" -ge 10 ] 2>/dev/null; } \
-  && pass "SENTINEL: line-count is safe over-count (churn=$cl ≥ net delta 0, never under-scopes)" \
+  && pass "SENTINEL: line-count is safe over-count (churn=$cl ≥ net delta 1, never under-scopes)" \
   || bad "SENTINEL: expected churn≥10, got [$cl]"
+# A file put back completely is not in the file set, so its churn must not count either: lines without a
+# file demand a review no artifact can grant (pg_range_reviewed refuses an empty set).
+cl="$(cd "$CVT" && printf 'x\n' > f.js && git commit -qam "full revert" && PG_REPO_ROOT="$CVT" bash -c '. "'"$LIB"'"; pg_changed_lines "@unpushed..HEAD"; pg_is_substantial "@unpushed..HEAD" && echo substantial' 2>/dev/null)"
+[ "$cl" = "0" ] && pass "SENTINEL: a fully reverted file demands no review" || bad "SENTINEL: fully reverted file got [$cl], expected 0"
 rm -rf "$CVT" "$CVR"
 
 # SENTINEL: a MERGE's conflict-resolution lines are COUNTED (combined-numstat first-pair parse),
@@ -635,6 +639,68 @@ tr_f="$(cd "$TRT" && PG_REPO_ROOT="$TRT" bash -c 'git() { case " $* " in *" ls-t
 case "$tr_f" in *"mig/a/m.sql"*) pass "TRANSIENT: a git error answering 'absent?' keeps the path (no fail-open drop)" ;;
   *) bad "TRANSIENT: a failing ls-tree dropped paths [$tr_f]" ;; esac
 rm -rf "$TRT" "$TRR"
+
+# ---------- NET ZERO: a file the branch changed and put back needs no review (rdesigner #23829) ----------
+# Bug caught: a branch edited a file, a later commit restored the remote's exact content, and the gate
+# still demanded a review of a file the push does not change. The same content with another mode, a real
+# edit, and another branch's pushed edit undone here are changes and stay.
+NZT="$(mktemp -d)"; NZR="$(mktemp -d)"
+new_remote_fixture "$NZT" "$NZR" || { bad "NZT fixture init failed"; echo "SOME FAILED"; exit 1; }
+(
+  cd "$NZT" || exit 1
+  for n in back real mode other; do echo one > "$n.js"; done; git add -A; git commit -qm base; git push -q origin main
+  git checkout -q -b side; echo two > other.js; git commit -qam "side edit"; git push -q origin side
+  git checkout -q -b feat; for n in back real mode; do echo two > "$n.js"; done; git commit -qam edit
+  echo one > back.js; echo one > mode.js; echo one > other.js; git update-index --chmod=+x mode.js
+  git add back.js other.js; git update-index --cacheinfo "100755,$(git rev-parse main:mode.js),mode.js"; git commit -qm "put back"
+) >/dev/null 2>&1
+nz_f="$(cd "$NZT" && PG_REPO_ROOT="$NZT" bash -c '. "'"$LIB"'"; pg_changed_production "@unpushed..HEAD"' 2>/dev/null | sort | tr '\n' ' ')"
+[ "$nz_f" = "mode.js other.js real.js " ] \
+  && pass "NET ZERO: a file put back to the remote's content drops out; a mode change, a real edit and an undone pushed edit stay" \
+  || bad "NET ZERO: expected [mode.js other.js real.js ], got [$nz_f]"
+nz_f="$(cd "$NZT" && PG_REPO_ROOT="$NZT" bash -c 'git() { case " $* " in *" ls-tree -r "*) ;; *" ls-tree "*) return 128 ;; esac; command git "$@"; }; . "'"$LIB"'"; pg_changed_production "@unpushed..HEAD"' 2>/dev/null | sort | tr '\n' ' ')"
+case "$nz_f" in *"back.js"*) pass "NET ZERO: a git error keeps the path (no fail-open drop)" ;;
+  *) bad "NET ZERO: a failing ls-tree dropped back.js [$nz_f]" ;; esac
+( cd "$NZT" && bash -c '. "'"$LIB"'"; _pgl_same_at_bounds "$PWD" HEAD back.js ""' ) >/dev/null 2>&1 \
+  && bad "NET ZERO: an empty boundary list counted as a match" || pass "NET ZERO: no boundary to compare with keeps the path"
+rm -rf "$NZT" "$NZR"
+
+# ---------- UPSTREAM DELETE: a deletion the remote made and the branch only merged needs no review ----------
+# Bug caught: a branch edited a file in an un-pushed commit, then merged a main that had DELETED it. At the
+# tip the file is gone, exactly as on the remote, yet the gate demanded coverage and no artifact could give
+# it (no un-pushed commit deletes it). Our own deletions — a commit's, or a merge result's — still count.
+UDT="$(mktemp -d)"; UDR="$(mktemp -d)"
+new_remote_fixture "$UDT" "$UDR" || { bad "UDT fixture init failed"; echo "SOME FAILED"; exit 1; }
+(
+  cd "$UDT" || exit 1
+  for n in up mine evil; do echo one > "$n.js"; done; git add -A; git commit -qm base; git push -q origin main
+  git branch older
+  echo one > late.js; git add -A; git commit -qm "add late"; git push -q origin main
+  git checkout -q -b feat; echo two > up.js; echo two > late.js; echo keep > keep.js; git add -A; git commit -qm "edit"
+  git checkout -q main; git rm -q up.js; git commit -qm "upstream deletes"; git push -q origin main
+  git checkout -q older; echo o > older.js; git add -A; git commit -qm "older branch"; git push -q origin older
+  git checkout -q feat; git merge -q --no-edit main; git rm -q up.js; git commit -qm "take the upstream deletion"
+  git rm -q mine.js; git commit -qm "our own deletion"
+  # `older` never had late.js and the merge result drops it by hand: our deletion, not an upstream one.
+  git merge -q --no-commit --no-ff older; git rm -q late.js evil.js; git commit -qm "merge older, drop late and evil"
+) >/dev/null 2>&1
+ud() { (cd "$UDT" && PG_REPO_ROOT="$UDT" bash -c "${1:-}"'. "'"$LIB"'"; pg_changed_production "@unpushed..HEAD"' 2>/dev/null | sort | tr '\n' ' '); }
+ud_f="$(ud)"
+case " $ud_f" in *" keep.js "*) ;; *) bad "UPSTREAM DELETE: the file set is missing keep.js [$ud_f]" ;; esac
+case " $ud_f" in *" up.js "*) bad "UPSTREAM DELETE: a merged-in remote deletion still demands review [$ud_f]" ;;
+  *) pass "UPSTREAM DELETE: a file the remote deleted and the branch had edited drops out after the merge" ;; esac
+case " $ud_f" in *" mine.js "*) pass "UPSTREAM DELETE: a deletion made by an un-pushed commit still needs coverage" ;;
+  *) bad "UPSTREAM DELETE: our own deletion dropped out [$ud_f]" ;; esac
+case " $ud_f" in *" evil.js "*) pass "UPSTREAM DELETE: a path every parent holds and the merge result drops stays" ;;
+  *) bad "UPSTREAM DELETE: evil.js (hand-dropped in a merge) dropped out [$ud_f]" ;; esac
+case " $ud_f" in *" late.js "*) pass "UPSTREAM DELETE: a hand-drop beside a parent that never had the path stays" ;;
+  *) bad "UPSTREAM DELETE: late.js (hand-dropped in a merge) dropped out [$ud_f]" ;; esac
+ud_f="$(ud 'git() { case " $* " in *" merge-base --all "*) return 128 ;; esac; command git "$@"; }; ')"
+case " $ud_f" in *" up.js "*) pass "UPSTREAM DELETE: a git error keeps the path (no fail-open drop)" ;;
+  *) bad "UPSTREAM DELETE: a failing merge-base dropped up.js [$ud_f]" ;; esac
+( cd "$UDT" && PG_REPO_ROOT="$UDT" bash -c 'set -eu -o pipefail; . "'"$LIB"'"; s="$(pg_changed_production "@unpushed..HEAD")"; case "$s" in *up.js*) exit 1 ;; *keep.js*) ;; *) exit 1 ;; esac' ) >/dev/null 2>&1 \
+  && pass "UPSTREAM DELETE: same verdict under set -e" || bad "UPSTREAM DELETE: differs or aborts under set -e"
+rm -rf "$UDT" "$UDR"
 
 # ---------- Task 3: pg_unpushed_range emits @unpushed, NO merge-base loop ----------
 # G5: no merge-base call inside pg_unpushed_range (O(N) loop deleted)

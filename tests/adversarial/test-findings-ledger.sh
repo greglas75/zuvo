@@ -416,3 +416,50 @@ new_case
 LEDGER_RUN_IDS="$(printf 'env.ts:1:leaked-from-env\n')" review "$PROJ_A" "mock-findings-text" >/dev/null 2>"$FL_TMP/fl26b.err" || true
 assert_contains "$(cat "$FL_TMP/fl26b.err")" "recorded 5 finding ID(s)" "a writable ledger: the 5 IDs of this run"
 case "$(cat "$FL_TMP/fl26b.err")" in *leaked-from-env*) fail "an ID from the caller's environment is not listed" "listed" ;; *) pass "an ID from the caller's environment is not listed" ;; esac
+
+start_test "FL.27 a batch of verdicts scans the ledger once and starts no process per verdict"
+# Bug: one grep and one subshell per row, after two regex substitutions on every line of the log; on a ledger of
+# hundreds of MB recording a review's verdicts took minutes.
+new_case
+mkdir -p "$FL_TMP/countbin"; : > "$FL_TMP/count.log"
+for t in awk grep; do
+  { printf '#!/usr/bin/env bash\necho %s >> "$FL_COUNT"\n' "$t"; printf 'exec %q "$@"\n' "$(command -v "$t")"; } > "$FL_TMP/countbin/$t"
+  chmod +x "$FL_TMP/countbin/$t"
+done
+args=()
+for i in $(seq 1 40); do
+  printf '2026-01-01T00:00:00Z\tr\tcode\tm\tu\tmany.ts:%s:x\tWARNING\thigh\tmany.ts:%s\tnew\t%s\n' "$i" "$i" "$PA" >> "$LEDGER"
+  args+=(--record-disposition "many.ts:$i:x" fixed)
+done
+fl27_spawns() { : > "$FL_TMP/count.log"; FL_COUNT="$FL_TMP/count.log" PATH="$FL_TMP/countbin:$PATH" record "$PROJ_A" "$@" 2>&1; }
+fl27_spawns "${args[@]:0:3}" >/dev/null   # also writes the schema marker, so both counts below are of the scan
+fl27_spawns "${args[@]:0:3}" >/dev/null; one=$(wc -l < "$FL_TMP/count.log" | tr -d ' ')
+out=$(fl27_spawns "${args[@]}"); forty=$(wc -l < "$FL_TMP/count.log" | tr -d ' ')
+assert_contains "$out" "recorded 40 disposition(s)" "all 40 recorded"
+assert_eq "$one" "$forty" "as many awk and grep runs for 40 verdicts as for one"
+
+start_test "FL.28 the ledger scan matches whole ids and projects, literally"
+# Bug guarded: the prefilter and the in-shell match must not widen what is accepted — a fingerprint is data, not a
+# pattern, and a project whose path merely contains this one's name is another project.
+new_case
+fl28_row() { printf '2026-01-01T00:00:00Z\tr\tcode\tm\tu\t%s\tWARNING\thigh\tf.ts:1\tnew\t%s\n' "$1" "$2" >> "$LEDGER"; }
+fl28_row 'dir/[id].ts:1:a b*' "$PA"
+fl28_row 'only.ts:1:elsewhere' "$PA-two"
+rc=0; record "$PROJ_A" --record-disposition 'dir/[id].ts:1:a b*' fixed >/dev/null 2>&1 || rc=$?
+assert_eq "0" "$rc" "an id with glob characters is matched as text"
+for id in 'dir/[id].ts:1:a b' '*' 'dir/i.ts:1:a b*' 'only.ts:1:elsewhere'; do
+  rc=0; record "$PROJ_A" --record-disposition "$id" fixed >/dev/null 2>&1 || rc=$?
+  assert_eq "1" "$rc" "'$id' was never raised here → refused"
+done
+# A sharer known only from a trailing-slash path still makes the bare basename ambiguous.
+fl28_row 'bare.ts:1:x' proj-alpha
+rc=0; record "$PROJ_A" --record-disposition 'bare.ts:1:x' fixed >/dev/null 2>&1 || rc=$?
+assert_eq "0" "$rc" "control: the bare raise is this checkout's while no other has the name"
+fl28_row 'other.ts:1:x' "/elsewhere/proj-alpha/"
+rc=0; record "$PROJ_A" --record-disposition 'bare.ts:1:x' fixed >/dev/null 2>&1 || rc=$?
+assert_eq "1" "$rc" "…and nobody's once another checkout has it"
+
+start_test "FL.29 --record-disposition leaves the caller's stdin alone (a while-read loop keeps its lines)"
+new_case; seed_review
+assert_eq "left:one two " "$(printf 'one\ntwo\n' | { record "$PROJ_A" --record-disposition "$TENANT" fixed >/dev/null 2>&1; printf 'left:'; tr '\n' ' '; })" \
+  "nothing was read from stdin"

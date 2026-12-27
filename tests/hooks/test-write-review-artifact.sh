@@ -272,5 +272,16 @@ else
   bad "(8) rc=$RC: $(printf '%s' "$OUT" | tr '\n' '|')"
 fi
 
+# (9) Bug: a review of a frozen range got an artifact for HEAD instead of the range it covered.
+git -C "$R" checkout -q -f revert || die "checkout revert"; rm -rf "$REVIEWS"
+FROZEN="$(git -C "$R" rev-parse HEAD)"
+git -C "$R" commit -q --allow-empty -m later || die "commit after the review"
+wra --slug frozen --proof zuvo/proofs/revert.txt --head "$FROZEN"
+if [ "$RC" = 0 ] && grep -qx "range: $BASE..$FROZEN" "$REVIEWS/$(printf '%.7s' "$BASE")..$(printf '%.7s' "$FROZEN")-frozen.md"; then
+  pass "(9) --head names the reviewed commit, not HEAD"
+else
+  bad "(9) rc=$RC: $(printf '%s' "$OUT" | tr '\n' '|')"
+fi
+
 if [ "$fail" = 0 ]; then echo "ALL PASS"; exit 0; fi
 echo "SOME FAILED"; exit 1

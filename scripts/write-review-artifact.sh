@@ -127,9 +127,9 @@ BASE7="${BASE_SHA:0:7}"; HEAD7="${HEAD_SHA:0:7}"   # exactly 7, whatever core.ab
 STEM="${BASE7}..${HEAD7}-${SLUG}"
 
 # ── files: the range's changed paths, one per line ──
-# files: what the push gate counts is every path an un-pushed COMMIT touches, not the net diff — a file
-# edited and later reverted is still demanded (hooks/lib/pipeline-gate-lib.sh pg_changed_production).
-# Mirrored here as a superset: each non-merge commit's paths, each merge's `-c` paths, and the net diff,
+# files: the push gate starts from every path an un-pushed COMMIT touches, not the net diff
+# (hooks/lib/pipeline-gate-lib.sh pg_changed_production), and then drops some it can prove unchanged.
+# Listed here as a superset of that: each non-merge commit's paths, each merge's `-c` paths, and the net diff,
 # all with renames as delete+add.
 range_paths() {
   local m merges

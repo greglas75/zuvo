@@ -115,27 +115,36 @@ if [[ -n "$RECORD_ROWS" ]]; then
   # absolute path) — unless another absolute project in the ledger has that basename, when the bare row
   # could be either's. The verdict row is still written under the absolute path; --effectiveness joins them.
   _rd_base="${_rd_proj%/}"; _rd_base="${_rd_base##*/}"
-  # ENVIRON, not -v: awk -v processes backslash escapes, so the value compared would not be
-  # the value written.
-  _rd_known="$(RD_PROJ="$_rd_proj" RD_BASE="$_rd_base" awk -F'\t' '
+  # One pass over the ledger, whatever the batch size, and no process per row: this log is hundreds of MB. The
+  # grep only drops rows that cannot matter — a raise of this checkout ends in <base> or is <base>, and so does
+  # every path that can share the basename — so each row the awk decides on holds <base> (an empty one keeps
+  # all). It is ONE pattern because BSD grep takes minutes over several. The requests come first in the stream,
+  # up to the empty line. ENVIRON, not -v: awk -v processes backslash escapes, so the value compared would not
+  # be the value written. A scan that fails knows no id: every verdict is refused, none is guessed.
+  _rd_known="$({ printf '%s\n\n' "$RECORD_ROWS"
+      LC_ALL=C grep -aF -e "$_rd_base" -- "$FINDINGS_LOG" 2>/dev/null || [[ $? -eq 1 ]]
+    } | RD_PROJ="$_rd_proj" RD_BASE="$_rd_base" LC_ALL=C awk -F'\t' '
       BEGIN { p = ENVIRON["RD_PROJ"]; b = ENVIRON["RD_BASE"] }
+      !body { if ($0 == "") body = 1; else want[$1]; next }
       NF < 11 || $1 == "date" { next }
-      { k = $11; sub(/\/+$/, "", k); kb = k; sub(/^.*\//, "", kb)
-        if (k ~ /^\// && k != p && kb == b) shared = 1 }
-      $10 != "new" { next }
-      $11 == p { own[$6] = 1 }
-      b != "" && $11 == b { bare[$6] = 1 }
-      END { for (i in own) print i; if (!shared) for (i in bare) print i }' \
-    "$FINDINGS_LOG" 2>/dev/null | sort -u)" || _rd_known=""
+      $11 != p && !($11 in judged) {   # once per project: does this one share the basename?
+        judged[$11]
+        k = $11; sub(/\/+$/, "", k); kb = k; sub(/^.*\//, "", kb)
+        if (k ~ /^\// && k != p && kb == b) shared = 1
+      }
+      $10 != "new" || !($6 in want) { next }
+      $11 == p { own[$6] }
+      b != "" && $11 == b { bare[$6] }
+      END { for (i in own) print i; if (!shared) for (i in bare) print i }')" || _rd_known=""
   # Verdict rows leave mode/provider/model/severity EMPTY on purpose: attribution comes only
   # from the row that raised the finding. Copying a half-known model here would let a guess
   # outvote the row that actually carries it.
   while IFS=$'\t' read -r _rd_fp _rd_v; do
-    if ! grep -qxF -e "$_rd_fp" <<< "$_rd_known"; then
+    if [[ $'\n'"$_rd_known"$'\n' != *$'\n'"$_rd_fp"$'\n'* ]]; then
       _rd_miss+="  $_rd_fp"$'\n'; continue
     fi
-    _rd_out+="$(printf '%s\t%s\t\t\t\t%s\t\t\t\t%s\t%s' "$_rd_ts" "$_rd_run" \
-      "$_rd_fp" "$_rd_v" "$_rd_proj")"$'\n'
+    printf -v _rd_row '%s\t%s\t\t\t\t%s\t\t\t\t%s\t%s\n' "$_rd_ts" "$_rd_run" "$_rd_fp" "$_rd_v" "$_rd_proj"
+    _rd_out+="$_rd_row"
     _rd_n=$((_rd_n + 1))
   done <<< "$RECORD_ROWS"
   if [[ -n "$_rd_out" ]]; then

@@ -159,6 +159,9 @@ install_claude() {
     [[ -d "$CACHE_DIR" ]] || continue
     DIR_NAME=$(basename "$CACHE_DIR")
     echo "  Syncing: $DIR_NAME"
+    # A dir Claude Code half-removed can lack these. The copies below skip a missing one, and the lane
+    # validation at the end of this loop then fails the whole install over a leftover version.
+    mkdir -p "$CACHE_DIR/shared/includes" "$CACHE_DIR/rules"
 
     # Copy skills (new + updated), resolve {plugin_root} to actual cache path
     for skill_dir in "$ZUVO_DIR"/skills/*/; do

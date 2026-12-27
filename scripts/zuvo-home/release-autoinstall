@@ -14,7 +14,7 @@ A pass installs from its own clone (~/.zuvo/release-src), never from a shared ch
 vX.Y.Z on origin/main signed by a key listed in ~/.zuvo/release-signers. Then it updates the Claude Code
 plugin until it reports that version, enabled.
 Log: ~/.zuvo/release-autoinstall.log. Pause: touch ~/.zuvo/release-autoinstall.pause.
-Env: ZUVO_HOME, ZUVO_RELEASE_REPO, ZUVO_CLAUDE_BIN."""
+Env: ZUVO_HOME, ZUVO_RELEASE_REPO, ZUVO_AUTOINSTALL_CLAUDE_BIN (the claude that updates the plugin)."""
 import contextlib
 import datetime
 import fcntl
@@ -229,7 +229,9 @@ def install(src, tag):
 
 def update_plugin(tag):
     """Bring the Claude Code plugin to `tag` and enabled. Error text, "" when it already is or now is."""
-    claude = os.environ.get("ZUVO_CLAUDE_BIN") or "claude"
+    # Not ZUVO_CLAUDE_BIN: that pins the reviewers' claude, and a host points it at a missing path to keep
+    # Claude out of reviews.
+    claude = os.environ.get("ZUVO_AUTOINSTALL_CLAUDE_BIN") or "claude"
     want = tag[1:]
     version, enabled = plugin_state(run([claude, "plugin", "list"], CLAUDE_TIMEOUT).stdout)
     if version != want:

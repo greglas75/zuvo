@@ -16,8 +16,10 @@ a review of files X never grants coverage to unrelated files Y.
 memory/reviews/<base7>..<head7>-<slug>.md
 ```
 
-- `<base7>` — short (7-char) SHA of the **merge-base with the default branch** (range start)
-- `<head7>` — short (7-char) SHA of `HEAD` at completion (range end)
+- `<base7>` — 7-char SHA (`git rev-parse --short=7`) where the reviewed range starts: the **merge-base with the
+  default branch** for a branch review, the named start for an explicit range (`A..B`, `HEAD~N`)
+- `<head7>` — 7-char SHA of the last commit **reviewed**: `HEAD` at completion, unless the range ended earlier or
+  another session committed during the review (review SKILL "Two ways HEAD moves after a review")
 - `<slug>`  — kebab-case feature / scope slug
 
 **Where `memory/reviews/` is.** The checkout's own — also in a linked worktree that keeps no other
@@ -29,14 +31,17 @@ stays in the worktree's own `zuvo/proofs/`, where the gate resolves it.
 ## Writing the artifact (REQUIRED — run the script, NEVER write the file by hand)
 
 ```bash
-~/.zuvo/write-review-artifact.sh --base <BASE> --head HEAD --slug <slug> \
+# The range the review ACTUALLY covered, from its own scope. REVIEWED_FROM / REVIEWED_THROUGH are set for a
+# frozen range, a merge or a single commit (that commit's parent .. the commit); unset = plain branch review.
+~/.zuvo/write-review-artifact.sh --base "${REVIEWED_FROM:-origin/<default-branch>}" \
+    --head "${REVIEWED_THROUGH:-HEAD}" --slug <slug> \
     --proof zuvo/proofs/<slug>-adversarial.txt --verdict PASS      # --proof may repeat
 ```
 
 The script is the only writer. It computes everything the gate reads: the range
 (`merge-base(<BASE>, <head>)..<head>`, full SHAs in `range:`, the 7-char forms in the file name),
-`files:` (every path a commit of the range touches, plus the net diff; renames as delete+add — the push gate
-counts a file one commit edits and a later one reverts), the `adversarial:` header and a
+`files:` (every path a commit of the range touches, plus the net diff; renames as delete+add — a superset of what the
+push gate counts), the `adversarial:` header and a
 `generator: write-review-artifact.sh <n>` stamp. It lands in the checkout's own `memory/reviews/`, then lints
 itself with `review-artifact-sync.sh --check` and archives the pair.
 

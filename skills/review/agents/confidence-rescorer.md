@@ -54,7 +54,7 @@ Minimal CodeSift usage. If CODESIFT_AVAILABLE=true, use `find_references` to ver
 ## Workflow
 
 1. For each finding, compute confidence score 0-100 based on scoring factors
-2. Check adversarial findings: if source is CRITICAL from adversarial script -> assign confidence 100 (bypass). No exceptions.
+2. Check adversarial findings: if source is CRITICAL from adversarial script -> assign confidence 100 (bypass). No exceptions: disproving one is the lead's job. For every bypassed finding (this rule, or a critical CQ/Q gate) also give the score your factors would produce, as `raw=<N> (<reason>)` in Rationale
 3. Use PRECOMPUTED_DATA reference counts: high reference count = high blast radius = confidence boost
 4. Use hotspot rank: file in top-10 hotspots = confidence boost (+10)
 5. Apply disposition rules per confidence score
@@ -96,7 +96,7 @@ A NIT and every other finding above 25 is recorded: a `RECORD` one by the orches
 |----|------------------|------------|-------------|-----------|
 | R-1 | MUST-FIX | 92 | REPORT | CQ6 violation + 47 callers |
 | R-2 | RECOMMENDED | 28 | RECORD | Theoretical, covered by tests |
-| ADV-1 | MUST-FIX [CROSS:gemini] | 100 | REPORT (CRITICAL bypass) | Adversarial CRITICAL |
+| ADV-1 | MUST-FIX [CROSS:gemini] | 100 | REPORT (CRITICAL bypass) | Adversarial CRITICAL; raw=45 (no caller passes null) |
 | R-5 | NIT | 18 | DISCARD | Style preference, no impact |
 
 ### Summary
