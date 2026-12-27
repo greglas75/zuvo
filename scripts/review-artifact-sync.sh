@@ -27,7 +27,10 @@
 #       then applies the push gate's own proof verdict to every cited proof
 #       (adversarial:/adv-proof: lines, comma lists): FAIL whenever the gate would
 #       refuse the artifact — no proof line, a missing, truncated, blind-audit or
-#       weak proof, prose, or a path out of the repo. Exit 0 = no FAILs,
+#       weak proof, prose, or a path out of the repo. An artifact without the
+#       `generator: write-review-artifact.sh` stamp draws a WARN (never a FAIL) when its
+#       proof is a current driver record (carries `review_input_oid=`).
+#       Exit 0 = no FAILs,
 #       1 = at least one FAIL, 2 = usage error or the gate library is missing.
 #
 #   review-artifact-sync.sh --from <src-checkout> --to <dst-checkout> [--slug <substr>]
@@ -156,6 +159,19 @@ lint_artifact() {
       echo "FAIL $name: files: is SPACE-separated — the gate splits on commas only, so no file can ever match"
       return 1 ;;
   esac
+
+  # Warn only, never fail: artifacts older than write-review-artifact.sh still grant coverage. The warning is
+  # for an artifact that has no stamp although a cited proof comes from a driver that records `review_input_oid=`
+  # (so the script could have written it): that file was typed by hand, which the review skill forbids.
+  if ! sed -n '1,12p' "$art" 2>/dev/null | grep -q '^generator:[[:space:]]*write-review-artifact\.sh'; then
+    local _ref _modern=0
+    while IFS= read -r _ref; do
+      [ -n "$_ref" ] && [ -f "$root/$_ref" ] && grep -q '^review_input_oid=' "$root/$_ref" 2>/dev/null && _modern=1
+    done < <(pg_artifact_proof_refs "$art" 2>/dev/null)
+    if [ "$_modern" = 1 ]; then
+      echo "WARN $name: no 'generator: write-review-artifact.sh' line although its proof is a current driver record — written by hand? Skills must run ~/.zuvo/write-review-artifact.sh, never the Write tool"
+    fi
+  fi
 
   lint_proofs "$root" "$art" "$name"
 }

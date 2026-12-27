@@ -1024,12 +1024,16 @@ Whichever applies, the artifact must describe what was reviewed, not what happen
 when it is written.
 
 **Content-keyed pipeline-entry artifact (REQUIRED — on successful completion only).**
-In addition (or as the same file's first lines), write the content-keyed review artifact
-`memory/reviews/<base7>..<head7>-<slug>.md` carrying the machine-readable
-`range:` / `files:` header per `../../shared/includes/review-artifact.md`. This is the
+In addition, write the content-keyed review artifact `memory/reviews/<base7>..<head7>-<slug>.md`
+(the machine-readable `range:` / `files:` / `adversarial:` header per `../../shared/includes/review-artifact.md`)
+by RUNNING `~/.zuvo/write-review-artifact.sh --base <REVIEWED_FROM> --head <REVIEWED_THROUGH> --slug <slug> --proof <the --artifact proof of this run's adversarial pass> --verdict <VERDICT>`.
+**Never hand-write this file** (Write/Edit tool, heredoc, `printf >`; PR #441 and #442 did, and a typed artifact is indistinguishable from a real one): the
+script computes the range, `files:` and the binding to the driver's proof itself and refuses without a real two-provider driver proof that is not older than the reviewed head's content.
+When it refuses, fix the cause it names (re-run the adversarial pass over the reviewed head) and run it again; never work around it. The narrative report
+`memory/reviews/YYYY-MM-DD-<scope>.md` is a different file and is written as usual. This is the
 signal the pipeline-entry gates read (`pg_range_reviewed`) — the path encodes the reviewed
 `<base7>..<head7>` range and the `files:` line records the reviewed production files (or `*`).
-Write it **only on success**, AFTER the Validity Gate below prints a result other than `INCOMPLETE` (the archive hook copies it the moment it exists): a failed run never grants pipeline coverage. Skip for `staged`/`uncommitted` scope under `--report-only` (no committed range); in a FIX mode the fixes' commit makes the range `PRE_FIX_HEAD..HEAD` and the artifact is REQUIRED. With no commit (nothing to fix, or the commit impossible) the range is empty and the fixes are uncommitted: write no content-keyed artifact and no tags, only the narrative report. An `INCOMPLETE` run writes none either.
+Write it **only on success**, AFTER the Validity Gate below prints a result other than `INCOMPLETE` (`write-review-artifact.sh` archives it as soon as it is written): a failed run never grants pipeline coverage. Skip for `staged`/`uncommitted` scope under `--report-only` (no committed range); in a FIX mode the fixes' commit makes the range `PRE_FIX_HEAD..HEAD` and the artifact is REQUIRED. With no commit (nothing to fix, or the commit impossible) the range is empty and the fixes are uncommitted: write no content-keyed artifact and no tags, only the narrative report. An `INCOMPLETE` run writes none either.
 
 ### Tag Reviewed Commits (per-commit audit trail)
 

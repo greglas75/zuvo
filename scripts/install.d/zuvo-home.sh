@@ -298,6 +298,8 @@ install_zuvo_home() {
   #
   # ~/.zuvo/ is version-independent, which is exactly why append-runlog,
   # build-review-patch and verify-plan-dag already live here and never break this way.
+  # write-review-artifact.sh (the only writer of the push-gate artifact) is installed beside review-artifact-sync.sh, which it
+  # runs to lint and archive what it wrote.
   # review-artifact-sync.sh joins them for the same reason, one level up: it is the documented
   # remedy when the pre-push gate blocks because the review pair lives in another checkout, and
   # every skill that names it used a REPO-RELATIVE path (`scripts/review-artifact-sync.sh`). That
@@ -318,7 +320,8 @@ install_zuvo_home() {
   # review-artifact-sync.sh, which resolve them next to themselves first.
   # mutation-survivor-reprobe.sh is the command verify-tests' perTest survivor gaps name.
   for _src in "$ZUVO_DIR"/scripts/zuvo-home/* "$ZUVO_DIR"/scripts/adversarial-review.sh \
-              "$ZUVO_DIR"/scripts/review-artifact-sync.sh "$ZUVO_DIR"/scripts/reviewer-model-route.sh \
+              "$ZUVO_DIR"/scripts/review-artifact-sync.sh "$ZUVO_DIR"/scripts/write-review-artifact.sh \
+              "$ZUVO_DIR"/scripts/reviewer-model-route.sh \
               "$ZUVO_DIR"/hooks/lib/refactor-state.py \
               "$ZUVO_DIR"/hooks/lib/refactor-gate-lib.sh "$ZUVO_DIR"/hooks/lib/agent-env.sh \
               "$ZUVO_DIR"/hooks/lib/pipeline-gate-lib.sh "$ZUVO_DIR"/hooks/lib/path-contain.sh \

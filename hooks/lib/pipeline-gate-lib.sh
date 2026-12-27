@@ -53,8 +53,7 @@ pg_repo_root() {
 
 # pg_reviews_dir <root> — the memory/reviews/ that holds this checkout's review artifacts: its own when it
 # exists (even empty), else, in a linked worktree, the main checkout's (git lists the main worktree first).
-# Writers (review-artifact.md → Path) use the own one whenever the worktree has memory/ at all, and the main
-# checkout's only when it has none — tgm-survey-platform's rule — so no copy or symlink is needed. Printed
+# Writers (write-review-artifact.sh) always write the checkout's OWN directory and create it. Printed
 # even when neither exists (callers test -d); a failing git leaves the worktree's own path.
 pg_reviews_dir() {
   local root="$1" main
