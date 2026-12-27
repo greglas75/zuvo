@@ -2,6 +2,7 @@
 # Hermetic integration tests: Git itself executes the installed commit hook.
 set -eu
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_CONFIG_NOSYSTEM=1
+umask 022 # `chmod -x` reports an error when the umask masks a bit it should clear.
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS GIT_CONFIG
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 INSTALL="$ROOT/scripts/install-refactor-gate.sh"
