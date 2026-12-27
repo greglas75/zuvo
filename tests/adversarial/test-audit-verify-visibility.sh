@@ -66,3 +66,31 @@ out=$(cd "$Z/proj" && ZUVO_HOME="$Z" ZUVO_BIN="$Z/bin" ZUVO_OUTPUT_DIR="$Z/proj/
        bash -c 'printf "%b\n" "'"$RUN_TA"'" | "'"$ADV"'"' 2>&1); rc=$?
 assert_exit_code 2 "$rc" "a failing verification of test-quality-audit-<date>.md blocks (the old lookup never saw that name and skipped)"
 assert_contains "$(cat "$Z/verified" 2>/dev/null)" "test-quality-audit-" "the verifier was handed the test-quality-audit report path"
+
+# Two reviews of one repo on one day: $1 = the run's commit, $2 = its branch, $3 = the other run's branch.
+# The other run's report is newer.
+_two_reviews(){ local r d; Z=$(_z); d=$(date -u +%Y-%m-%d); r="$Z/proj/memory/reviews"; mkdir -p "$Z/bin" "$r"
+  printf 'RETRO: %s\treview\tdemo\tOTHER\tno-friction\t-\tnone\t0\t0\t0\t0\tmain\tabc1234\tN/A\tN/A\tN/A\tok\n' \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$Z/retros.log"
+  printf '#!/bin/sh\necho "$*" >> "%s/verified"\n' "$Z" > "$Z/bin/verify-audit"; chmod +x "$Z/bin/verify-audit"
+  printf 'branch: fix/mine\nVerified-against: abc1234\n' > "$r/$d-mine.md"; touch -t 202001010000 "$r/$d-mine.md"
+  printf 'branch: %s\nVerified-against: 9999999\n' "${3:-fix/other}" > "$r/$d-other.md"
+  out=$(cd "$Z/proj" && ZUVO_HOME="$Z" ZUVO_BIN="$Z/bin" bash -c 'printf "%b\n" "2026-05-18T12:00:00Z\treview\tdemo\t19/19\t17/17\tPASS\t-\ttier-2\tprobe\t'"$2"'\t'"$1"'\tAUTO\tDEEP" | "'"$ADV"'"' 2>&1); rc=$?
+  assert_exit_code 0 "$rc" "the run is logged"; }
+
+start_test "a review is checked against its own report, not the newest one of the day"
+_two_reviews abc1234def main
+assert_contains "$(cat "$Z/verified" 2>/dev/null)" "-mine.md" "found by the run's commit"
+_two_reviews - fix/mine
+assert_contains "$(cat "$Z/verified" 2>/dev/null)" "-mine.md" "found by the run's branch"
+_two_reviews - fix/mine fix/mine-2
+assert_contains "$(cat "$Z/verified" 2>/dev/null)" "-mine.md" "fix/mine is not fix/mine-2"
+_two_reviews - release "release fix/mine"
+assert_contains "$out" "may belong to another run" "a branch named with a plain word is not looked for in prose"
+_two_reviews abc1234def fix/shared fix/shared
+assert_contains "$(cat "$Z/verified" 2>/dev/null)" "-mine.md" "the commit wins over a newer report on the same branch"
+
+start_test "no report names the run: the newest is still verified, and the WARN says it may be another run's"
+_two_reviews 1234567 main
+assert_contains "$(cat "$Z/verified" 2>/dev/null)" "-other.md" "the gate still verifies a report"
+assert_contains "$out" "may belong to another run" "a stranger's report is never passed off as this run's"
