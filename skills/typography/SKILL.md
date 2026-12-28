@@ -94,7 +94,28 @@ existing code, fix it when migration is authorized. Otherwise report the violati
 and keep the guard runnable without making it a required CI step until the scope
 passes. Never silently waive violations in changed code.
 
+For each unambiguous slot, map its meaning to an approved role. Test a valid
+token in the wrong slot as well as a raw size. For example, give a primary
+company name the style of a secondary hint. Keep the adjacent hint valid.
+The guard should reject the change and identify the slot. If source analysis
+cannot determine the role, cover it in a rendered journey. Keep the scale
+and assertions independent of the component being checked.
+
+In enforce mode, record which jobs actually run the checks and whether the
+target branch requires them. Verify bypass exceptions and who may edit the
+checks. Obtain explicit authorization before changing repository protection
+or publishing a test branch. A local failure alone does not prove merge
+protection.
+
 ## Phase 5 — Verify each change
+
+Measure visible text after the intended font loads. Check each nested element
+that actually renders text, including links and sort buttons. An outer cell
+can have the correct size while a child span silently shrinks its value. For
+inputs measure the control itself. Compare family, size, weight, line height
+and letter spacing for the role at each breakpoint. Resolve relative spacing
+against the approved size. A missing font, empty result or skipped screen
+leaves that case unverified.
 
 Recheck the affected screens at desktop, tablet and phone widths with realistic data. Inspect
 long translations, large totals, zoom, clipping, wrapped labels and keyboard focus.
