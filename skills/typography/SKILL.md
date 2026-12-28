@@ -97,25 +97,30 @@ passes. Never silently waive violations in changed code.
 For each unambiguous slot, map its meaning to an approved role. Test a valid
 token in the wrong slot as well as a raw size. For example, give a primary
 company name the style of a secondary hint. Keep the adjacent hint valid.
-The guard should reject the change and identify the slot. If source analysis
-cannot determine the role, cover it in a rendered journey. Keep the scale
-and assertions independent of the component being checked.
+Use a fixture or disposable checkout and discard the synthetic edit after
+confirming that the guard identifies the slot. If its approved role is clear
+but source analysis cannot follow it, check it in a rendered journey. Leave
+ambiguous roles for review. Derive expectations independently of the component.
 
-In enforce mode, record which jobs actually run the checks and whether the
-target branch requires them. Verify bypass exceptions and who may edit the
-checks. Obtain explicit authorization before changing repository protection
-or publishing a test branch. A local failure alone does not prove merge
-protection.
+Whenever Phase 4 runs, record which jobs run on the candidate revision.
+Check path filters, conditions, allowed failures, bypasses and who may edit
+the checks. Verify required status on the target branch. Report optional
+checks as advisory and inaccessible settings as unknown. Neither proves
+merge protection. Obtain authorization before changing repository
+protection or publishing a test branch.
 
 ## Phase 5 — Verify each change
 
-Measure visible text after the intended font loads. Check each nested element
-that actually renders text, including links and sort buttons. An outer cell
-can have the correct size while a child span silently shrinks its value. For
-inputs measure the control itself. Compare family, size, weight, line height
-and letter spacing for the role at each breakpoint. Resolve relative spacing
-against the approved size. A missing font, empty result or skipped screen
-leaves that case unverified.
+Wait for fonts to settle. Verify the intended face and weight on representative
+glyphs with browser font inspection where supported. Computed family alone
+cannot establish that a face rendered. Measure each visible text owner,
+including nested links, sort buttons and form controls. Include relevant
+pseudo-elements such as `::placeholder`. Compare family, size, weight,
+line height and letter spacing for the role at each breakpoint. Use an
+independent browser reference with the approved role and root sizes so
+`em`, `rem` and `normal` resolve in the correct context. Check size separately.
+A missing font, empty result or skipped required screen prevents a passing
+verdict. Identify unavailable evidence and mark the run incomplete.
 
 Recheck the affected screens at desktop, tablet and phone widths with realistic data. Inspect
 long translations, large totals, zoom, clipping, wrapped labels and keyboard focus.
