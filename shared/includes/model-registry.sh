@@ -164,7 +164,7 @@ ZUVO_MODEL_CODEX_REVIEW_ALT="${ZUVO_MODEL_CODEX_REVIEW_ALT:-$ZUVO_MODEL_CODEX_AL
 # instead of the artifacts actually in the diff — a correctness fault, not just latency.
 #
 # A reviewer that does not answer has precision 0, whatever it scores when it does.
-# Display name, exactly as `agy models` prints it: a wrong string fails silently.
+# The model id, exactly as `agy models` prints it in its first column.
 #
 # The blocks below are this lane's history, oldest first; the LAST block is the current default.
 #
@@ -219,12 +219,15 @@ ZUVO_MODEL_CODEX_REVIEW_ALT="${ZUVO_MODEL_CODEX_REVIEW_ALT:-$ZUVO_MODEL_CODEX_AL
 # Neon Medium over Hydrogen Medium is +5, inside the ~±10 run-to-run noise, so neither replaces the other; the
 # rotation keeps both in production, where the per-model rows of adversarial.log measure them on real diffs.
 # ZUVO_MODEL_AGY (or ZUVO_AGY_MODEL) pins one model and turns the rotation off — the bench relies on that.
+# Model IDS, not display names: on 2026-12-27 agy listed "Gemini Neon (Medium)" for what had been
+# "Gemini 4 Neon (Medium)" and refused the old label ("not recognized as a known model"), so every unpinned
+# run of this lane failed. The ids (first column of `agy models`) did not change.
 # Empty here on purpose: a default would read as a pin.
 ZUVO_MODEL_AGY="${ZUVO_MODEL_AGY-}"
-ZUVO_MODEL_AGY_POOL="${ZUVO_MODEL_AGY_POOL:-Gemini 4 Hydrogen (Medium)|Gemini 4 Neon (Medium)}"
+ZUVO_MODEL_AGY_POOL="${ZUVO_MODEL_AGY_POOL:-gemini-4-hydrogen-medium|gemini-4-neon-medium}"
 # Fixed to Hydrogen Medium, NOT the rotation (it was the lane's default when this was written). High is not deeper in what the set gains (+4 over Medium, inside the noise) and costs
 # 2.3x the time, so pointing the DEEP lane at it buys latency, not coverage.
-ZUVO_MODEL_AGY_DEEP="${ZUVO_MODEL_AGY_DEEP:-Gemini 4 Hydrogen (Medium)}"
+ZUVO_MODEL_AGY_DEEP="${ZUVO_MODEL_AGY_DEEP:-gemini-4-hydrogen-medium}"
 # FALLBACK, used only when the primary model above is out of quota. Antigravity meters each
 # model separately — verified 2026-09-22, Gemini exhausted for the week while the others
 # answered in 15-25s — so a dead model here is not a dead lane, and before this existed the

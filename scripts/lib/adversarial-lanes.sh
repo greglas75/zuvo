@@ -499,7 +499,8 @@ run_agy() {
   # Two invocation facts, both verified on 2026-07-11:
   #   * the prompt is passed as an ARGUMENT (`agy -p "$PROMPT"`), NOT via stdin — piping stdin
   #     makes agy answer an empty/default prompt (it hallucinated instead of echoing the test).
-  #   * --model takes the DISPLAY name from `agy models` (e.g. "Gemini 3.8 Flash (High)").
+  #   * --model takes a model ID from `agy models` (e.g. gemini-4-neon-medium). It also takes the display
+  #     name, but Antigravity renames those and then refuses the old ones (2026-12-27).
   # --dangerously-skip-permissions is required so a headless run never blocks on a permission
   # prompt. Override with ZUVO_AGY_MODEL; the fallback with ZUVO_AGY_FALLBACK_MODEL ("" disables).
   local primary fallback m attempted=0 cooled=0 cd t0=$SECONDS left tried_primary=0

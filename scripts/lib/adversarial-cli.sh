@@ -324,14 +324,14 @@ Environment variables:
   ZUVO_AGY_MODEL           `gemini` lane model (the agy Antigravity CLI) — the sanctioned paid Gemini channel, and
                            the only Gemini lane this script supports (Google killed the free gemini CLI
                            for individuals — IneligibleTierError).
-                           Display name from 'agy models'. Setting it (or ZUVO_MODEL_AGY) pins ONE model;
+                           Model id from 'agy models' (first column). Setting it (or ZUVO_MODEL_AGY) pins ONE model;
                            unset, each run draws at random from ZUVO_MODEL_AGY_POOL ('|'-separated,
-                           default "Gemini 4 Hydrogen (Medium)|Gemini 4 Neon (Medium)").
+                           default "gemini-4-hydrogen-medium|gemini-4-neon-medium").
                            3.1 Pro is NOT a deeper alternative here: measured 7/20 answered
                            vs 20/20 for Flash, at 3.5x the latency. See model-registry.sh.
   ZUVO_AGY_FALLBACK_MODEL  Model this lane switches to when the primary is out of quota — Antigravity
                            meters each model separately (default: none — the benched Opus 4.6
-                           was retired by Antigravity). Display name from 'agy models'. See
+                           was retired by Antigravity). Model id from 'agy models'. See
                            model-registry.sh for the bench a candidate must pass first.
   ZUVO_AGY_SILENT_COOLDOWN Seconds to skip an agy model that exhausted its quota WITHOUT saying so
                            (an exhausted Gemini just hangs ~160s and exits; default: 3600). When the
