@@ -576,7 +576,7 @@ def cmd_archive(a: argparse.Namespace) -> int:
 
     def report_skips() -> None:
         if open_with_marker:
-            print(f"HELD {open_with_marker} with a leading resolution marker and an unticked [ ] box")
+            print(f"HELD {open_with_marker} with a resolution marker but an unticked [ ] box")
         report_held(skipped_nested)
         if shared_id:
             print(f"NOT MOVED, id does double duty: {len(shared_id)} {shared_id[:5]} — another entry "
