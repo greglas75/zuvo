@@ -110,7 +110,8 @@ eq "python history_canon: old gemini row" "$(py "print(z.history_canon('gemini',
 eq "python history_canon: gemini on cutoff day" "$(py "print(z.history_canon('gemini','2026-08-05T00:00:00Z'))")" "gemini"
 eq "python history_canon: agy" "$(py "print(z.history_canon('agy','2026-11-01T00:00:00Z'))")" "gemini"
 # awk_hist <lane> <date> — the awk reader's verdict (LANE_AWK, used by the ledger and the findings-log readers).
-awk_hist() { awk -v aliases="$LANE_ALIASES" "$LANE_AWK"' BEGIN { hl_init(); print lane_hist_date(ARGV[1], ARGV[2]); exit }' "$1" "$2"; }
+# LC_ALL=C as in every product caller: in a UTF-8 locale macOS awk aborts on the full-width digits below.
+awk_hist() { LC_ALL=C awk -v aliases="$LANE_ALIASES" "$LANE_AWK"' BEGIN { hl_init(); print lane_hist_date(ARGV[1], ARGV[2]); exit }' "$1" "$2"; }
 # Bug caught: a missing or garbage date crashes the reader or lands in the retired bucket — in any of the three
 # readers (bash, Python, awk), which must agree on every row.
 for d in "" "garbage" "0000" "2026-7-1" "2026-13-01" "2026-00-10" "2026-07-01X" "２０２６-07-01"; do
