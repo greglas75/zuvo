@@ -62,7 +62,11 @@ WRAPPED_ONLY_MARKERS = WRAPPED_CAPS_MARKERS + WRAPPED_ANYCASE_MARKERS
 # SECOND id for an entry that already has one, and the key would fall back to content — so a lookup
 # by the real id would miss. Bounded repetition ({0,4}) keeps the match cheap and refuses prose:
 # "see B-X" matches neither alternative, so a cross-reference is still not a definition.
-_ID_PREFIX = r"(?:\*{0,2}\[[^\]]{1,20}\]\*{0,2}\s*|\*{1,2}\s*){0,4}"
+# A status tag can include a branch, SHA and progress note. Allow that extra text only
+# inside the tag, so "see B-x" after the closing bracket still cannot define an id.
+_MARKER_ALT = "|".join(RESOLVED_MARKERS)
+_ID_TAG = r"\[(?:[^\]]{1,20}|(?i:" + _MARKER_ALT + r")\b[^\[\]\r\n]*)\]"
+_ID_PREFIX = r"(?:\*{0,2}" + _ID_TAG + r"\*{0,2}\s*|\*{1,2}\s*){0,4}"
 DEF_ID_RE = re.compile(r"^[-*]\s*\[[ xX]\]\s*" + _ID_PREFIX + r"\[?(B-[\w.-]+)")
 BODY_ID_RE = re.compile(r"^" + _ID_PREFIX + r"\[?(B-[\w.-]+)")
 # A table cell that holds ONLY an id (optionally bold/bracketed): the defining cell of a legacy row.
@@ -93,7 +97,6 @@ KIND_CHECKBOX, KIND_BULLET, KIND_TABLE, KIND_HEADING = "checkbox", "bullet", "ta
 DEFAULT_KINDS = (KIND_CHECKBOX, KIND_BULLET, KIND_TABLE)
 _ALL_KINDS = DEFAULT_KINDS + (KIND_HEADING,)
 
-_MARKER_ALT = "|".join(RESOLVED_MARKERS)
 # A bracketed or parenthesised clause that exists only to record the resolution:
 # "[FIXED abc1234]", "(FIXED 9178842d51 on refactor/logic-engine)", "[done]", "[REGRESSION …]".
 _WRAPPED_MARKER_RE = re.compile(
@@ -785,7 +788,9 @@ def _iter_entries(text: str, want: Tuple[str, ...]) -> Iterator[Entry]:
         body = body_of(stripped)
         if TEMPLATE_RE.search(body):
             continue
-        if status == "open" and is_resolved_inline(body):
+        # Plain bullets can record completion inline. An explicit open box wins over
+        # progress notes like "[DONE PR #1]", even when requested as a generic bullet.
+        if status == "open" and KIND_CHECKBOX not in kinds_here and is_resolved_inline(body):
             status = "done"
         ident = definition_id(stripped)
         yield Entry(lineno=lineno, raw=raw, body=body, status=status, ident=ident,
