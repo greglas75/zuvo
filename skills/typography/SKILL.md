@@ -124,7 +124,7 @@ as unverified and the check as incomplete. Computed family alone
 cannot establish that a face rendered. Measure each visible text owner,
 including nested links, sort buttons and form controls. Include relevant
 pseudo-elements such as `::placeholder`. Compare family, size, weight,
-line height and letter spacing for the role at each breakpoint. Use an
+line height and letter spacing for the role at each breakpoint. Use a
 browser reference with the contract’s font, expected parent and root sizes, language
 and role styles. Let the browser resolve `em` and `rem`. For `normal`
 compare computed keywords and rendered geometry using the same text. Check size separately.
