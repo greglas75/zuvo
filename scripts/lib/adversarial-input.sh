@@ -746,8 +746,8 @@ _ck_omit_oversized() {
       n = 0
     }
     # Git quotes paths as C strings and can put a separator tab after an unquoted path.
-    # Control bytes cannot be represented in the line-oriented omission notes.
-    function setpath(p,   i, c, oct, decoded) {
+    # Keep Git escapes for control bytes so the path stays printable in omission notes.
+    function setpath(p,   i, c, oct, decoded, escaped_control) {
       sub(/\t$/, "", p)
       path = ""
       if (p ~ /^".*"$/) {
@@ -755,6 +755,8 @@ _ck_omit_oversized() {
           c = substr(p, i, 1)
           if (c == "\\") {
             c = substr(p, ++i, 1)
+            if (i >= length(p)) return
+            if (c ~ /^[abfnrtv]$/) { escaped_control = 1; continue }
             if (c != "\\" && c != "\"") {
               oct = substr(p, i, 3)
               if (oct !~ /^[0-3][0-7][0-7]$/) return
@@ -764,7 +766,7 @@ _ck_omit_oversized() {
           }
           decoded = decoded c
         }
-        p = decoded
+        p = (escaped_control || decoded ~ /[[:cntrl:]]/) ? substr(p, 2, length(p) - 2) : decoded
       }
       sub(/^[ab]\//, "", p)
       if (p !~ /[[:cntrl:]]/) path = p

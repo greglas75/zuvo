@@ -172,12 +172,32 @@ scan_proof() {
     function reset(   k) {
       created = 0; status = ""; mode = ""; used = ""; pcount = ""; trunc = ""; cm = 0; note = 0; input = 0
       nb = 0; for (k in rev) delete rev[k]
-      continuation = 0
+      continuation = 0; chunk = ""; chunk_run = ""; nchunk = 0; nrun = 0; group_oid = 0; has_removal = 0
       split("", bb); skipped = 0; ne = 0
     }
-    function finish(   k, n, parts, i, ok) {
+    # A group with a removal record shares coverage only after all of its parts were reviewed.
+    function check_removal_group(reviewed) {
+      if (next_part) {
+        if (!reviewed || nchunk != 1 || nrun != 1 || chunk_run != group_run || chunk != (next_part "/" group_total))
+          bad("expected reviewed chunk " next_part "/" group_total " from the same run for removed-line evidence")
+        next_part = (next_part == group_total ? 0 : next_part + 1)
+        return
+      }
+      if (continuation && group_run != "") bad("extra chunk after complete removed-line evidence")
+      group_run = ""
+      if (!has_removal || !(nchunk || nrun || group_oid)) return
+      if (!reviewed || nchunk != 1 || nrun != 1 || chunk !~ /^1\/([2-9]|[1-9][0-9]+)$/ ||
+          chunk_run !~ /^chunks-[0-9]+-[0-9]+-[0-9]+$/)
+        bad("removed-line evidence requires a complete chunk sequence from the same run")
+      group_total = substr(chunk, 3)
+      group_run = chunk_run
+      next_part = 2
+    }
+    function finish(   k, n, parts, i, reviewed) {
+      reviewed = !skipped && (status == "ok" || status == "partial")
+      check_removal_group(reviewed && pcount + 0 > 0)
       if (!continuation) print "P"
-      if (skipped || (status != "ok" && status != "partial")) { inh = 0; return }
+      if (!reviewed) { inh = 0; return }
       if (!created) bad("a record has no created_at=<UTC timestamp> line")
       if (mode == "" ) bad("a record has no mode= line")
       if (mode == "blind-audit") bad("a blind-audit record is a coverage audit, not a review")
@@ -214,13 +234,18 @@ scan_proof() {
       else if (line ~ /^input_truncated=/) trunc = substr(line, 17)
       else if (line ~ /^count_method=/) cm = 1
       else if (line ~ /^single_provider_note=/) note = 1
-      else if (line ~ /^review_chunk=([2-9]|[1-9][0-9]+)\/[1-9][0-9]*$/) continuation = 1
+      else if (line ~ /^review_chunk=/) {
+        nchunk++; chunk = substr(line, 14)
+        continuation = (chunk ~ /^([2-9]|[1-9][0-9]+)\/[1-9][0-9]*$/)
+      }
+      else if (line ~ /^review_chunk_run=/) { nrun++; chunk_run = substr(line, 18) }
+      else if (line ~ /^review_group_oid=/) group_oid = 1
       else if (line ~ /^REVIEW SKIPPED:/) skipped = 1
       else if (line ~ /^REVIEW BY: /) rev[up(substr(line, 12))] = 1
       else if (line ~ /^review_input_oid=/) input = 1
       else if (line ~ /^reviewed_blob=[0-9a-f]+$/) bb[++nb] = substr(line, 15)
       else if (line ~ /^input_omitted=/) evidence[++ne] = "O " substr(line, 15)
-      else if (line ~ /^removed_line_record=/) evidence[++ne] = "R " substr(line, 21)
+      else if (line ~ /^removed_line_record=/) { has_removal = 1; evidence[++ne] = "R " substr(line, 21) }
       else if (line ~ /^input_unsplittable=/) evidence[++ne] = "O " line
       prev = line; next
     }
@@ -228,6 +253,7 @@ scan_proof() {
     END {
       if (failed) exit 1
       if (inh == 1) { print "ERR the last record has no closing --- line (a truncated proof)"; exit 1 }
+      if (next_part) bad("missing chunk " next_part "/" group_total " for removed-line evidence")
       if (nrecords + 0 == 0) { print "ERR no adversarial-review.sh record: the proof is not driver output (no artifact_kind=adversarial-review header with REVIEW BY: lines)"; exit 1 }
       np = 0; for (k in allrev) np++
       # Each proof must stand alone for the gate (it checks every cited proof on its own): two distinct

@@ -67,6 +67,14 @@ assert_contains "$artifact" "data.json: removed line 1" "artifact names the cut 
 assert_contains "$artifact" "$(cat record)" "artifact embeds the tool record"
 assert_contains "$(cat record)" "$(git show main:data.json | python3 -c 'import hashlib,sys; print(hashlib.sha256(sys.stdin.buffer.read().rstrip(b"\n")).hexdigest())')" "digest covers every byte before the newline"
 
+start_test "A chunked removal proof needs every part in order from the original run"
+assert_contains "$(cat zuvo/proofs/valid)" $'\nreview_chunk=2/' "the original proof has a continuation"
+awk '/^=== APPENDED PASS / { exit } { print }' zuvo/proofs/valid > zuvo/proofs/missing-chunks
+assert_exit_code 1 "$(rc_of write missing-chunks)" "a closed first header alone cannot certify the group"
+review fresh --removed-line-record record
+{ cat zuvo/proofs/missing-chunks; sed -n '/^=== APPENDED PASS /,$p' zuvo/proofs/fresh; } > zuvo/proofs/mixed-chunks
+assert_exit_code 1 "$(rc_of write mixed-chunks)" "matching part numbers from a second run cannot certify the group"
+
 start_test "An omission-only proof is refused even when a separate proof covers the head"
 assert_exit_code 1 "$(rc_of bash "$ROOT/scripts/write-review-artifact.sh" --base main --slug combined \
   --proof zuvo/proofs/valid,zuvo/proofs/missing)" "a complete proof cannot cover a separate incomplete pass"
@@ -164,6 +172,19 @@ git mv added.txt fixtures/added.json
 git commit -qm fixture
 incomplete fixture --removed-line-record record
 assert_contains "$(cat zuvo/proofs/fixture)" "added fixture line 1" "the addition was cut"
+
+start_test "A fixture whose Git-quoted name contains a tab still gets an omission"
+git checkout -qb fixture-tab main
+mkdir -p fixtures
+tab_fixture=$'fixtures/with\ttab.json'
+python3 -c 'import json; print(json.dumps("x" * 40000))' > "$tab_fixture"
+git add -- "$tab_fixture"
+git commit -qm 'add a large fixture with a tab in its name'
+bash "$ROOT/scripts/adversarial-review.sh" --mode code --chunk-plan --json --diff main >out 2>err
+assert_eq 'true|false|false' "$(jq -r '[.input_omitted,.input_unsplittable,.chunks[0].truncated] | join("|")' out)" \
+  "fixture is omitted without truncating the review"
+assert_contains "$(jq -r '.omission_notes[0]' out)" 'fixtures/with\ttab.json: added fixture line 1' \
+  "the diagnostic keeps Git’s printable path"
 
 start_test "A single review can credit a cut when the formatted file fits one chunk"
 git checkout -qb single main

@@ -56,6 +56,10 @@ write_artifact() {
     printf 'output_format=%s\n' "$OUTPUT_FORMAT"
     if [[ "${ZUVO_ADV_CHUNK:-}" =~ ^[1-9][0-9]*/[1-9][0-9]*$ ]]; then
       printf 'review_chunk=%s\n' "$ZUVO_ADV_CHUNK"
+      # The parent gives every part of this invocation the same fresh ID.
+      if [[ "${ZUVO_ADV_STRIKE_GROUP:-}" =~ ^chunks-[0-9]+-[0-9]+-[0-9]+$ ]]; then
+        printf 'review_chunk_run=%s\n' "$ZUVO_ADV_STRIKE_GROUP"
+      fi
     fi
     # A run that reviewed NOTHING (exit 5, _ar_write_skip_record) says why in a line the DRIVER wrote — the record a
     # caller cites for `adversarial: below-min-words`; it carries no REVIEW BY: line, so no gate reads it as a review.
