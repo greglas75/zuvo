@@ -7,7 +7,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 OUT="$(python3 -m unittest -v tests/hooks/test_auto_ops.py 2>&1)" && rc=0 || rc=$?
 printf '%s\n' "$OUT"
-if [ "$rc" -eq 0 ] && printf '%s\n' "$OUT" | grep -qE '^Ran 0 tests'; then
+if [ "$rc" -eq 0 ] && grep -qE '^Ran 0 tests' <<< "$OUT"; then
   echo "FAIL: no auto-ops unit test ran"
   exit 1
 fi

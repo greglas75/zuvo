@@ -157,7 +157,7 @@ def newest_on_main(src, installed=None):
 
 def plugin_state(listing):
     """(version, enabled) of the user-scope zuvo entry in `claude plugin list` output; (None, False) when
-    there is none. A project-scope entry never counts: it is a repo's own pin, not this machine's install."""
+    there is none. Project entries are checked separately, in their own directories."""
     for block in re.split(r"\n\s*(?=❯)", listing):
         if PLUGIN in block and re.search(r"Scope:\s*user\b", block):
             v = re.search(r"Version:\s*(\S+)", block)
@@ -227,6 +227,53 @@ def install(src, tag):
     return "" if r.returncode == 0 else f"install.sh rc={r.returncode}: {redact(tail)}"
 
 
+def stale_projects(tag):
+    """Read Claude's registry only to locate older project installations."""
+    config = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
+    try:
+        with open(os.path.join(config, "plugins", "installed_plugins.json"), encoding="utf-8") as f:
+            entries = json.load(f)["plugins"].get(PLUGIN, [])
+    except FileNotFoundError:
+        return set()
+    projects = set()
+    for entry in entries:
+        if entry.get("scope") != "project":
+            continue
+        # The registry keeps entries of deleted checkouts and of dev builds. One of them must not
+        # hold back the update of every other project.
+        version, project = entry.get("version"), entry.get("projectPath")
+        if not isinstance(version, str) or not tag_key("v" + version):
+            log("WARN project plugin entry skipped: unrecognised version")
+        elif not isinstance(project, str) or not os.path.isabs(project):
+            log("WARN project plugin entry skipped: invalid project path")
+        elif is_newer(tag, "v" + version) and os.path.isdir(project):
+            projects.add(project)
+    return projects
+
+
+def update_projects(claude, tag, refreshed):
+    """Let Claude own the registry, cache and scope settings. Verify its result on disk."""
+    try:
+        projects = stale_projects(tag)
+        if not projects:
+            return ""
+        if not refreshed:
+            refresh = run([claude, "plugin", "marketplace", "update", MARKETPLACE], CLAUDE_TIMEOUT)
+            if refresh.returncode:
+                return f"marketplace refresh rc={refresh.returncode}"
+        for project in sorted(projects):
+            result = run([claude, "plugin", "update", PLUGIN, "--scope", "project"],
+                         CLAUDE_TIMEOUT, cwd=project)
+            if result.returncode:
+                log(f"WARN project plugin update rc={result.returncode}")
+        pending = stale_projects(tag)
+        if pending:
+            return f"{len(pending)} project plugin installation(s) still older than {tag}"
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return "cannot read project plugin registrations"
+    return ""
+
+
 def update_plugin(tag):
     """Bring the Claude Code plugin to `tag` and enabled. Error text, "" when it already is or now is."""
     # Not ZUVO_CLAUDE_BIN: that pins the reviewers' claude, and a host points it at a missing path to keep
@@ -234,9 +281,10 @@ def update_plugin(tag):
     claude = os.environ.get("ZUVO_AUTOINSTALL_CLAUDE_BIN") or "claude"
     want = tag[1:]
     version, enabled = plugin_state(run([claude, "plugin", "list"], CLAUDE_TIMEOUT).stdout)
-    if version != want:
+    refreshed = version != want
+    if refreshed:
         for argv in ([claude, "plugin", "marketplace", "update", MARKETPLACE],
-                     [claude, "plugin", "update", PLUGIN]):
+                     [claude, "plugin", "update", PLUGIN, "--scope", "user"]):
             r = run(argv, CLAUDE_TIMEOUT)
             if r.returncode != 0:
                 return f"`{' '.join(argv[1:])}` rc={r.returncode}: {redact(r.stderr)}"
@@ -247,7 +295,7 @@ def update_plugin(tag):
     if version != want or not enabled:
         state = "enabled" if enabled else "disabled"
         return f"plugin is {version or 'absent'}, {state} — want {want}, enabled"
-    return ""
+    return update_projects(claude, tag, refreshed)
 
 
 def key_sync():

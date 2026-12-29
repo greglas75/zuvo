@@ -62,8 +62,8 @@ shfiles(){
   ( cd "$ROOT" && git ls-files ) | while IFS= read -r f; do
     [ -f "$ROOT/$f" ] || continue
     case "$f" in *.py|*.md|*.json|*.yml|*.yaml) continue ;; esac
-    head -1 "$ROOT/$f" 2>/dev/null | grep -qE '^#!.*(bash|[^a-z]sh)' || continue
-    head -12 "$ROOT/$f" 2>/dev/null | grep -q 'exec .*python' && continue   # polyglot sh/python
+    head -1 "$ROOT/$f" 2>/dev/null | grep -E '^#!.*(bash|[^a-z]sh)' >/dev/null || continue
+    head -12 "$ROOT/$f" 2>/dev/null | grep 'exec .*python' >/dev/null && continue   # polyglot sh/python
     printf '%s\n' "$ROOT/$f"
   done
 }
@@ -73,24 +73,26 @@ N="$(printf '%s\n' "$FILES" | grep -c . || true)"
 [ "$N" -ge 100 ] && t_ok "corpus resolved to $N shell files" \
   || { t_no "corpus is only $N files — the selector is broken and this gate would be vacuous"; }
 
-count_at(){ # <severity>
-  printf '%s\n' "$FILES" | tr '\n' '\0' \
-    | ( cd "$ROOT" && xargs -0 shellcheck -S "$1" -f gcc 2>/dev/null ) \
-    | grep -c '\[SC' || true
-}
+# One pass, bounded batches. ShellCheck returns 1 for findings. An interrupted
+# batch or a bad invocation must never look like a clean scan.
+# Keep SC2337 active throughout, including hooks and gates. In pipefail mode
+# feed captured text directly to grep or drain a streaming producer to EOF.
+findings=$(printf '%s\n' "$FILES" | tr '\n' '\0' \
+  | (cd "$ROOT" && xargs -0 -n 24 bash -c '
+       shellcheck -S warning -f gcc "$@" || [ "$?" -eq 1 ]
+     ' bash)) || { t_no "shellcheck did not complete"; exit 1; }
 
 # --- gate 1: zero errors ------------------------------------------------------------------------
-ERRS="$(count_at error)"
+ERRS="$(grep -c ': error: .*\[SC' <<< "$findings" || true)"
 if [ "$ERRS" -eq 0 ]; then
   t_ok "shellcheck reports 0 errors"
 else
   t_no "shellcheck reports $ERRS error(s) — these are parse failures or real bugs, fix them:"
-  printf '%s\n' "$FILES" | tr '\n' '\0' \
-    | ( cd "$ROOT" && xargs -0 shellcheck -S error -f gcc 2>/dev/null ) | head -20 | sed 's/^/      /'
+  sed -n '/: error: /p' <<< "$findings" | head -20 | sed 's/^/      /'
 fi
 
 # --- gate 2: warnings must not grow -------------------------------------------------------------
-WARNS="$(count_at warning)"
+WARNS="$(grep -c '\[SC' <<< "$findings" || true)"
 WARN_ONLY=$(( WARNS - ERRS ))
 if [ "$WARN_ONLY" -le "$MAX_WARNINGS" ]; then
   t_ok "warnings at $WARN_ONLY (ratchet: $MAX_WARNINGS)"
@@ -99,8 +101,7 @@ if [ "$WARN_ONLY" -le "$MAX_WARNINGS" ]; then
   fi
 else
   t_no "warnings rose to $WARN_ONLY (ratchet: $MAX_WARNINGS) — new lint debt, fix it rather than raising the number"
-  printf '%s\n' "$FILES" | tr '\n' '\0' \
-    | ( cd "$ROOT" && xargs -0 shellcheck -S warning -f gcc 2>/dev/null ) | head -20 | sed 's/^/      /'
+  head -20 <<< "$findings" | sed 's/^/      /'
 fi
 
 echo "  --- shellcheck: PASS=$PASS FAIL=$FAIL"

@@ -53,6 +53,20 @@ trap 'rm -rf "$TMP"' EXIT
 # The driver is a bootstrap plus its modules (scripts/lib/adversarial-*.sh): its TEXT, for the source-line checks
 # below, is the program the helper assembles — the same text every suite reading the driver goes through.
 . "$ROOT/tests/lib/adversarial-driver.sh"
+
+# A large diff can fill the pipe after grep finds the first file name.
+hint=$(
+  # shellcheck source=/dev/null
+  . "$ROOT/scripts/lib/adversarial-prompt.sh"
+  # shellcheck disable=SC2034  # inputs consumed by ar_detect_language in the sourced module
+  INPUT=$(printf 'diff --git a/app.tsx b/app.tsx\n%02000000d\n' 0)
+  # shellcheck disable=SC2034  # mode and context consumed by the same function
+  REVIEW_MODE=code AR_DOC_MODES='^docs$' CONTEXT_HINT=''
+  ar_detect_language
+  printf '%s' "$LANG_LINE"
+)
+case "$hint" in *TypeScript/React*) pass "large diff keeps the early TSX language hint" ;;
+  *) bad "large diff lost its TSX hint: $hint" ;; esac
 PROG="$TMP/program.sh"
 adv_driver_source "$AR" > "$PROG" || { echo "FAIL: cannot assemble the driver's program text"; echo "RESULT: PASS=0 FAIL=1"; exit 1; }
 mkdir -p "$TMP/cwd" "$TMP/mocks" || { echo "FAIL: mkdir under $TMP failed" >&2; echo "RESULT: PASS=0 FAIL=1"; exit 1; }

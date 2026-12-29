@@ -1005,5 +1005,29 @@ out="$(H archive --repo "$FIX/a38" --min-resolved 1)"; rc=$?
   && ok "(A38) the entry keeps its own bracketed id, not the one it mentions" \
   || no "(A38) the mentioned id was taken for the entry's own: $out (rc=$rc)"
 
+# A39: A B- prefix in a status is not a definition. Nested brackets belong to the tag.
+mkdir -p "$FIX/a39/memory"
+cat > "$FIX/a39/memory/backlog.md" <<'EOF'
+- [ ] [B-team triage] B-real a.ts - open
+- [ ] [triage [team]] B-nested b.ts - open
+- [ ] [B-owner] B-related c.ts - reference
+- [ ] [triage [team]] see B-mention
+- [ ] [B-noted, P1] B-other d.ts - annotated id
+EOF
+a39() {
+  local out rc
+  out=$(H lookup --repo "$FIX/a39" "$1"); rc=$?
+  if [ "$rc" = "$2" ]; then ok "(A39) $1: $out"
+  else no "(A39) $1: $out (rc=$rc, expected $2)"; fi
+}
+a39 B-real 10
+a39 B-team 0
+a39 B-nested 10
+a39 B-owner 10
+a39 B-related 0
+a39 B-mention 0
+a39 B-noted 10
+a39 B-other 0
+
 echo "RESULT: PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ] || exit 1

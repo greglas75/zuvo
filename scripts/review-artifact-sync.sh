@@ -163,7 +163,7 @@ lint_artifact() {
   # Warn only, never fail: artifacts older than write-review-artifact.sh still grant coverage. The warning is
   # for an artifact that has no stamp although a cited proof comes from a driver that records `review_input_oid=`
   # (so the script could have written it): that file was typed by hand, which the review skill forbids.
-  if ! sed -n '1,12p' "$art" 2>/dev/null | grep -q '^generator:[[:space:]]*write-review-artifact\.sh'; then
+  if ! sed -n '1,12p' "$art" 2>/dev/null | grep '^generator:[[:space:]]*write-review-artifact\.sh' >/dev/null; then
     local _ref _modern=0
     while IFS= read -r _ref; do
       [ -n "$_ref" ] && [ -f "$root/$_ref" ] && grep -q '^review_input_oid=' "$root/$_ref" 2>/dev/null && _modern=1
@@ -235,7 +235,7 @@ do_check() {
     # have (live review test addendum 3). A dated file that DOES carry the marker is still linted.
     case "$(basename "$art")" in
       [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-*)
-        head -n 5 "$art" 2>/dev/null | grep -q '^<!-- zuvo-review -->' \
+        head -n 5 "$art" 2>/dev/null | grep '^<!-- zuvo-review -->' >/dev/null \
           || { echo "SKIP $(basename "$art"): dated narrative report, not a gate artifact"; continue; } ;;
     esac
     found=1

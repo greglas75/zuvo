@@ -83,7 +83,7 @@ for _tvar in CHECK_TIMEOUT_S TRIVY_TIMEOUT_S CONNECT_TIMEOUT_S PREFLIGHT_TIMEOUT
   # metacharacters in a hostile env value BEFORE the integer check could reject it,
   # turning the injection guard into an injection vector.
   _tval="${!_tvar}"
-  if ! printf '%s' "$_tval" | grep -Eq '^[0-9]+$'; then
+  if ! [[ "$_tval" =~ ^[0-9]+$ ]]; then
     echo "ERROR: $_tvar must be a non-negative integer (got: '$_tval')" >&2
     exit 1
   fi
@@ -276,6 +276,16 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+# The checks below use grep, which matches line by line: one clean line would let the rest of a
+# multi-line value through into ssh arguments and remote command strings.
+for _arg in "$HOST" "$OUT" "$RUN_ID" "$RAW_DIR" "$KNOWN_HOSTS" "$PROXY" "$EXTERNAL_TARGET_ARG" "$SSH_KEY"; do
+  if [[ "$_arg" == *$'\n'* ]]; then
+    echo "ERROR: an argument contains a line break" >&2
+    exit 1
+  fi
+done
+unset _arg
+
 # --host required
 if [ -z "$HOST" ]; then
   echo "ERROR: --host is required" >&2
@@ -288,7 +298,7 @@ fi
 # would let the whole `user@addr` destination be parsed by ssh as an option
 # (SSH option injection, e.g. `-oProxyCommand=...`). The `--` end-of-options
 # guard in every ssh invocation is the second layer; this regex is the first.
-if ! printf '%s' "$HOST" | grep -Eq '^[A-Za-z0-9._][^@[:space:]]*@[^@:[:space:]]+(:[0-9]+)?$'; then
+if ! grep -Eq '^[A-Za-z0-9._][^@[:space:]]*@[^@:[:space:]]+(:[0-9]+)?$' <<< "$HOST"; then
   echo "ERROR: malformed --host '$HOST' (expected user@addr[:port])" >&2
   usage
   exit 1
@@ -322,7 +332,7 @@ fi
 # strings and REMOTE_RUN_DIR; an unconstrained value is remote command injection
 # (e.g. `--run-id 'x;touch /tmp/pwn'`). Restrict to a safe charset + bounded
 # length. The default-generated id (`zuvo-<epoch>-<pid>`) trivially satisfies it.
-if ! printf '%s' "$RUN_ID" | grep -Eq '^[A-Za-z0-9._-]{1,64}$'; then
+if ! grep -Eq '^[A-Za-z0-9._-]{1,64}$' <<< "$RUN_ID"; then
   echo "ERROR: malformed --run-id '$RUN_ID' (allowed: A-Z a-z 0-9 . _ - ; 1-64 chars)" >&2
   usage
   exit 1
@@ -335,7 +345,7 @@ if [ -z "$RAW_DIR" ]; then
 fi
 # Validate --raw-dir charset (lands in no remote command; local path only, but
 # keep it sane). Create it eagerly (live mode) so writers never race on it.
-if ! printf '%s' "$RAW_DIR" | grep -Eq '^[A-Za-z0-9._/-]+$'; then
+if ! grep -Eq '^[A-Za-z0-9._/-]+$' <<< "$RAW_DIR"; then
   echo "ERROR: malformed --raw-dir '$RAW_DIR'" >&2
   exit 1
 fi
@@ -353,7 +363,7 @@ esac
 # unvalidated path with embedded spaces or shell metacharacters (e.g.
 # `--known-hosts '/tmp/x -oProxyCommand=...'`) would inject additional ssh
 # flags. Restrict to the same safe charset as --raw-dir: alphanumeric + . _ / -
-if [ -n "$KNOWN_HOSTS" ] && ! printf '%s' "$KNOWN_HOSTS" | grep -Eq '^[A-Za-z0-9._/-]+$'; then
+if [ -n "$KNOWN_HOSTS" ] && ! grep -Eq '^[A-Za-z0-9._/-]+$' <<< "$KNOWN_HOSTS"; then
   echo "ERROR: malformed --known-hosts '$KNOWN_HOSTS' (allowed: A-Z a-z 0-9 . _ / -)" >&2
   usage
   exit 1
@@ -375,7 +385,7 @@ fi
 # command / inject extra nuclei flags, defeating the pinned allowlist. Restrict to
 # a strict URL charset: scheme ∈ {socks5,socks4,http}, host = safe hostname/IPv4
 # charset, port = bare integer. Reject anything else, fail loud (exit 1).
-if [ -n "$PROXY" ] && ! printf '%s' "$PROXY" | grep -Eq '^(socks5|socks4|http)://[A-Za-z0-9._-]+:[0-9]+$'; then
+if [ -n "$PROXY" ] && ! grep -Eq '^(socks5|socks4|http)://[A-Za-z0-9._-]+:[0-9]+$' <<< "$PROXY"; then
   echo "ERROR: malformed --proxy '$PROXY' (expected (socks5|socks4|http)://host:port)" >&2
   usage
   exit 1
@@ -386,7 +396,7 @@ fi
 # leading `-` would let the scanner parse it as an option, and metacharacters have
 # no place in a hostname/IPv4. Restrict to the same strict host charset as
 # SSH_ADDR (letters, digits, dot, hyphen, underscore). Empty = derive from --host.
-if [ -n "$EXTERNAL_TARGET_ARG" ] && ! printf '%s' "$EXTERNAL_TARGET_ARG" | grep -Eq '^[A-Za-z0-9._-]+$'; then
+if [ -n "$EXTERNAL_TARGET_ARG" ] && ! grep -Eq '^[A-Za-z0-9._][A-Za-z0-9._-]*$' <<< "$EXTERNAL_TARGET_ARG"; then
   echo "ERROR: malformed --external-target '$EXTERNAL_TARGET_ARG' (allowed: A-Z a-z 0-9 . _ -)" >&2
   usage
   exit 1
@@ -404,7 +414,7 @@ command -v jq >/dev/null 2>&1 || { echo "ERROR: jq required. Install: brew insta
 
 SSH_USER="${HOST%@*}"
 HOST_REST="${HOST#*@}"          # addr[:port]
-if printf '%s' "$HOST_REST" | grep -Eq ':[0-9]+$'; then
+if grep -Eq ':[0-9]+$' <<< "$HOST_REST"; then
   SSH_ADDR="${HOST_REST%:*}"
   SSH_PORT="${HOST_REST##*:}"
 else
@@ -428,12 +438,12 @@ fi
 # (`/dev/tcp/$SSH_ADDR/$SSH_PORT`) and any other string the addr lands in.
 # Restrict to a strict hostname / IPv4 charset: letters, digits, dot, hyphen,
 # underscore. Anything else is rejected before SSH_ADDR is ever used.
-if ! printf '%s' "$SSH_USER" | grep -Eq '^[A-Za-z0-9._-]+$'; then
+if ! grep -Eq '^[A-Za-z0-9._-]+$' <<< "$SSH_USER"; then
   echo "ERROR: --host user '$SSH_USER' has invalid characters (allowed: letters, digits, . _ -)" >&2
   usage
   exit 1
 fi
-if ! printf '%s' "$SSH_ADDR" | grep -Eq '^[A-Za-z0-9._-]+$'; then
+if ! grep -Eq '^[A-Za-z0-9._-]+$' <<< "$SSH_ADDR"; then
   echo "ERROR: --host address '$SSH_ADDR' contains illegal characters (allowed: A-Z a-z 0-9 . _ -)" >&2
   usage
   exit 1
@@ -460,7 +470,7 @@ if [ -n "$SSH_KEY" ]; then
   # Charset validation (injection guard, parallels --known-hosts). An unvalidated
   # path with spaces or a leading `-` basename (e.g. `-oProxyCommand=evil`) would
   # be treated by ssh as flags. Restrict to the safe path charset.
-  if ! printf '%s' "$SSH_KEY" | grep -Eq '^[A-Za-z0-9._/-]+$'; then
+  if ! grep -Eq '^[A-Za-z0-9._/-]+$' <<< "$SSH_KEY"; then
     echo "ERROR: malformed --ssh-key '$SSH_KEY' (allowed: A-Z a-z 0-9 . _ / -)" >&2
     usage
     exit 1
@@ -925,7 +935,7 @@ _proxy_reachable() {
       "$tmo" "$PREFLIGHT_TIMEOUT_S" nc -z "$phost" "$pport" >/dev/null 2>&1
       return $?
     fi
-    if nc -h 2>&1 | grep -q -- '-G'; then
+    if { nc -h 2>&1 || true; } | grep -- '-G' >/dev/null; then   # BSD nc -h exits 1
       nc -G "$PREFLIGHT_TIMEOUT_S" -z "$phost" "$pport" >/dev/null 2>&1
       return $?
     fi
@@ -1149,7 +1159,7 @@ _parse_nmap_greppable() {
     local _p _proto _svc
     while IFS=$'\t' read -r _p _proto _svc; do
       [ -z "$_p" ] && continue
-      printf '%s' "$_p" | grep -Eq '^[0-9]+$' || continue
+      grep -Eq '^[0-9]+$' <<< "$_p" || continue
       local _svc_red; _svc_red="$(printf '%s' "$_svc" | LC_ALL=C sed -E "$SED_REDACT")"
       _ports="$(printf '%s' "$_ports" | jq \
         --argjson port "$_p" \
@@ -1403,7 +1413,7 @@ _scan_via_parse() {
   local _ports='[]' _line _p
   while IFS= read -r _line; do
     case "$_line" in
-      OPEN\ *) _p="${_line#OPEN }"; printf '%s' "$_p" | grep -Eq '^[0-9]+$' || continue
+      OPEN\ *) _p="${_line#OPEN }"; grep -Eq '^[0-9]+$' <<< "$_p" || continue
                _ports="$(printf '%s' "$_ports" | jq --argjson port "$_p" '. + [{port:$port, proto:"tcp", state:"open", service:null}]')" ;;
       NONC)    _external_note "scan-via: nc absent on scan host — port reachability sweep skipped (open_ports empty)" ;;
     esac
@@ -1446,8 +1456,8 @@ TLSP
   done <<ADMIN
 $_raw
 ADMIN
-  if ! printf '%s' "$_https_headers" | grep -qi '^strict-transport-security:'; then
-    if printf '%s\n' "$_raw" | grep -qiE '^HTTP/'; then
+  if ! grep -qi '^strict-transport-security:' <<< "$_https_headers"; then
+    if grep -qiE '^HTTP/' <<< "$_raw"; then
       _findings="$(printf '%s' "$_findings" | jq '. + [{template_id:"missing-header-hsts", severity:"low", matched_at:"/", info:"no Strict-Transport-Security header on HTTPS response"}]')"
     fi
   fi
@@ -1580,7 +1590,7 @@ _reachable() {
       return $?
     fi
     # No timeout binary: try BSD `-G` connect timeout, else plain `-w`.
-    if nc -h 2>&1 | grep -q -- '-G'; then
+    if { nc -h 2>&1 || true; } | grep -- '-G' >/dev/null; then   # BSD nc -h exits 1
       nc -G "$PREFLIGHT_TIMEOUT_S" -z "$SSH_ADDR" "$SSH_PORT" >/dev/null 2>&1
       return $?
     fi
@@ -1660,7 +1670,7 @@ _sudo_probe_binary() {
 # noise). The match is a word/path-boundary grep, never an eval of allowlist text.
 _allowlist_has_binary() {
   [ -z "$SUDO_ALLOWLIST" ] && return 1
-  printf '%s\n' "$SUDO_ALLOWLIST" | grep -qE "(/|[[:space:]])${1}([[:space:]]|\*|,|\$)"
+  grep -qE "(/|[[:space:]])${1}([[:space:]]|\*|,|\$)" <<< "$SUDO_ALLOWLIST"
 }
 
 # Tool probe — one round trip resolves availability for every tool the battery
@@ -1766,7 +1776,7 @@ _apply_marker_guard() {
   elif [ -n "$_marker" ]; then
     # A grep inside an if-condition is exempt from set -e; 2>/dev/null suppresses
     # transport errors.
-    if printf '%s' "$_raw" | grep -qF -- "$_marker" 2>/dev/null; then
+    if grep -qF -- "$_marker" 2>/dev/null <<< "$_raw"; then
       : # marker present — keep current status
     else
       # $_marker is a static, internally-generated marker — safe to expand into
@@ -1821,7 +1831,7 @@ _classify_finding() {
   # here, immediately before the grep. `~~` is not a metacharacter and does not
   # occur in any battery evidence, so the substitution is unambiguous.
   local _re_grep="${_re//\~\~/|}"
-  if printf '%s' "$_cur_ev" | grep -qiE -- "$_re_grep" 2>/dev/null; then
+  if grep -qiE -- "$_re_grep" 2>/dev/null <<< "$_cur_ev"; then
     printf -v "$_sv" '%s' 'finding'
   fi
 }
@@ -1906,7 +1916,7 @@ _run_single_check() {
       # stderr → empty stdout) must NEVER read as `ok`. Downgrade to insufficient-
       # data; a real finding/ok with evidence is annotated as allowlist-sourced.
       if [ -z "$evidence" ] || [ "$evidence" = "(no output)" ] \
-         || printf '%s' "$evidence" | grep -qiE 'a password is required|not allowed to execute|^sudo:'; then
+         || grep -qiE 'a password is required|not allowed to execute|^sudo:' <<< "$evidence"; then
         status="insufficient-data"
         evidence="limited-sudo: probe not granted (NOPASSWD allowlist miss / denied); privilege_mode=$PRIVILEGE_MODE"
       else
@@ -2095,7 +2105,7 @@ collect_live() {
   # the first live handshake is the one that catches it).
   local hs_err
   hs_err="$(LC_ALL=C _ssh_raw "true" 2>&1 >/dev/null | head -c 4000 || true)"
-  if printf '%s' "$hs_err" | grep -q 'REMOTE HOST IDENTIFICATION HAS CHANGED'; then
+  if grep -q 'REMOTE HOST IDENTIFICATION HAS CHANGED' <<< "$hs_err"; then
     local red
     red="$(printf '%s' "$hs_err" | LC_ALL=C sed -E "$SED_REDACT")"
     phase0_writer "FAILED" "host-key-mismatch" "$red"

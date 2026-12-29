@@ -768,7 +768,7 @@ errors=$((errors + lane_scan_errors))
 check_subagent_types() {
   { grep -rhoE 'subagent_type: *"[a-zA-Z-]+"' "$DIST"/skills/*/SKILL.md 2>/dev/null || true; } \
     | sed 's/.*"\(.*\)"/\1/' | sort -u | while IFS= read -r t; do
-      if ! printf '%s\n' "agent coder explore plan" | grep -qw "$t"; then
+      if ! grep -qw "$t" <<< "agent coder explore plan"; then
         [ -f "$DIST/agents/$t.md" ] || echo "$t"
       fi
     done

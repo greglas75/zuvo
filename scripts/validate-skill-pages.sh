@@ -164,7 +164,7 @@ for f in "$SKILLS_DIR"/*.yaml; do
   [[ "$f" == *"_schema"* ]] && continue
   slug=$(basename "$f" .yaml)
   cat=$(grep "  category:" "$f" | head -1 | sed 's/.*category: *//')
-  if ! echo "$VALID_CATEGORIES" | grep -qw "$cat"; then
+  if ! grep -qw "$cat" <<< "$VALID_CATEGORIES"; then
     echo "FAIL: $slug.yaml has invalid category: $cat"
     ERRORS=$((ERRORS + 1))
   fi

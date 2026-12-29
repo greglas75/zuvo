@@ -321,7 +321,7 @@ generate_agent_toml() {
 
   # Avoid duplicate "Spawned by" if already in description
   local full_desc
-  if echo "$desc" | grep -qi "Spawned by"; then
+  if grep -qi "Spawned by" <<< "$desc"; then
     full_desc="$desc"
   else
     full_desc="${desc} Spawned by zuvo:${skill}."
