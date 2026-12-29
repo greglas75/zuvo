@@ -49,6 +49,14 @@ human_gate() { env -i PATH="$PATH" PG_REPO_ROOT="$TMP" bash "$GATE"; }
 printf 'refs/heads/feature %s refs/heads/feature %s\n' "$FHEAD" "$MAIN" | agent_gate >/dev/null 2>&1
 [ "$?" -eq 1 ] && pass "(a) substantial unreviewed push BLOCKED (exit 1)" || bad "(a) should block (exit 1)"
 
+# An early match must survive a ref list much larger than a pipe buffer.
+{
+  printf 'refs/heads/feature %s refs/heads/feature %s\n' "$FHEAD" "$MAIN"
+  awk -v zero="$ZEROS" -v base="$MAIN" 'BEGIN {for (i=1; i<=20000; i++) print "refs/heads/old" i, zero, "refs/heads/old" i, base}'
+} | agent_gate >/dev/null 2>&1
+[ "$?" -eq 1 ] && pass "large native input still blocks the unreviewed push" \
+  || bad "large native input bypassed the push gate"
+
 # (f) new branch (remote all-zeros) → merge-base..head, still evaluates → 1
 printf 'refs/heads/feature %s refs/heads/feature %s\n' "$FHEAD" "$ZEROS" | agent_gate >/dev/null 2>&1
 [ "$?" -eq 1 ] && pass "(f) new-branch uses merge-base, blocks unreviewed (exit 1)" || bad "(f) new-branch should evaluate+block"

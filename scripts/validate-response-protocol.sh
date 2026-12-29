@@ -78,19 +78,19 @@ else
   fail "session-start emits valid JSON"
 fi
 
-if printf '%s' "$on_output" | grep -Fq "Zuvo Compressed Response Protocol (v1)"; then
+if grep -Fq "Zuvo Compressed Response Protocol (v1)" <<< "$on_output"; then
   pass "session-start injects protocol when enabled"
 else
   fail "session-start injects protocol when enabled"
 fi
 
-if printf '%s' "$off_output" | grep -Fq "Zuvo Compressed Response Protocol (v1)"; then
+if grep -Fq "Zuvo Compressed Response Protocol (v1)" <<< "$off_output"; then
   fail "session-start removes protocol when kill switch is off"
 else
   pass "session-start removes protocol when kill switch is off"
 fi
 
-if printf '%s' "$off_output" | grep -Fq "Zuvo Skill Router"; then
+if grep -Fq "Zuvo Skill Router" <<< "$off_output"; then
   pass "session-start keeps router when protocol is disabled"
 else
   fail "session-start keeps router when protocol is disabled"

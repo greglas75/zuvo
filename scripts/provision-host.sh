@@ -110,7 +110,7 @@ if [ "${#REMOTE_HOSTS[@]}" -gt 0 ]; then
     ssh_rc=$?
     if [ "$ssh_rc" -eq 255 ]; then
       echo "  UNREACHABLE (ssh transport failed: $(printf '%s' "$out" | tail -1))"; rc=1; continue
-    elif [ "$ssh_rc" -ne 0 ] && ! printf '%s' "$out" | grep -q 'PROVIDER DOCTOR'; then
+    elif [ "$ssh_rc" -ne 0 ] && ! grep -q 'PROVIDER DOCTOR' <<< "$out"; then
       echo "  REACHABLE, but the probe failed on the host (exit $ssh_rc): $(printf '%s' "$out" | tail -1)"
       rc=1; continue
     fi
@@ -131,7 +131,7 @@ fi
 
 echo "PROVISION — $(hostname -s 2>/dev/null || hostname)"
 DOCTOR="$(sh "$AR" --doctor 2>&1)" || true
-if ! printf '%s' "$DOCTOR" | grep -q 'PROVIDER DOCTOR'; then
+if ! grep -q 'PROVIDER DOCTOR' <<< "$DOCTOR"; then
   echo "provision-host: the provider probe produced no matrix. Raw output:" >&2
   printf '%s\n' "$DOCTOR" >&2
   exit 2

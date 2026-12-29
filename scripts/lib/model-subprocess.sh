@@ -332,7 +332,7 @@ zms_is_auth_stub() {
   else
     [[ -n "$src" ]] || return 1
     (( ${#src} > 600 )) && return 1
-    printf '%s' "$src" | grep -qiE -e "$re"
+    grep -qiE -e "$re" <<< "$src"
   fi
 }
 

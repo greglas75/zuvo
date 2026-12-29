@@ -93,6 +93,12 @@ case "$out" in *SOURCED*) pass "pre-push: a push (after leading whitespace) stil
 out=$(printf '{"tool_input":{"command":"gh pr create -t x"}}' | ZUVO_AGENT=1 bash "$G/pre-push-gate.sh" 2>&1)
 case "$out" in *SOURCED*) pass "pre-push: gh pr create takes the full path" ;; *) bad "pre-push: gh pr create skipped" ;; esac
 
+# An early skill name followed by a large tool response must still trigger review.
+out=$(printf '{\n"skill":"zuvo:build",\n"response":"%02000000d"\n}\n' 0 \
+  | HOME="$T" bash "$ROOT/hooks/post-skill-adversarial-check.sh")
+case "$out" in *"MANDATORY: zuvo:build"*) pass "large skill response still triggers the reminder" ;;
+  *) bad "large skill response lost the reminder" ;; esac
+
 echo
 [ "$fail" -eq 0 ] && { echo "ALL PASS"; exit 0; }
 echo "SOME FAILED"; exit 1

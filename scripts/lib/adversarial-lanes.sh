@@ -1051,8 +1051,8 @@ run_qwen() {
       # A reviewer that went looking on disk instead of reading the prompt (see NO TOOL CALLS
       # above) answers "nothing to review". That is not a clean verdict — it never saw the code.
       # The QWEN_REFUSAL_MAX_CHARS gate keeps a genuine review that merely MENTIONS the empty dir out of it.
-      if [[ ${#text} -lt $QWEN_REFUSAL_MAX_CHARS ]] && printf '%s' "$text" | tr '[:upper:]' '[:lower:]' \
-           | grep -qE 'nothing to review|no changes to review|no review target|not present in the workspace|skill[^.]{0,40}(could not be invoked|denied|declined)|(workspace|working directory).{0,200}(empty|no files)'; then
+      if [[ ${#text} -lt $QWEN_REFUSAL_MAX_CHARS ]] \
+           && grep -qiE 'nothing to review|no changes to review|no review target|not present in the workspace|skill[^.]{0,40}(could not be invoked|denied|declined)|(workspace|working directory).{0,200}(empty|no files)' <<< "$text"; then
         echo "  WARN: qwen looked for files instead of reviewing the prompt — not a review: $(printf '%s' "$text" | _ar_quote_line first - "$LANE_ERR_QUOTE_CHARS")" >&2
         return 1
       fi

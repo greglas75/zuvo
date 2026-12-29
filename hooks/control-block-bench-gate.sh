@@ -173,7 +173,7 @@ for RANGE in $RANGES; do
     if section_hit "$HEAD_SHA:$f" $added \
        || section_hit "$BASE_SHA:$f" $removed \
        || git diff -U0 "$RANGE" -- "$f" 2>/dev/null \
-            | grep -qE "^[+-](#{1,6} |\*\*)[^\n]*($CONTROL_PATTERNS)"; then
+            | grep -E "^[+-](#{1,6} |\*\*)[^\n]*($CONTROL_PATTERNS)" >/dev/null; then
       # the fallback is heading-shaped ONLY: prose that merely mentions "Stack detection"
       # is not a control edit, and a gate that cries wolf teaches people to override it
       TOUCHED="$TOUCHED|$HEAD_SHA:$f|"
@@ -195,7 +195,7 @@ record_valid() {                     # record_valid <tree-ish> <blob>
   local tree="$1" blob="$2" file rec
   for file in $(git ls-tree -r --name-only "$tree" -- memory/bench/ 2>/dev/null); do
     rec=$(git show "$tree:$file" 2>/dev/null) || continue
-    printf '%s' "$rec" | grep -qF -- "$blob" || continue
+    grep -qF -- "$blob" <<< "$rec" || continue
     # Parse the table STRUCTURALLY. Grepping for the words "kill", "billed" and "turns"
     # is satisfied by the header row itself — the adversarial pass on the previous fix
     # produced a passing record consisting of nothing but a blob id and an empty table.

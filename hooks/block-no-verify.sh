@@ -81,7 +81,7 @@ _bnv_has_git "$CMD" || exit 0
 # the standalone token still matches — acceptable for a BEST-EFFORT layer (see header): writing
 # the escape marker anywhere is a deliberate, transcript-visible act, and the robust layers
 # (git PATH-shim, CI gate) are unaffected by this hook's decisions.
-if printf '%s' "$CMD" | grep -qE '(^|[[:space:]])ZUVO_ALLOW_ADHOC=1([[:space:]]|$)'; then
+if grep -qE '(^|[[:space:]])ZUVO_ALLOW_ADHOC=1([[:space:]]|$)' <<< "$CMD"; then
   echo "block-no-verify: ZUVO_ALLOW_ADHOC=1 escape honored (logged) — command allowed despite hook-skip pattern" >&2
   exit 0
 fi

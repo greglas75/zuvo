@@ -571,7 +571,7 @@ printf '%s\n' "$_install_out" | grep -E "✓|✗|DONE|======" || true
 # ═══════════════════════════════════════
 if command -v claude >/dev/null 2>&1; then
   _en=$(claude plugin enable zuvo@zuvo-marketplace 2>&1 || true)
-  if printf '%s' "$_en" | grep -qiE "enabled|already"; then
+  if grep -qiE "enabled|already" <<< "$_en"; then
     ok "Plugin enabled (zuvo@zuvo-marketplace)"
   else
     warn "Could not enable plugin — check: claude plugin list"

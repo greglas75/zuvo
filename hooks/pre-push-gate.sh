@@ -58,8 +58,7 @@ fi
 # ---- mode detection --------------------------------------------------------
 looks_native() {
   # A git pre-push stdin line: 4 fields, fields 2 & 4 are hex SHAs (or zeros).
-  printf '%s\n' "$INPUT" \
-    | grep -qE '^[^[:space:]]+ [0-9a-f]{7,64} [^[:space:]]+ [0-9a-f]{7,64}([[:space:]]*)$'
+  grep -qE '^[^[:space:]]+ [0-9a-f]{7,64} [^[:space:]]+ [0-9a-f]{7,64}([[:space:]]*)$' <<< "$INPUT"
 }
 
 # ---- dry run ---------------------------------------------------------------

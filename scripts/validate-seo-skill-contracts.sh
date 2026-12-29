@@ -184,7 +184,7 @@ INVENTORY_FIX_TYPES="$(
 
 while IFS= read -r fix_type; do
   [ -z "$fix_type" ] && continue
-  if printf '%s\n' "$INVENTORY_FIX_TYPES" | grep -qx -- "$fix_type"; then
+  if grep -qx -- "$fix_type" <<< "$INVENTORY_FIX_TYPES"; then
     pass "Check registry fix_type '$fix_type' exists in fix registry"
   else
     fail "Check registry fix_type '$fix_type' missing from fix registry"

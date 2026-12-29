@@ -73,6 +73,13 @@ rc=$(run_hook)
 [ "$rc" = "0" ] && ok "passes once a bench record names the post-edit blob" \
                 || bad "still blocked despite bench evidence (rc=$rc)"
 
+# The blob match comes before the long appendix. grep must not turn it into a miss.
+printf '\n%02000000d\n' 0 >> memory/bench/payload.md
+git commit -qam "include the full benchmark appendix"
+rc=$(run_hook)
+[ "$rc" = "0" ] && ok "accepts evidence with a large appendix" \
+                || bad "large evidence record rejected (rc=$rc)"
+
 # 3. a bench record for a DIFFERENT blob must not satisfy a new edit
 sed -i.bak 's/+ stack includes/+ stack includes and more/' skills/write-tests/SKILL.md \
   && rm -f skills/write-tests/SKILL.md.bak
@@ -91,6 +98,14 @@ rc=$(run_hook)
 [ "$rc" = "1" ] && grep -q 'control-block gate' "$WORK/err" \
   && ok "blocks an addition inside a control block" \
   || bad "addition escaped the gate (rc=$rc): $(cat "$WORK/err")"
+
+# Fenced headings use the fallback. A large diff must not hide its first match.
+setup_repo
+printf '\n```markdown\n## PHASE 0\n%02000000d\n```\n' 0 >> skills/write-tests/SKILL.md
+git commit -qam "add a long fenced control template"
+rc=$(run_hook)
+[ "$rc" = "1" ] && ok "large diff keeps the control heading fallback" \
+                || bad "large diff lost the control heading (rc=$rc)"
 
 # 4. non-control prose in the same file -> PASS
 setup_repo

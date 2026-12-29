@@ -16,15 +16,15 @@ ar_detect_language() {
 # ─── Language/framework detection ──────────────────────────────
 
 LANG_HINT=""
-if echo "$INPUT" | grep -qE '\.tsx?\b'; then
+if grep -qE '\.tsx?\b' <<< "$INPUT"; then
   LANG_HINT="TypeScript"
-  echo "$INPUT" | grep -qE '\.tsx\b|React|jsx' && LANG_HINT="TypeScript/React"
-  echo "$INPUT" | grep -qE 'NestJS|@Injectable|@Controller' && LANG_HINT="TypeScript/NestJS"
+  grep -qE '\.tsx\b|React|jsx' <<< "$INPUT" && LANG_HINT="TypeScript/React"
+  grep -qE 'NestJS|@Injectable|@Controller' <<< "$INPUT" && LANG_HINT="TypeScript/NestJS"
 fi
-echo "$INPUT" | grep -qE '\.astro\b' && LANG_HINT="Astro"
-echo "$INPUT" | grep -qE '\.py\b' && LANG_HINT="Python"
-echo "$INPUT" | grep -qE '\.php\b' && LANG_HINT="PHP"
-echo "$INPUT" | grep -qE '\.go\b' && LANG_HINT="Go"
+grep -qE '\.astro\b' <<< "$INPUT" && LANG_HINT="Astro"
+grep -qE '\.py\b' <<< "$INPUT" && LANG_HINT="Python"
+grep -qE '\.php\b' <<< "$INPUT" && LANG_HINT="PHP"
+grep -qE '\.go\b' <<< "$INPUT" && LANG_HINT="Go"
 
 LANG_LINE=""
 if [[ -n "$LANG_HINT" ]]; then
