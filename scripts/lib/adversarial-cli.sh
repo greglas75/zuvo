@@ -253,7 +253,8 @@ Input:
                    Only paths written whole, without spaces and with an extension are found.
                    The artifact records `context_files=` and each `context_file=`.
   --removed-line-record PATH  Verify JSON reformatting records for cut removed lines.
-                   Generate one per file with python3 scripts/lib/compare-removed-json.py generate BASE HEAD FILE.
+                   Generate one per file with python3 ~/.zuvo/lib/compare-removed-json.py generate BASE HEAD "FILE".
+                   From a source checkout, use scripts/lib/compare-removed-json.py as the script path.
   --artifact PATH  Save review output + metadata to PATH for downstream gates. A run that exits 5
                    (no reviewable material) writes `REVIEW SKIPPED: <why>` there too, e.g.
                    `REVIEW SKIPPED: below-min-words words=<n> min=<m>` (not on --dry-run). It has no `REVIEW BY:` line and

@@ -678,7 +678,7 @@ OMIT_LINE_HEAD_BYTES=200
 OMIT_DATA_FILE_RE='(^|/)(__fixtures__|fixtures|testdata|test-data)/(.*/)?[^/]*\\.(json|jsonl|ndjson|csv|tsv)$'   # against the lowercased path
 INPUT_OMITTED=""        # one note per line: content left out of the input, the run proceeding
 INPUT_UNSPLITTABLE=""   # one note per line: an added line over the cap (its part is truncated, exit 4)
-_OMIT_NOTES=""          # one per line: kind<US>note<US>the key its stand-in line carries, `(zuvo-omit #N)`
+_OMIT_NOTES=""          # kind<US>note<US>the stand-in key (zuvo-omit #N)<US>diff section number
 
 # _ck_omit_oversized <budget> <cap> <notes> — stdin, a diff, to stdout with the content above replaced; one line
 # per omission written to <notes>. A removed or context line, or an added line of a fixture, is over when it,
@@ -687,7 +687,7 @@ _OMIT_NOTES=""          # one per line: kind<US>note<US>the key its stand-in lin
 # A comparison among print/printf arguments stands in parentheses: macOS awk rejects a bare one, and the whole pass with it.
 _ck_omit_oversized() {
   LC_ALL=C awk -v budget="$1" -v cap="$2" -v notes="$3" -v head="$OMIT_LINE_HEAD_BYTES" -v hdr="$SUBHUNK_HEADER_BYTES" -v datafile="$OMIT_DATA_FILE_RE" -v us=$'\037' '
-    function emitnote(kind, text, key) { printf "%s%s%s%s%s\n", kind, us, text, us, key > notes }
+    function emitnote(kind, text, key) { printf "%s%s%s%s%s%s%d\n", kind, us, text, us, key, us, section > notes }
     # cuthead(s, n) — the first n bytes of s, never ending inside a UTF-8 sequence.
     function cuthead(s, n,   c) {
       if (length(s) <= n) return s
@@ -745,9 +745,33 @@ _ck_omit_oversized() {
       }
       n = 0
     }
-    # setpath(p) — the path a note names, a quoted one ("a/x\ty") unquoted, never holding the note separator.
-    function setpath(p) { if (p ~ /^".*"$/) p = substr(p, 2, length(p) - 2); sub(/^[ab]\//, "", p); gsub(us, "?", p); path = p }
-    /^(diff --git |=== FILE: )/ { flush(); indiff = ($0 ~ /^diff --git /); h0 = 0; ts = 0; st = 0; if (indiff) setpath(substr($0, 12)) }
+    # Git quotes paths as C strings and can put a separator tab after an unquoted path.
+    # Control bytes cannot be represented in the line-oriented omission notes.
+    function setpath(p,   i, c, oct, decoded) {
+      sub(/\t$/, "", p)
+      path = ""
+      if (p ~ /^".*"$/) {
+        for (i = 2; i < length(p); i++) {
+          c = substr(p, i, 1)
+          if (c == "\\") {
+            c = substr(p, ++i, 1)
+            if (c != "\\" && c != "\"") {
+              oct = substr(p, i, 3)
+              if (oct !~ /^[0-3][0-7][0-7]$/) return
+              c = sprintf("%c", 64 * substr(oct, 1, 1) + 8 * substr(oct, 2, 1) + substr(oct, 3, 1))
+              i += 2
+            }
+          }
+          decoded = decoded c
+        }
+        p = decoded
+      }
+      sub(/^[ab]\//, "", p)
+      if (p !~ /[[:cntrl:]]/) path = p
+    }
+    /^(diff --git |=== FILE: )/ {
+      flush(); indiff = ($0 ~ /^diff --git /); section += indiff; h0 = 0; ts = 0; st = 0; path = ""
+    }
     { S[++n] = $0 }
     indiff && st < 2 && /^=== CONTEXT: / { st = 2; ts = n }
     indiff && st == 0 && /^@@ / { st = 1; h0 = n }
@@ -818,11 +842,12 @@ done <<< "$_OMIT_NOTES"
 if [[ -n "${INPUT_OMITTED:-}" && "$child" == false && -n "${REMOVED_LINE_RECORD:-}" &&
       -n "${ARTIFACT_PATH:-}" && -z "${CITED_FILES:-}" && -z "$INPUT_UNSPLITTABLE" && "$INPUT_MODE" != files ]]; then
   # Reconstruct the post-images from the original hunks before replacing the removed lines.
-  local records
-  if COLLECTED_BLOBS="$(_review_patch_blobs 2>/dev/null)" &&
+  local records section_blobs
+  if section_blobs="$(_review_patch_blobs --sections 2>/dev/null)" &&
       records="$(printf '%s\n' "$INPUT" | python3 "$AR_SCRIPT_DIR/lib/compare-removed-json.py" \
-      patch "$REMOVED_LINE_RECORD" "$INPUT_OMITTED" "$COLLECTED_BLOBS")"; then
+      patch "$REMOVED_LINE_RECORD" "$_OMIT_NOTES" "$section_blobs")"; then
     VERIFIED_REMOVALS="$records"
+    COLLECTED_BLOBS="$(cut -f2 <<< "$section_blobs")"
   else
     echo "NOTE: removed-line evidence could not be verified — no blob coverage" >&2
   fi
@@ -841,7 +866,8 @@ _ck_part_omissions() {
   local line kind rest note key num us=$'\037' out=""
   [[ -n "$_OMIT_NOTES" ]] || return 0
   while IFS= read -r line; do
-    kind="${line%%"$us"*}"; rest="${line#*"$us"}"; note="${rest%%"$us"*}"; key="${rest#*"$us"}"
+    kind="${line%%"$us"*}"; rest="${line#*"$us"}"; note="${rest%%"$us"*}"
+    rest="${rest#*"$us"}"; key="${rest%%"$us"*}"
     [[ "$kind" == omitted && "$key" =~ ^\(zuvo-omit\ \#([0-9]+)\)$ ]] || continue
     num="${BASH_REMATCH[1]}"
     if LC_ALL=C grep -qE -- "^(=== OMITTED \(zuvo-omit #${num}\): deleted file |[-+ ].* … \[line truncated \(zuvo-omit #${num}\): [0-9]+ of [0-9]+ bytes omitted, over the chunk cap; ((removed|unchanged context) content, not added by this change|added fixture content, not reviewed)\]$)" "$1"; then
@@ -1247,6 +1273,7 @@ for row in sys.stdin.buffer.read().split(b"\0"):
 # from the old blob and the submitted hunks before crediting its full OID.
 # Discard all path and mode headers. Git applies only to a private regular file,
 # with no inherited checkout, index, config or hooks.
+# --sections retains the 1-based position of each successfully reconstructed section.
 _review_patch_blobs() {
   printf '%s\n' "$INPUT" | python3 -c '
 import os, re, subprocess, sys, tempfile
@@ -1272,16 +1299,19 @@ def post_image(section, directory):
     with target.open("rb") as result:
         oid = subprocess.check_output(["git", "hash-object", "--stdin"], stdin=result).strip()
     if oid.startswith(new):
-        print(oid.decode("ascii"))
+        return oid.decode("ascii")
 
-for section in re.split(rb"(?m)^diff --git ", sys.stdin.buffer.read())[1:]:
+sections = re.split(rb"(?m)^diff --git ", sys.stdin.buffer.read())[1:]
+for number, section in enumerate(sections, 1):
     try:
         with tempfile.TemporaryDirectory() as directory:
-            post_image(section, directory)
+            oid = post_image(section, directory)
+            if oid:
+                print("{}\t{}".format(number, oid) if sys.argv[1:] else oid)
     except (OSError, subprocess.CalledProcessError):
         # Missing base (e.g. a shallow clone), malformed or incomplete patch.
         continue
-'
+' "$@"
 }
 
 _tamper_capture() {

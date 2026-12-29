@@ -163,17 +163,20 @@ while IFS= read -r _f; do FILES_CSV="${FILES_CSV:+$FILES_CSV, }$_f"; done <<<"$F
 # ── proofs ──
 # One awk pass over the proof, header-scoped: a REVIEW BY: line counts only inside a driver record
 # (artifact_kind=adversarial-review … closed by `---`), never in a review's body. Prints
-# `ERR <reason>` and stops, or B (blob), O (omission) and R (comparison record) lines followed by `OK`.
+# 'ERR <reason>' and stops, or P (start of pass), B (blob), O (omission) and R (comparison record)
+# lines followed by 'OK'. Only parts of the same chunked pass share evidence.
 scan_proof() {
   LC_ALL=C awk -v allow_single="$ALLOW_SINGLE" '
     function up(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return toupper(s) }
     function bad(msg) { print "ERR " msg; failed = 1; exit 1 }
     function reset(   k) {
       created = 0; status = ""; mode = ""; used = ""; pcount = ""; trunc = ""; cm = 0; note = 0; input = 0
-      nrev = 0; nb = 0; for (k in rev) delete rev[k]
+      nb = 0; for (k in rev) delete rev[k]
+      continuation = 0
       split("", bb); skipped = 0; ne = 0
     }
     function finish(   k, n, parts, i, ok) {
+      if (!continuation) print "P"
       if (skipped || (status != "ok" && status != "partial")) { inh = 0; return }
       if (!created) bad("a record has no created_at=<UTC timestamp> line")
       if (mode == "" ) bad("a record has no mode= line")
@@ -211,6 +214,7 @@ scan_proof() {
       else if (line ~ /^input_truncated=/) trunc = substr(line, 17)
       else if (line ~ /^count_method=/) cm = 1
       else if (line ~ /^single_provider_note=/) note = 1
+      else if (line ~ /^review_chunk=([2-9]|[1-9][0-9]+)\/[1-9][0-9]*$/) continuation = 1
       else if (line ~ /^REVIEW SKIPPED:/) skipped = 1
       else if (line ~ /^REVIEW BY: /) rev[up(substr(line, 12))] = 1
       else if (line ~ /^review_input_oid=/) input = 1

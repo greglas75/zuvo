@@ -54,6 +54,9 @@ write_artifact() {
     printf 'status=%s\n' "${FINAL_STATUS:-ok}"
     printf 'mode=%s\n' "$REVIEW_MODE"
     printf 'output_format=%s\n' "$OUTPUT_FORMAT"
+    if [[ "${ZUVO_ADV_CHUNK:-}" =~ ^[1-9][0-9]*/[1-9][0-9]*$ ]]; then
+      printf 'review_chunk=%s\n' "$ZUVO_ADV_CHUNK"
+    fi
     # A run that reviewed NOTHING (exit 5, _ar_write_skip_record) says why in a line the DRIVER wrote — the record a
     # caller cites for `adversarial: below-min-words`; it carries no REVIEW BY: line, so no gate reads it as a review.
     [[ -z "${REVIEW_SKIPPED:-}" ]] || printf 'REVIEW SKIPPED: %s\n' "$REVIEW_SKIPPED"
