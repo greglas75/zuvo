@@ -953,5 +953,57 @@ a34 "id in a later cell"         B-RD16330-MENTIONED-ONLY       ABSENT   0
 a34 "id inside a prose 1st cell" B-RD16330-NOT-A-DEFINITION     ABSENT   0
 a34 "checkbox control"           B-RD16330-CHECKBOX             OPEN     10
 
+# --- A35 progress tags used to override the entry's own open box -------------------------------
+mkdir -p "$FIX/a35/memory"
+cat > "$FIX/a35/open" <<'EOF'
+- [ ] [FIXED ON develop abc1234; awaiting push] B-open-one a.ts - still open
+- [ ] [DONE PR #1] B-open-two b.ts - half done
+EOF
+cp "$FIX/a35/open" "$FIX/a35/memory/backlog.md"
+out="$(H archive --repo "$FIX/a35" --min-resolved 1)"; rc=$?
+[ "$rc" -eq 0 ] && cmp -s "$FIX/a35/open" "$FIX/a35/memory/backlog.md" \
+  && [ ! -e "$FIX/a35/memory/backlog-done.md" ] \
+  && ok "(A35) leading progress tags leave both open entries intact" \
+  || no "(A35) archive moved or rewrote open work: $out"
+held="$(printf '%s\n' "$out" | grep '^HELD ')"
+[[ "$held" == "HELD 2 "*"unticked [ ]"* && "$held" != *$'\n'* ]] \
+  && ok "(A35) archive explains the skipped entries once, even below the move threshold" \
+  || no "(A35) missing or incorrect open-box summary: $out"
+
+# --- A36 a real closure behind a long status tag must keep its original identity ----------------
+mkdir -p "$FIX/a36/memory"
+cp "$FIX/a35/open" "$FIX/a36/memory/backlog.md"
+closed='- [x] [FIXED ON develop abc1234; pushed] B-closed c.ts - finished'
+printf '%s\n' "$closed" >> "$FIX/a36/memory/backlog.md"
+out="$(H status --repo "$FIX/a36")"; rc=$?
+[ "$rc" -eq 12 ] && [[ "$out" == *"1 resolved entries"*"2 genuinely open"* ]] \
+  && ok "(A36) status counts only the ticked entry as resolved" \
+  || no "(A36) status counted progress as completion: $out (rc=$rc)"
+out="$(H archive --repo "$FIX/a36" --min-resolved 1)"; rc=$?
+[ "$rc" -eq 0 ] && grep -Fxq -- "$closed" "$FIX/a36/memory/backlog-done.md" \
+  && ok "(A36) a long status tag does not cause a second id to be minted" \
+  || no "(A36) closure missing or rewritten: $out"
+out="$(H verify --repo "$FIX/a36")"; rc=$?
+[ "$rc" -eq 0 ] && [ "$out" = "OK disjoint: 2 open, 1 archived" ] \
+  && ok "(A36) verify agrees with the open and archived counts after the move" \
+  || no "(A36) verify disagrees with the expected partition: $out (rc=$rc)"
+
+# --- A37 the pre-mint lookup key is an alias for the same archived entry -----------------------
+mkdir -p "$FIX/a37/memory"
+printf -- '- [x] src/quota.ts repair the quota check\n' > "$FIX/a37/memory/backlog.md"
+H archive --repo "$FIX/a37" --min-resolved 1 >/dev/null \
+  && out="$(H verify --repo "$FIX/a37")" && [ "$out" = "OK disjoint: 0 open, 1 archived" ] \
+  && ok "(A37) verify counts a minted entry once" \
+  || no "(A37) verify counted the pre-mint alias as another entry: $out"
+
+# --- A38 a bracketed id before a status tag used to lose to an id mentioned after the tag --------
+mkdir -p "$FIX/a38/memory"
+printf -- '- [x] [B-real] [FIXED ON develop abc1234; pushed] B-related is tracked separately\n- [ ] B-related d.ts - still open\n' \
+  > "$FIX/a38/memory/backlog.md"
+out="$(H archive --repo "$FIX/a38" --min-resolved 1)"; rc=$?
+[ "$rc" -eq 0 ] && grep -Fq -- '[B-real]' "$FIX/a38/memory/backlog-done.md" 2>/dev/null \
+  && ok "(A38) the entry keeps its own bracketed id, not the one it mentions" \
+  || no "(A38) the mentioned id was taken for the entry's own: $out (rc=$rc)"
+
 echo "RESULT: PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ] || exit 1

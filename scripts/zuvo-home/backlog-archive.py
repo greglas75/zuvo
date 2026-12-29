@@ -300,7 +300,9 @@ def cmd_verify(a: argparse.Namespace) -> int:
     if partials:
         declared += f", {len(partials)} declared partial closure(s)"
     if not bad:
-        print(f"OK disjoint: {len(op)} open, {len(dn)} archived{declared}")
+        # A minted id and its pre-mint fingerprint both point to the same archive line.
+        archived = len({e.lineno for e in dn.values()})
+        print(f"OK disjoint: {len(op)} open, {archived} archived{declared}")
         return 0
     print(f"VIOLATION {len(bad)} key(s) defined in BOTH files without declaring a regression or a "
           f"partial closure:")
@@ -418,8 +420,8 @@ def cmd_status(a: argparse.Namespace) -> int:
 
 
 def _partition_movable(text: str, plan: HeadingPlan, marked: _Group,
-                       unmarked: _Group) -> Tuple[_Group, _Group, List[str]]:
-    """Hold back every entry whose id ALSO labels something that stays open, and name those ids.
+                       unmarked: _Group) -> Tuple[_Group, _Group, List[str], int]:
+    """Hold back shared ids and count open boxes with conflicting inline markers.
 
     Do not CREATE a both-files pair. When a single id labels TWO entries in the open file — one
     ticked, one still open — moving the ticked one puts that id in both files and the next run is
@@ -433,12 +435,17 @@ def _partition_movable(text: str, plan: HeadingPlan, marked: _Group,
     — so it would be a silently split namespace, the 2026-07 "archive took the same entry twice"
     class, rather than a blocked run. Empty with the gate off; the pin stays where it is.
     """
-    staying = {e.key for e in zb.iter_entries(text, kinds=(zb.KIND_CHECKBOX,))
-               if e.status != "done" or "[ ]" in e.body} | plan.staying
+    staying = set(plan.staying)
+    open_with_marker = 0
+    for entry in zb.iter_entries(text, kinds=(zb.KIND_CHECKBOX,)):
+        if entry.status != "done" or "[ ]" in entry.body:
+            staying.add(entry.key)
+        if entry.status == "open" and zb.is_resolved_inline(entry.body):
+            open_with_marker += 1
     shared_id = [e.ident or e.key for group in (marked, unmarked) for _, e in group
                  if e.key in staying]
     return ([(ln, e) for ln, e in marked if e.key not in staying],
-            [(ln, e) for ln, e in unmarked if e.key not in staying], shared_id)
+            [(ln, e) for ln, e in unmarked if e.key not in staying], shared_id, open_with_marker)
 
 
 def _print_dry_run(movable: _Group, marked: _Group, unmarked: _Group,
@@ -544,18 +551,7 @@ def _write_archive_sections(real: str, archive: str, sections: List[Tuple[_Group
 
 
 def cmd_archive(a: argparse.Namespace) -> int:
-    """Move resolved entries out of backlog.md, into two sections that differ in the evidence they
-    carry.
-
-    The five `_`-prefixed helpers above are this command's own, in call order, and the split is
-    LENGTH only — 95 body lines against the 50 in `rules/file-limits.md`. The warning that used to
-    stand here is still worth its space, because it names how a previous split of this function went
-    wrong: an earlier version accumulated four rounds of SCRIPTED patches and ended up with a dead
-    duplicate of itself that the test suite could not see, because Python simply uses the last
-    definition. `tests/hooks/test-python-no-shadowed-defs.sh` now gates exactly that, and the
-    behaviour of this command is pinned byte-for-byte by the 32 groups of
-    `tests/hooks/test-backlog-archive-dedup.sh`, which this refactor left unedited.
-    """
+    """Archive resolved entries by evidence and report any open boxes with conflicting markers."""
     _, real, archive = resolve(a.repo)
     text = read(real)
     if not text:
@@ -575,10 +571,12 @@ def cmd_archive(a: argparse.Namespace) -> int:
 
     # Do not CREATE one either — see `_partition_movable`, which holds back every entry whose id also
     # labels something that stays open, and names those ids for `report_skips` below.
-    marked, unmarked, shared_id = _partition_movable(text, plan, marked, unmarked)
+    marked, unmarked, shared_id, open_with_marker = _partition_movable(text, plan, marked, unmarked)
     movable = marked + unmarked
 
     def report_skips() -> None:
+        if open_with_marker:
+            print(f"HELD {open_with_marker} with a resolution marker but an unticked [ ] box")
         report_held(skipped_nested)
         if shared_id:
             print(f"NOT MOVED, id does double duty: {len(shared_id)} {shared_id[:5]} — another entry "
