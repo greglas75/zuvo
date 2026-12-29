@@ -75,6 +75,11 @@ finish() {
   printf 'model-run: status=%s client=%s model=%s effort=%s route=%s\n' "$2" "$client" "$model" "$effort" "$rt" >&2
   exit "$1"
 }
+# show_launch_err — what the shell printed while starting the client (see run_client), without bash's own
+# setpgid message.
+show_launch_err() {
+  [ ! -s "$tmp/launch.err" ] || grep -vE 'child setpgid \([0-9]+ to [0-9]+\): Operation not permitted$' -- "$tmp/launch.err" >&2 || :
+}
 # stop <exit> — TERM / INT / HUP. While the client runs: TERM the runner's process group (it runs in its
 # own, see run_client) — the runner's trap then reaps the client's group (GNU timeout's) and deletes its
 # temp dir with the auth copy — wait while that group lives, at most the runner's grace +
@@ -88,6 +93,7 @@ stop() {
     while kill -0 -- "-$rp" 2>/dev/null && [ "$i" -lt $(( (grace + RUNNER_CLEANUP_SLACK) * STOP_POLLS_PER_SEC )) ]; do sleep 0.1; i=$((i + 1)); done
     kill -KILL -- "-$rp" 2>/dev/null
     wait "$rp" 2>/dev/null
+    show_launch_err
   fi
   finish "$1" error "interrupted"
 }
@@ -303,14 +309,20 @@ run_client() {
   # INT in that window still ends the run as 143, the signal that started the stop.
   pend=""
   trap '[ -n "$pend" ] || pend=143' TERM; trap '[ -n "$pend" ] || pend=130' INT; trap '[ -n "$pend" ] || pend=129' HUP
+  # bash 5.3 on macOS sometimes (about 1 launch in 500) has the child print "child setpgid (…): Operation
+  # not permitted" although the group IS set. It comes before the child's own redirections, so the shell's
+  # stderr is held in a file for the launch; anything else found there is passed on.
+  exec 7>&2 2> "$tmp/launch.err"
   set -m
-  "zms_run_$client" "${rargs[@]}" < /dev/null > "$tmp/answer" &
+  "zms_run_$client" "${rargs[@]}" < /dev/null > "$tmp/answer" 2>&7 7>&- &
   rp=$!
   set +m
+  exec 2>&7 7>&-
   arm_signals
   [ -z "$pend" ] || stop "$pend"
   wait "$rp"; rc=$?
   rp=""
+  show_launch_err
   el=$((SECONDS - t0)); [ "$el" -ge 0 ] || el=0
 }
 

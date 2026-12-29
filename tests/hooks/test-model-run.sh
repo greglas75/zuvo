@@ -333,6 +333,7 @@ mr "A" CLAUDECODE=1 SPY_STDERR="CLIENT-STDERR-MUST-NOT-SHOW" -- --route --mode a
 expect_rc "A" 0
 expect_eq "A: the status line" "model-run: status=ok client=codex model=$P_CODEX effort=$E_CODEX route=cross-vendor" "$(tail -n 1 "$T/e")"
 expect_eq "A: stderr is that ONE line and nothing else" 1 "$(nlines "$T/e")"
+[ "$(nlines "$T/e")" = 1 ] || cat "$T/e"
 spy_ran codex "A"; spy_absent claude "A"
 _cfg="$(recj codex config)"
 expect_has "A: config model = registry primary" "model = \"$P_CODEX\"" "$_cfg"
@@ -352,6 +353,25 @@ if [ -n "$_pwd" ] && ! under "$_pwd" "$R" && ! under "$_pwd" "$ROOT" && under "$
 else bad "A: the client ran in [$_pwd]"; fi
 printf 'SPY ANSWER A\nTier: B\n' > "$T/want"; expect_bytes "A: stdout is the answer, byte for byte" "$T/o" "$T/want"
 expect_not_has "A: the client's stderr is never shown" "CLIENT-STDERR" "$(cat "$T/e")"
+
+# Bug caught: bash's own message about the background launch became a second stderr line (macOS, bash 5.3,
+# about 1 launch in 500). A DEBUG trap prints it on every launch, from the child, before its redirections
+# (once: the trap fires again on entry to the function, after them).
+echo "-- A2. bash's job-control message at the launch does not reach stderr; any other launch message does"
+cat > "$T/noise.env" <<'NOISE'
+set -T
+trap 'case "$BASH_COMMAND" in "\"zms_run_"*) [ -e "$SPY_DIR/noise.fired" ] || printf "%s\n" "bash: child setpgid (1 to 1): Operation not permitted" ${LAUNCH_EXTRA:+"$LAUNCH_EXTRA"} >&2; : > "$SPY_DIR/noise.fired" ;; esac' DEBUG
+NOISE
+seed codex 'SPY ANSWER A2' 'Tier: B'
+mr "A2" CLAUDECODE=1 BASH_ENV="$T/noise.env" -- --route --mode audit "${READ[@]}" --prompt-file "$T/p.md"
+expect_rc "A2" 0
+if [ -e "$SPY/noise.fired" ]; then ok "A2: premise — the message was printed at the launch"; else bad "A2: premise — the message was never printed"; fi
+expect_eq "A2: stderr is the status line only" 1 "$(nlines "$T/e")"
+seed codex 'SPY ANSWER A2' 'Tier: B'
+mr "A2 other" CLAUDECODE=1 BASH_ENV="$T/noise.env" LAUNCH_EXTRA="fork: out of processes" -- --route --mode audit "${READ[@]}" --prompt-file "$T/p.md"
+expect_rc "A2 other" 0
+expect_eq "A2 other: that message and the status line, no setpgid line" 2 "$(nlines "$T/e")"
+expect_eq "A2: another launch message is passed on" 1 "$(grep -c '^fork: out of processes$' "$T/e")"
 
 # ── B. Codex host → claude -p (G2) ───────────────────────────────────────────
 # zms_run_claude runs a none/read client in the runner's own temp dir ($TMPDIR/zms.*/cwd,
@@ -1107,9 +1127,10 @@ expect_has "R9: the lookup's own diagnostic reaches stderr (before the status li
 # was handed is recorded by the stub and compared, so the clamp's value is pinned as well.
 stuck_case() { # stuck_case <label> <grace> <the grace the runner must be handed>
   local label="$1" g="$2" want="$3" rp sp rc=0 i=0
-  rm -f "$T/stuck.pid" "$T/stuck.done" "$T/stuck.done.grace"
+  rm -f "$T/stuck.pid" "$T/stuck.done" "$T/stuck.done.grace" "$T/noise.fired"
   ( cd "$R" && exec env -i HOME="$H" TMPDIR="$TMPD" PATH="$T/shim:/usr/bin:/bin" ZUVO_CODEX_BIN="$SPYB/codex" \
-      ZUVO_CODEX_APP_BIN=/nonexistent ZUVO_TIMEOUT_GRACE="$g" STUB_RUNNER=stuck STUB_PIDFILE="$T/stuck.pid" \
+      ZUVO_CODEX_APP_BIN=/nonexistent ZUVO_TIMEOUT_GRACE="$g" \
+      BASH_ENV="$T/noise.env" SPY_DIR="$T" LAUNCH_EXTRA="fork: out of processes" STUB_RUNNER=stuck STUB_PIDFILE="$T/stuck.pid" \
       STUB_DONE="$T/stuck.done" "$RBASH" "$SLD/model-run" --model gpt-stub-x --prompt-file "$T/p.md" ) < /dev/null > "$T/o" 2> "$T/e" &
   rp=$!; echo "$rp" >> "$BGPIDS"
   while [ ! -s "$T/stuck.pid" ] && [ "$i" -lt 200 ]; do sleep 0.1; i=$((i+1)); done
@@ -1124,6 +1145,8 @@ stuck_case() { # stuck_case <label> <grace> <the grace the runner must be handed
   expect_gone "$label: the runner's sleep" "$sp" 5
   expect_eq "$label: the final line is status=error" "error" "$(st status)"
   expect_eq "$label: exactly one status line" 1 "$(nstatus)"
+  expect_eq "$label: a launch message survives the interruption, bash's setpgid message does not" "1/0" \
+    "$(grep -c '^fork: out of processes$' "$T/e")/$(grep -c 'child setpgid' "$T/e")"
   tmp_empty "$label"
 }
 stuck_case "R6 (grace 1)" 1 1
