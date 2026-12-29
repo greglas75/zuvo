@@ -148,8 +148,10 @@ hunk_lines() {                       # hunk_lines <side:+|-> <range> <file>
   local side="$1" rng="$2" file="$3"
   git diff -U0 "$rng" -- "$file" 2>/dev/null | awk -v side="$side" '
     /^@@/ {
-      if (match($0, side "[0-9]+(,[0-9]+)?")) {
-        spec = substr($0, RSTART + 1, RLENGTH - 1)
+      # The ranges are fields 2 and 3. A bare + in a dynamic ERE fails on BSD awk.
+      range = (side == "+" ? $3 : $2)
+      if (range ~ /^[-+][0-9]+(,[0-9]+)?$/) {
+        spec = substr(range, 2)
         split(spec, P, ",")
         start = P[1] + 0; count = (2 in P) ? P[2] + 0 : 1
         for (i = 0; i < count; i++) print start + i

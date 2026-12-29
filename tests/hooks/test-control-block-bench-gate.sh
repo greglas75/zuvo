@@ -81,6 +81,17 @@ rc=$(run_hook)
 [ "$rc" = "1" ] && ok "stale evidence does not carry to a new edit (content-keyed)" \
                 || bad "stale bench record satisfied a different edit (rc=$rc)"
 
+# An addition has no removed lines to rescue a failed parse of the + range.
+setup_repo
+awk '{print} /^FRESH/ {print "Load the stack files."; print "Check the contract."}' \
+  skills/write-tests/SKILL.md > "$WORK/edited"
+mv "$WORK/edited" skills/write-tests/SKILL.md
+git commit -qam "add control instructions"
+rc=$(run_hook)
+[ "$rc" = "1" ] && grep -q 'control-block gate' "$WORK/err" \
+  && ok "blocks an addition inside a control block" \
+  || bad "addition escaped the gate (rc=$rc): $(cat "$WORK/err")"
+
 # 4. non-control prose in the same file -> PASS
 setup_repo
 sed -i.bak 's/Some prose that steers nothing./Some prose, reworded./' skills/write-tests/SKILL.md \
