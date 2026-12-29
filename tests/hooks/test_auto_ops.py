@@ -181,7 +181,8 @@ class Release(Env):
                 {"scope": "local", "projectPath": self.tmp, "version": "1.6.143"},
             ]}}, f)
         sh(self.claude, f'''case "$1 $2" in
-  "plugin list") printf '  ❯ zuvo@zuvo-marketplace\\n    Version: 1.6.144\\n    Scope: user\\n    Status: ✔ enabled\\n' ;;
+  "plugin list") printf '  ❯ zuvo@zuvo-marketplace\\n    Version: 1.6.144\\n'
+    printf '    Scope: user\\n    Status: ✔ enabled\\n' ;;
   "plugin marketplace") exit 0 ;;
   "plugin update")
     [ "$3 $4 $5" = "zuvo@zuvo-marketplace --scope project" ] && [ "$PWD" = "{project}" ] || exit 3
