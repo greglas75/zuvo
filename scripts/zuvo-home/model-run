@@ -303,14 +303,20 @@ run_client() {
   # INT in that window still ends the run as 143, the signal that started the stop.
   pend=""
   trap '[ -n "$pend" ] || pend=143' TERM; trap '[ -n "$pend" ] || pend=130' INT; trap '[ -n "$pend" ] || pend=129' HUP
+  # bash 5.3 on macOS sometimes (about 1 launch in 500) has the child print "child setpgid (…): Operation
+  # not permitted" although the group IS set. It comes before the child's own redirections, so the shell's
+  # stderr is held in a file for the launch; anything else found there is passed on.
+  exec 7>&2 2> "$tmp/launch.err"
   set -m
-  "zms_run_$client" "${rargs[@]}" < /dev/null > "$tmp/answer" &
+  "zms_run_$client" "${rargs[@]}" < /dev/null > "$tmp/answer" 2>&7 7>&- &
   rp=$!
   set +m
+  exec 2>&7 7>&-
   arm_signals
   [ -z "$pend" ] || stop "$pend"
   wait "$rp"; rc=$?
   rp=""
+  grep -v 'child setpgid (.*): Operation not permitted$' -- "$tmp/launch.err" >&2 || :
   el=$((SECONDS - t0)); [ "$el" -ge 0 ] || el=0
 }
 

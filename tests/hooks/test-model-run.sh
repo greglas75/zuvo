@@ -333,6 +333,7 @@ mr "A" CLAUDECODE=1 SPY_STDERR="CLIENT-STDERR-MUST-NOT-SHOW" -- --route --mode a
 expect_rc "A" 0
 expect_eq "A: the status line" "model-run: status=ok client=codex model=$P_CODEX effort=$E_CODEX route=cross-vendor" "$(tail -n 1 "$T/e")"
 expect_eq "A: stderr is that ONE line and nothing else" 1 "$(nlines "$T/e")"
+[ "$(nlines "$T/e")" = 1 ] || cat "$T/e"
 spy_ran codex "A"; spy_absent claude "A"
 _cfg="$(recj codex config)"
 expect_has "A: config model = registry primary" "model = \"$P_CODEX\"" "$_cfg"
@@ -352,6 +353,23 @@ if [ -n "$_pwd" ] && ! under "$_pwd" "$R" && ! under "$_pwd" "$ROOT" && under "$
 else bad "A: the client ran in [$_pwd]"; fi
 printf 'SPY ANSWER A\nTier: B\n' > "$T/want"; expect_bytes "A: stdout is the answer, byte for byte" "$T/o" "$T/want"
 expect_not_has "A: the client's stderr is never shown" "CLIENT-STDERR" "$(cat "$T/e")"
+
+# Bug caught: bash's own message about the background launch became a second stderr line (macOS, bash 5.3,
+# about 1 launch in 500). A DEBUG trap prints it on every launch, from the child, before its redirections
+# (once: the trap fires again on entry to the function, after them).
+echo "-- A2. bash's job-control message at the launch does not reach stderr; any other launch message does"
+cat > "$T/noise.env" <<'NOISE'
+set -T
+trap 'case "$BASH_COMMAND" in "\"zms_run_"*) [ -e "$SPY_DIR/noise.fired" ] || printf "%s\n" "bash: child setpgid (1 to 1): Operation not permitted" ${LAUNCH_EXTRA:+"$LAUNCH_EXTRA"} >&2; : > "$SPY_DIR/noise.fired" ;; esac' DEBUG
+NOISE
+seed codex 'SPY ANSWER A2' 'Tier: B'
+mr "A2" CLAUDECODE=1 BASH_ENV="$T/noise.env" -- --route --mode audit "${READ[@]}" --prompt-file "$T/p.md"
+expect_rc "A2" 0
+if [ -e "$SPY/noise.fired" ]; then ok "A2: premise — the message was printed at the launch"; else bad "A2: premise — the message was never printed"; fi
+expect_eq "A2: stderr is the status line only" 1 "$(nlines "$T/e")"
+seed codex 'SPY ANSWER A2' 'Tier: B'
+mr "A2 other" CLAUDECODE=1 BASH_ENV="$T/noise.env" LAUNCH_EXTRA="fork: out of processes" -- --route --mode audit "${READ[@]}" --prompt-file "$T/p.md"
+expect_eq "A2: another launch message is passed on" 1 "$(grep -c '^fork: out of processes$' "$T/e")"
 
 # ── B. Codex host → claude -p (G2) ───────────────────────────────────────────
 # zms_run_claude runs a none/read client in the runner's own temp dir ($TMPDIR/zms.*/cwd,
