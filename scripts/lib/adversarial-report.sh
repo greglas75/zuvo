@@ -87,7 +87,8 @@ write_artifact() {
     _zar_oid="$(printf '%s\n' "$INPUT" | git hash-object --stdin 2>/dev/null)" || _zar_oid=unavailable
     printf 'review_input_oid=%s\n' "$_zar_oid"
     if [[ -z "${REVIEW_SKIPPED:-}" && "${FINAL_STATUS:-}" =~ ^(ok|partial)$ && "$PROVIDER_COUNT" -gt 0 && -n "$PROVIDERS_USED" &&
-          "${INPUT_TRUNCATED:-false}" == false && -z "${INPUT_OMITTED:-}" ]]; then
+          "${INPUT_TRUNCATED:-false}" == false && ( -z "${INPUT_OMITTED:-}" || -n "${VERIFIED_REMOVALS:-}" ) ]]; then
+      [[ -z "${VERIFIED_REMOVALS:-}" ]] || printf '%s\n' "$VERIFIED_REMOVALS" | sed 's/^/removed_line_record=/'
       while IFS= read -r _zar_oid; do
         [[ -n "$_zar_oid" ]] && printf 'reviewed_blob=%s\n' "$_zar_oid"
       done <<< "${COLLECTED_BLOBS:-}"

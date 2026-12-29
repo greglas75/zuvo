@@ -30,6 +30,7 @@ REVIEW_MODE="code"  # code | test | security | spec | plan | audit | tests
 OUTPUT_FORMAT="text"  # text | json
 CONTEXT_HINT=""
 DIFF_REF=""
+REMOVED_LINE_RECORD=""
 FILES=""
 ARTIFACT_PATH=""
 REVIEW_SKIPPED=""   # set by _ar_write_skip_record: why a run that reviewed nothing (exit 5) did
@@ -104,6 +105,7 @@ while [[ $# -gt 0 ]]; do
     --context)   _need_value text 'a value' "${@:1:2}"; CONTEXT_HINT="$2"; shift 2 ;;
     # An empty ref is no ref: git would diff the working tree, or exit 129 outside a repository.
     --diff)      _need_value set 'a git ref' "${@:1:2}"; DIFF_REF="$2"; INPUT_MODE="diff"; shift 2 ;;
+    --removed-line-record) _need_value any 'a path' "${@:1:2}"; REMOVED_LINE_RECORD="$2"; shift 2 ;;
     --files)     _need_value any 'a path list' "${@:1:2}"; FILES="$2"; INPUT_MODE="files"; shift 2 ;;
     --file)
       # Repeatable single-path form (field retro 2026-08-02): a shell-quoted
@@ -250,6 +252,8 @@ Input:
                    what fits under the mode's input cap (MAX_CHARS) are added, whole or not at all.
                    Only paths written whole, without spaces and with an extension are found.
                    The artifact records `context_files=` and each `context_file=`.
+  --removed-line-record PATH  Verify JSON reformatting records for cut removed lines.
+                   Generate one per file with python3 scripts/lib/compare-removed-json.py generate BASE HEAD FILE.
   --artifact PATH  Save review output + metadata to PATH for downstream gates. A run that exits 5
                    (no reviewable material) writes `REVIEW SKIPPED: <why>` there too, e.g.
                    `REVIEW SKIPPED: below-min-words words=<n> min=<m>` (not on --dry-run). It has no `REVIEW BY:` line and

@@ -163,7 +163,7 @@ while IFS= read -r _f; do FILES_CSV="${FILES_CSV:+$FILES_CSV, }$_f"; done <<<"$F
 # ── proofs ──
 # One awk pass over the proof, header-scoped: a REVIEW BY: line counts only inside a driver record
 # (artifact_kind=adversarial-review … closed by `---`), never in a review's body. Prints
-# `ERR <reason>` and stops, or B lines (reviewed_blob) followed by `OK`.
+# `ERR <reason>` and stops, or B (blob), O (omission) and R (comparison record) lines followed by `OK`.
 scan_proof() {
   LC_ALL=C awk -v allow_single="$ALLOW_SINGLE" '
     function up(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return toupper(s) }
@@ -171,7 +171,7 @@ scan_proof() {
     function reset(   k) {
       created = 0; status = ""; mode = ""; used = ""; pcount = ""; trunc = ""; cm = 0; note = 0; input = 0
       nrev = 0; nb = 0; for (k in rev) delete rev[k]
-      split("", bb); skipped = 0
+      split("", bb); skipped = 0; ne = 0
     }
     function finish(   k, n, parts, i, ok) {
       if (skipped || (status != "ok" && status != "partial")) { inh = 0; return }
@@ -195,6 +195,7 @@ scan_proof() {
       for (k in rev) allrev[k] = 1
       if (note) anynote = 1
       for (i = 1; i <= nb; i++) print "B " bb[i]
+      for (i = 1; i <= ne; i++) print evidence[i]
       nrecords++
       inh = 0
     }
@@ -214,6 +215,9 @@ scan_proof() {
       else if (line ~ /^REVIEW BY: /) rev[up(substr(line, 12))] = 1
       else if (line ~ /^review_input_oid=/) input = 1
       else if (line ~ /^reviewed_blob=[0-9a-f]+$/) bb[++nb] = substr(line, 15)
+      else if (line ~ /^input_omitted=/) evidence[++ne] = "O " substr(line, 15)
+      else if (line ~ /^removed_line_record=/) evidence[++ne] = "R " substr(line, 21)
+      else if (line ~ /^input_unsplittable=/) evidence[++ne] = "O " line
       prev = line; next
     }
     { prev = line }
@@ -232,7 +236,7 @@ scan_proof() {
     }' "$1"
 }
 
-PROOFS_REL=""; BLOBS=""
+PROOFS_REL=""; BLOBS=""; REMOVED_LINES=""
 _oldifs="$IFS"; IFS=','
 set -f   # split on commas only: a * in a path is not a glob
 # shellcheck disable=SC2086
@@ -249,6 +253,13 @@ for _p in "$@"; do
   case ",$PROOFS_REL," in *",$_p,"*) continue ;; esac
   _scan="$(scan_proof "$ROOT/$_p")" || { refuse "proof '$_p': $(printf '%s\n' "$_scan" | sed -n 's/^ERR //p' | head -1)"; }
   [ "$(printf '%s\n' "$_scan" | tail -1)" = OK ] || refuse "proof '$_p': $(printf '%s\n' "$_scan" | sed -n 's/^ERR //p' | head -1)"
+  if grep -qE '^[OR] ' <<<"$_scan"; then
+    _records="$(cd "$ROOT" && printf '%s\n' "$_scan" | python3 "$_wra_dir/lib/compare-removed-json.py" \
+      proof "$BASE_SHA" "$HEAD_SHA")" || refuse "proof '$_p': missing or mismatched removed-line evidence"
+    if [ -n "$_records" ]; then
+      REMOVED_LINES="$REMOVED_LINES$_records"$'\n'
+    fi
+  fi
   PROOFS_REL="${PROOFS_REL:+$PROOFS_REL,}$_p"
   BLOBS="$BLOBS$(printf '%s\n' "$_scan" | sed -n 's/^B //p')"$'\n'
 done
@@ -310,6 +321,7 @@ trap 'exit 143' TERM
   printf 'adversarial: %s\n' "$(printf '%s' "$PROOFS_REL" | sed 's/,/, /g')"
   [ -z "$VERDICT" ] || printf 'verdict: %s\n' "$VERDICT"
   printf '\nWritten by scripts/write-review-artifact.sh from git and the adversarial driver proof. Do not edit by hand: re-run the script.\n'
+  if [ -n "$REMOVED_LINES" ]; then printf '\n%s' "$REMOVED_LINES"; fi
 } > "$TMP" || { echo "write-review-artifact: cannot write $TMP" >&2; exit 2; }
 
 # The lint must exist BEFORE anything is published.

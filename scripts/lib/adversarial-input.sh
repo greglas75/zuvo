@@ -769,6 +769,7 @@ _ck_omit_failed() {
 # ZUVO_ADV_INPUT_OMITTED. An added line over the cap is named in the parent's proof (input_unsplittable=), and the
 # part holding it is cut, so that part's own proof carries input_truncated=true and the run exits 4.
 ar_omit_oversized_content() {
+VERIFIED_REMOVALS=""    # all omissions matched the original patch and independently compared blobs
 [[ "$REVIEW_MODE" =~ $AR_DOC_MODES || "$REVIEW_MODE" == blind-audit ]] && return 0
 local budget=$((MAX_CHARS - CHUNK_NOTE_HEADROOM_CHARS)) nf out kept rc=0 kind rest note us=$'\037' line child=false
 if [[ "${ZUVO_ADV_CHUNK:-}" =~ ^[0-9]+/([0-9]+)$ ]] && [[ "$(ar_decimal "${BASH_REMATCH[1]}" 0 999999999)" -ge 2 ]]; then
@@ -801,7 +802,6 @@ if grep -q "^omitted$us" "$nf"; then
     _ck_omit_failed "its output could not be read"
     return 0
   fi
-  INPUT="${kept%x}"; INPUT="${INPUT%$'\n'}"
 fi
 rm -f "$out" "$nf"
 while IFS= read -r line; do
@@ -815,6 +815,21 @@ while IFS= read -r line; do
   # A child's notes reach stderr through its parent, which printed them already.
   [[ "$child" == true ]] || echo "NOTE: input ${kind}: $note" >&2
 done <<< "$_OMIT_NOTES"
+if [[ -n "${INPUT_OMITTED:-}" && "$child" == false && -n "${REMOVED_LINE_RECORD:-}" &&
+      -n "${ARTIFACT_PATH:-}" && -z "${CITED_FILES:-}" && -z "$INPUT_UNSPLITTABLE" && "$INPUT_MODE" != files ]]; then
+  # Reconstruct the post-images from the original hunks before replacing the removed lines.
+  local records
+  if COLLECTED_BLOBS="$(_review_patch_blobs 2>/dev/null)" &&
+      records="$(printf '%s\n' "$INPUT" | python3 "$AR_SCRIPT_DIR/lib/compare-removed-json.py" \
+      patch "$REMOVED_LINE_RECORD" "$INPUT_OMITTED" "$COLLECTED_BLOBS")"; then
+    VERIFIED_REMOVALS="$records"
+  else
+    echo "NOTE: removed-line evidence could not be verified — no blob coverage" >&2
+  fi
+fi
+if [[ -n "${kept:-}" ]]; then
+  INPUT="${kept%x}"; INPUT="${INPUT%$'\n'}"
+fi
 return 0
 }
 
@@ -873,7 +888,7 @@ if _ck_should_chunk; then
       _ar_keep_pass "$ARTIFACT_PATH" "$merged" "could not be locked"
       return 1
     fi
-    if [[ "$_ck_ok" -eq "$_ck_n" && -z "${INPUT_OMITTED:-}" && -s "$_ck_dir/full-scope" ]]; then
+    if [[ "$_ck_ok" -eq "$_ck_n" && ( -z "${INPUT_OMITTED:-}" || -n "$VERIFIED_REMOVALS" ) && -s "$_ck_dir/full-scope" ]]; then
       # Only the complete set covers a file split across parts. Put the group
       # evidence in the first header while keeping each part's own input ID.
       if ! { { head -n 4 "$merged" && cat "$_ck_dir/full-scope" && tail -n +5 "$merged"; } > "$merged.all" &&
@@ -920,12 +935,13 @@ if _ck_should_chunk; then
   fi
 
   if [[ -n "$ARTIFACT_PATH" ]]; then
-    if [[ -z "${CITED_FILES:-}" && "$INPUT_MODE" != files && "$INPUT" == *"diff --git "* ]]; then
+    if [[ -z "$VERIFIED_REMOVALS" && -z "${CITED_FILES:-}" && "$INPUT_MODE" != files && "$INPUT" == *"diff --git "* ]]; then
       COLLECTED_BLOBS="$(_review_patch_blobs 2>/dev/null)" || COLLECTED_BLOBS=""
     fi
     {
       printf 'review_group_oid=%s\n' "$(printf '%s\n' "$INPUT" | git hash-object --stdin 2>/dev/null || echo unavailable)"
       printf '%s\n' "$COLLECTED_BLOBS" | sed '/^$/d; s/^/reviewed_blob=/'
+      [[ -z "$VERIFIED_REMOVALS" ]] || printf '%s\n' "$VERIFIED_REMOVALS" | sed 's/^/removed_line_record=/'
     } > "$_ck_dir/full-scope"
   fi
 
@@ -1273,7 +1289,7 @@ _tamper_capture() {
   _TAMPER_CAPTURED=1
   _TAMPER_HEAD=$(git rev-parse --verify -q HEAD 2>/dev/null || true)
   _TAMPER_BEFORE=$(_tamper_snapshot 2>/dev/null || true)
-  if [[ -n "${ARTIFACT_PATH:-}" && -z "${ZUVO_ADV_CHUNK:-}" && -z "${CITED_FILES:-}" && "${INPUT_MODE:-}" != files && "${INPUT:-}" == *"diff --git "* ]]; then
+  if [[ -z "${VERIFIED_REMOVALS:-}" && -n "${ARTIFACT_PATH:-}" && -z "${ZUVO_ADV_CHUNK:-}" && -z "${CITED_FILES:-}" && "${INPUT_MODE:-}" != files && "${INPUT:-}" == *"diff --git "* ]]; then
     COLLECTED_BLOBS="$(_review_patch_blobs 2>/dev/null)" || COLLECTED_BLOBS=""
   fi
 }
