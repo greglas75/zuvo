@@ -165,6 +165,31 @@ class TagAndListing(unittest.TestCase):
 
 
 class Release(Env):
+    def test_current_user_install_does_not_mask_a_stale_project(self):
+        project = os.path.join(self.tmp, "project one")
+        os.mkdir(project)
+        registry = os.path.join(self.tmp, ".claude", "plugins", "installed_plugins.json")
+        os.makedirs(os.path.dirname(registry))
+        with open(registry, "w") as f:
+            json.dump({"plugins": {RA.PLUGIN: [
+                {"scope": "user", "version": "1.6.144"},
+                {"scope": "project", "projectPath": project, "version": "1.6.143"},
+                {"scope": "project", "projectPath": self.tmp, "version": "1.6.144"},
+                {"scope": "local", "projectPath": self.tmp, "version": "1.6.143"},
+            ]}}, f)
+        sh(self.claude, f'''case "$1 $2" in
+  "plugin list") printf '  ❯ zuvo@zuvo-marketplace\\n    Version: 1.6.144\\n    Scope: user\\n    Status: ✔ enabled\\n' ;;
+  "plugin marketplace") exit 0 ;;
+  "plugin update")
+    [ "$3 $4 $5" = "zuvo@zuvo-marketplace --scope project" ] && [ "$PWD" = "{project}" ] || exit 3
+    sed -i.bak 's/1.6.143/1.6.144/1' "{registry}" ;;
+  *) exit 4 ;;
+esac''')
+        with mock.patch.dict(os.environ, HOME=self.tmp, CLAUDE_CONFIG_DIR=os.path.join(self.tmp, ".claude")):
+            self.assertEqual(RA.update_plugin("v1.6.144"), "")
+        with open(registry) as f:
+            self.assertEqual(json.load(f)["plugins"][RA.PLUGIN][1]["version"], "1.6.144")
+
     def setUp(self):
         super().setUp()
         self.origin = os.path.join(self.tmp, "origin")
