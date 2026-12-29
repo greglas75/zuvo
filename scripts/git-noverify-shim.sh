@@ -88,7 +88,7 @@ is_hookspath_kv() {
 
 # core.hooksPath injected via GIT_CONFIG_* environment (GIT_CONFIG_KEY_N=core.hooksPath)?
 env_hookspath() {
-  env | grep -iqE '^GIT_CONFIG_KEY_[0-9]+=core\.hookspath$'
+  env | grep -iE '^GIT_CONFIG_KEY_[0-9]+=core\.hookspath$' >/dev/null
 }
 
 # --- ALIAS USAGE (B-noverify-hardening #1) ------------------------------------

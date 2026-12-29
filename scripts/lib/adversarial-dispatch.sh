@@ -317,7 +317,7 @@ exclude_auth_stub() {
   local kind=unverified
   if [[ -n "$ZMS_LOADED" ]]; then
     kind=auth; echo "  WARN: $1 not authenticated (auth error, no review) — $2" >&2
-    _ar_auth_cached_lanes | grep -qxF -e "$1" 2>/dev/null || printf '%s\t%s\n' "$1" "$(date +%s)" >> "$PROVIDER_FAIL_CACHE"
+    _ar_auth_cached_lanes | grep -xF -e "$1" >/dev/null 2>&1 || printf '%s\t%s\n' "$1" "$(date +%s)" >> "$PROVIDER_FAIL_CACHE"
   else echo "  WARN: $1: short output (≤${AUTH_STUB_MAX_BYTES} B) not counted, unverified — the shared runner is missing, so it cannot be checked for an auth error — $2" >&2; fi
   PROVIDER_OUTCOMES="${PROVIDER_OUTCOMES:+$PROVIDER_OUTCOMES,}$1:$kind"
 }

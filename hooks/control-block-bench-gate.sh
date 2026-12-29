@@ -148,8 +148,10 @@ hunk_lines() {                       # hunk_lines <side:+|-> <range> <file>
   local side="$1" rng="$2" file="$3"
   git diff -U0 "$rng" -- "$file" 2>/dev/null | awk -v side="$side" '
     /^@@/ {
-      if (match($0, side "[0-9]+(,[0-9]+)?")) {
-        spec = substr($0, RSTART + 1, RLENGTH - 1)
+      # The ranges are fields 2 and 3. A bare + in a dynamic ERE fails on BSD awk.
+      range = (side == "+" ? $3 : $2)
+      if (range ~ /^[-+][0-9]+(,[0-9]+)?$/) {
+        spec = substr(range, 2)
         split(spec, P, ",")
         start = P[1] + 0; count = (2 in P) ? P[2] + 0 : 1
         for (i = 0; i < count; i++) print start + i
@@ -171,7 +173,7 @@ for RANGE in $RANGES; do
     if section_hit "$HEAD_SHA:$f" $added \
        || section_hit "$BASE_SHA:$f" $removed \
        || git diff -U0 "$RANGE" -- "$f" 2>/dev/null \
-            | grep -qE "^[+-](#{1,6} |\*\*)[^\n]*($CONTROL_PATTERNS)"; then
+            | grep -E "^[+-](#{1,6} |\*\*).*($CONTROL_PATTERNS)" >/dev/null; then
       # the fallback is heading-shaped ONLY: prose that merely mentions "Stack detection"
       # is not a control edit, and a gate that cries wolf teaches people to override it
       TOUCHED="$TOUCHED|$HEAD_SHA:$f|"
@@ -193,7 +195,7 @@ record_valid() {                     # record_valid <tree-ish> <blob>
   local tree="$1" blob="$2" file rec
   for file in $(git ls-tree -r --name-only "$tree" -- memory/bench/ 2>/dev/null); do
     rec=$(git show "$tree:$file" 2>/dev/null) || continue
-    printf '%s' "$rec" | grep -qF -- "$blob" || continue
+    grep -qF -- "$blob" <<< "$rec" || continue
     # Parse the table STRUCTURALLY. Grepping for the words "kill", "billed" and "turns"
     # is satisfied by the header row itself — the adversarial pass on the previous fix
     # produced a passing record consisting of nothing but a blob id and an empty table.

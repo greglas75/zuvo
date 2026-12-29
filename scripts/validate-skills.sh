@@ -788,7 +788,7 @@ check_categories() {
     label="$(strip "$(fm_value category "$fpath")")"
     if [ -z "$label" ]; then
       fail_err "category-consistency: $dir: missing 'category:' in SKILL.md frontmatter"
-    elif ! printf '%s\n' "$all_labels" | grep -Fxq -- "$label"; then
+    elif ! grep -Fxq -- "$label" <<< "$all_labels"; then
       fail_err "category-consistency: $dir: category '$label' is not a row of the category table in $CATEGORY_TABLE_FILES"
     else
       pass "category-consistency: $dir: $label"

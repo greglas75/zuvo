@@ -24,6 +24,17 @@ chmod +x "$REALBIN/git"
 
 BASH_BIN="$(command -v bash)"
 
+# A long environment after the config key used to kill the producer on a match.
+mkdir -p "$TMP/env-bin"
+cat > "$TMP/env-bin/env" <<'EOF'
+#!/usr/bin/env bash
+printf 'GIT_CONFIG_KEY_0=core.hooksPath\nPAD=%02000000d\n' 0
+EOF
+chmod +x "$TMP/env-bin/env"
+PATH="$TMP/env-bin:$REALBIN:$PATH" ZUVO_AGENT=1 bash "$SHIM" commit -m x >/dev/null 2>&1
+[ "$?" -eq 1 ] && pass "blocks a hooksPath key before a large environment" \
+  || bad "large environment hid the hooksPath key"
+
 # (1) agent commit --no-verify → block (exit 1), real git NOT called
 out=$(PATH="$REALBIN:$PATH" ZUVO_AGENT=1 bash "$SHIM" commit -m x --no-verify 2>&1); rc=$?
 if [ "$rc" -eq 1 ] && ! printf '%s' "$out" | grep -q REAL_GIT_CALLED; then

@@ -258,8 +258,8 @@ run_one() {
   echo "$output"
 
   if [ "$exit_code" -eq 0 ]; then
-    first_line="$(echo "$output" | grep -m1 . || true)"
-    if echo "$first_line" | grep -q '^SKIP:'; then
+    first_line="$(grep -m1 . <<< "$output" || true)"
+    if [[ "$first_line" == SKIP:* ]]; then
       echo "SKIP: $name (${elapsed}s)"
       TOTAL_SKIP=$((TOTAL_SKIP + 1))
     else

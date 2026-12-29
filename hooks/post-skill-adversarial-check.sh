@@ -14,7 +14,7 @@ INPUT=$(cat 2>/dev/null || true)
 SKILL_NAME=""
 REVIEW_MODE="code"
 for s in write-tests fix-tests write-e2e; do
-  if echo "$INPUT" | grep -qi "zuvo:${s}"; then
+  if grep -qi "zuvo:${s}" <<< "$INPUT"; then
     SKILL_NAME="$s"
     REVIEW_MODE="test"
     break
@@ -22,7 +22,7 @@ for s in write-tests fix-tests write-e2e; do
 done
 if [ -z "$SKILL_NAME" ]; then
   for s in build execute refactor debug receive-review seo-fix; do
-    if echo "$INPUT" | grep -qi "zuvo:${s}"; then
+    if grep -qi "zuvo:${s}" <<< "$INPUT"; then
       SKILL_NAME="$s"
       REVIEW_MODE="code"
       break

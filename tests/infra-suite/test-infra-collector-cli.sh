@@ -312,6 +312,17 @@ set -e
 require_eq "$RC" "1" "malformed --run-id 'x;touch /tmp/pwn' should exit 1 (command injection)"
 pass "malformed --run-id 'x;touch /tmp/pwn' (command injection) → exit 1"
 
+# 14b. grep matches line by line: a clean first line must not carry a second one through.
+for ARGS in "--host|root@192.0.2.1"$'\n'"-oProxyCommand=x" "--run-id|ok"$'\n'";touch /tmp/pwn" "--external-target|-version"; do
+  set +e
+  bash "$COLLECTOR" --host root@192.0.2.1 --out "/tmp/zuvo-cli-test-$$.json" --dry-run --no-install \
+    "${ARGS%%|*}" "${ARGS#*|}" >/dev/null 2>&1
+  RC=$?
+  set -e
+  require_eq "$RC" "1" "unsafe ${ARGS%%|*} value should exit 1"
+  pass "unsafe ${ARGS%%|*} value → exit 1"
+done
+
 # ---------------------------------------------------------------------------
 # 15. Valid --run-id (safe charset) is accepted → dry-run exit 0.
 # ---------------------------------------------------------------------------
