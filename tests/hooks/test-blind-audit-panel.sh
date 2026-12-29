@@ -776,10 +776,9 @@ echo "-- bap_merge: INT/TERM trap cleanup fires on a real signal --"
 #      trap lives in THAT child, never in whatever PID `$!` gives one level up.
 # The fix: a tiny python3 shim resets SIGINT/TERM to real SIG_DFL (an actual sigaction() call, with
 # none of bash's trap-policy restriction) and execs into "$BASH -c '. lib; bap_merge …'"; this test
-# then finds bap_merge's OWN forked child by its PPID and signals THAT pid directly. A large-enough
-# reply file (this section's own scratch fixture, not a repo one) keeps the per-reply awk pass busy
-# for over a second, which is what gives the poll below a real, non-racy window: mktemp -d and the
-# three trap statements that follow it are a handful of builtins, done long before that awk starts.
+# then finds bap_merge's OWN forked child by its PPID and signals THAT pid directly. A stand-in awk holds
+# the work at a known point until the signal is sent, so neither a fast nor a loaded host changes the
+# outcome (two earlier versions raced a long awk pass and a one-second poll, 2026-10-06 and 2026-12-29).
 # The python3 invocation below is inlined at its own `&` rather than wrapped in a helper function:
 # wrapping it in a second function specifically at the async boundary was tried and measurably broke
 # the reset (INT stopped taking effect, TERM's cleanup stopped happening) even though the resulting
@@ -788,68 +787,54 @@ if ! command -v python3 >/dev/null 2>&1; then
   skip "signal: INT trap → exit 130, temp dir removed — no python3 to reset SIGINT before exec"
   skip "signal: TERM trap → exit 143, temp dir removed — no python3 to reset SIGINT before exec"
 else
-  _sig_big="$T/sig-big.txt"
-  awk 'BEGIN { for (i = 0; i < 1000000; i++) print "filler line " i " of padding text to make this slow to scan" }' > "$_sig_big"
+  _sig_reply="$T/sig-reply.txt"; printf 'not a verdict\n' > "$_sig_reply"
+  # awk and jq stand-ins: the first call made while the private TMPDIR holds a bap.* dir, so after the
+  # traps are set, waits for `release`. Every other call goes straight to the real tool.
+  _sig_bin="$T/sig-bin"; mkdir -p "$_sig_bin"
+  for _p in awk jq; do
+    _real="$(command -v "$_p")" || continue
+    cat > "$_sig_bin/$_p" <<SHIM
+#!/bin/sh
+for d in "\$TMPDIR"/bap.*; do
+  if [ -d "\$d" ] && mkdir "\$TMPDIR/held" 2>/dev/null; then
+    n=0   # bounded, so a killed test run leaves nothing behind for long
+    while [ ! -e "\$TMPDIR/release" ] && [ "\$n" -lt 1200 ]; do sleep 0.1; n=\$((n + 1)); done
+  fi
+done
+exec "$_real" "\$@"
+SHIM
+    chmod +x "$_sig_bin/$_p"
+  done
+  _sig_held() {   # _sig_held <private TMPDIR>: 0 once the stand-in holds the work, 1 after 60 s
+    local end=$((SECONDS + 60))
+    while [ ! -d "$1/held" ]; do [ "$SECONDS" -lt "$end" ] || return 1; sleep 0.05; done
+  }
   _sig_case() {   # _sig_case <INT|TERM> <want-exit-status>
-    local sig="$1" want="$2" tmpd="$T/sig-$1" p1 p2 p3 found i rc
+    local sig="$1" want="$2" tmpd="$T/sig-$1" p1 p2 rc
     mkdir -p "$tmpd"
     printf 'sibling\n' > "$tmpd/sentinel"   # a sibling bap_merge never made: its cleanup must not touch it
-    TMPDIR="$tmpd" python3 -c '
+    TMPDIR="$tmpd" PATH="$_sig_bin:$PATH" python3 -c '
 import os, signal, sys
 signal.signal(signal.SIGINT, signal.SIG_DFL)
 signal.signal(signal.SIGTERM, signal.SIG_DFL)
 os.execvp(sys.argv[1], [sys.argv[1], "-c", sys.argv[2]])
-' "$BASH" ". \"$LIB\"; bap_merge \"p1=$_sig_big\"" \
+' "$BASH" ". \"$LIB\"; bap_merge \"p1=$_sig_reply\"" \
       > "$tmpd/out" 2>"$tmpd/err" &
     p1=$!
-    p2=""; i=0
-    while [ "$i" -lt 20 ]; do
-      p2="$(ps -ef | awk -v pp="$p1" '$3 == pp { print $2; exit }')"
-      [ -n "$p2" ] && break
-      sleep 0.05 2>/dev/null || sleep 1
-      i=$((i + 1))
-    done
+    if ! _sig_held "$tmpd"; then
+      bad "signal $sig: bap_merge never reached its first awk after mktemp -d"
+      : > "$tmpd/release"; kill "$p1" 2>/dev/null; wait "$p1" 2>/dev/null
+      return
+    fi
+    p2="$(ps -A -o pid= -o ppid= | awk -v pp="$p1" '$2 == pp { print $1; exit }')"
     if [ -z "$p2" ]; then
-      bad "signal $sig: bap_merge's own forked subshell never appeared (ps lookup by PPID $p1)"
-      wait "$p1" 2>/dev/null
+      bad "signal $sig: bap_merge's own forked subshell not found (ps lookup by PPID $p1)"
+      : > "$tmpd/release"; wait "$p1" 2>/dev/null
       return
     fi
-    found=""; i=0
-    while [ "$i" -lt 20 ]; do
-      found="$(ls "$tmpd" 2>/dev/null | awk '/^bap\./ { print; exit }')"
-      [ -n "$found" ] && break
-      sleep 0.05 2>/dev/null || sleep 1
-      i=$((i + 1))
-    done
-    if [ -z "$found" ]; then
-      bad "signal $sig: bap_merge never created its bap.* temp dir (mktemp -d never observed)"
-      kill -9 "$p2" 2>/dev/null; wait "$p1" 2>/dev/null
-      return
-    fi
-    # The signal must land while bap_merge is still working. A fixed 0.2s margin was a race: on an idle
-    # fast host the whole scan finished first and the function exited on its own (bap_merge rc 1, measured
-    # 2026-10-06). So: find bap_validate's awk — spawned only after the traps are set — anywhere under bap_merge's
-    # subshell, STOP it so it cannot finish, send the signal, then CONT it. Bash runs the trap when its
-    # foreground child returns, so the outcome no longer depends on the host's speed.
-    p3=""; i=0
-    while [ "$i" -lt 40 ]; do
-      p3="$(ps -A -o pid= -o ppid= -o comm= | awk -v root="$p2" -v want='(^|/)[gmn]?awk$' '
-        { pid[NR] = $1; par[NR] = $2; c = $3; for (j = 4; j <= NF; j++) c = c " " $j; cm[NR] = c }
-        END { d[root] = 1
-              do { ch = 0; for (j = 1; j <= NR; j++) if ((par[j] in d) && !(pid[j] in d)) { d[pid[j]] = 1; ch = 1 } } while (ch)
-              for (j = 1; j <= NR; j++) if (pid[j] != root && (pid[j] in d) && cm[j] ~ want) { print pid[j]; exit } }')"
-      [ -n "$p3" ] && break
-      sleep 0.05 2>/dev/null || sleep 1
-      i=$((i + 1))
-    done
-    if [ -z "$p3" ] || ! kill -STOP "$p3" 2>/dev/null; then
-      bad "signal $sig: bap_validate's awk under $p2 was never caught running — cannot signal it mid-work"
-      kill -9 "$p2" 2>/dev/null; wait "$p1" 2>/dev/null
-      return
-    fi
+    # Its trap runs when the held awk returns, so signal first and release second.
     kill "-$sig" "$p2"
-    sleep 0.1 2>/dev/null || sleep 1   # delivery to $p2; its trap stays pending while the child is stopped
-    kill -CONT "$p3" 2>/dev/null
+    : > "$tmpd/release"
     wait "$p1"; rc=$?
     expect_eq "signal $sig: bap_merge's own exit status is $want" "$want" "$rc"
     expect_eq "signal $sig: no bap.* temp dir remains under its private TMPDIR" "" \
@@ -864,12 +849,6 @@ os.execvp(sys.argv[1], [sys.argv[1], "-c", sys.argv[2]])
   }
   _sig_case INT 130
   _sig_case TERM 143
-  # The per-reply awk outlives bap_merge by a little (it is orphaned, not killed, by the signal): let
-  # it drain rather than leaking it for the rest of the run. "pat=" excludes this very awk invocation
-  # from matching its own argv.
-  for _p in $(ps -eo pid=,command= | awk -v pat="$_sig_big" '$0 !~ /pat=/ && index($0, pat) { print $1 }'); do
-    kill -9 "$_p" 2>/dev/null
-  done
 fi
 
 echo "-- bap_exit_code --"
@@ -1113,65 +1092,31 @@ if ! command -v python3 >/dev/null 2>&1; then
   skip "signal: TERM trap → exit 143, temp dir removed (bap_json) — no python3 to reset SIGINT before exec"
 else
   _sig_case_json() {   # _sig_case_json <INT|TERM> <want-exit-status>
-    local sig="$1" want="$2" tmpd="$T/sigjson-$1" p1 p2 p3 found i rc
+    local sig="$1" want="$2" tmpd="$T/sigjson-$1" p1 p2 rc
     mkdir -p "$tmpd"
     printf 'sibling\n' > "$tmpd/sentinel"   # a sibling bap_json never made: its cleanup must not touch it
-    TMPDIR="$tmpd" python3 -c '
+    TMPDIR="$tmpd" PATH="$_sig_bin:$PATH" python3 -c '
 import os, signal, sys
 signal.signal(signal.SIGINT, signal.SIG_DFL)
 signal.signal(signal.SIGTERM, signal.SIG_DFL)
 os.execvp(sys.argv[1], [sys.argv[1], "-c", sys.argv[2]])
-' "$BASH" ". \"$LIB\"; bap_json strict p1 p1:ok 0 \"\" /dev/null \"p1=$_sig_big\"" \
+' "$BASH" ". \"$LIB\"; bap_json strict p1 p1:ok 0 \"\" /dev/null \"p1=$_sig_reply\"" \
       > "$tmpd/out" 2>"$tmpd/err" &
     p1=$!
-    p2=""; i=0
-    while [ "$i" -lt 20 ]; do
-      p2="$(ps -ef | awk -v pp="$p1" '$3 == pp { print $2; exit }')"
-      [ -n "$p2" ] && break
-      sleep 0.05 2>/dev/null || sleep 1
-      i=$((i + 1))
-    done
+    if ! _sig_held "$tmpd"; then
+      bad "signal $sig (bap_json): bap_json never reached its first jq after mktemp -d"
+      : > "$tmpd/release"; kill "$p1" 2>/dev/null; wait "$p1" 2>/dev/null
+      return
+    fi
+    p2="$(ps -A -o pid= -o ppid= | awk -v pp="$p1" '$2 == pp { print $1; exit }')"
     if [ -z "$p2" ]; then
-      bad "signal $sig (bap_json): bap_json's own forked subshell never appeared (ps lookup by PPID $p1)"
-      wait "$p1" 2>/dev/null
+      bad "signal $sig (bap_json): bap_json's own forked subshell not found (ps lookup by PPID $p1)"
+      : > "$tmpd/release"; wait "$p1" 2>/dev/null
       return
     fi
-    found=""; i=0
-    while [ "$i" -lt 20 ]; do
-      found="$(ls "$tmpd" 2>/dev/null | awk '/^bap\./ { print; exit }')"
-      [ -n "$found" ] && break
-      sleep 0.05 2>/dev/null || sleep 1
-      i=$((i + 1))
-    done
-    if [ -z "$found" ]; then
-      bad "signal $sig (bap_json): bap_json never created its bap.* temp dir (mktemp -d never observed)"
-      kill -9 "$p2" 2>/dev/null; wait "$p1" 2>/dev/null
-      return
-    fi
-    # The signal must land while bap_json is still working. A fixed 0.2s margin was a race: on an idle
-    # fast host the whole scan finished first and the function exited on its own (bap_merge rc 1, measured
-    # 2026-10-06). So: find the per-reply jq — spawned only after the traps are set — anywhere under bap_json's
-    # subshell, STOP it so it cannot finish, send the signal, then CONT it. Bash runs the trap when its
-    # foreground child returns, so the outcome no longer depends on the host's speed.
-    p3=""; i=0
-    while [ "$i" -lt 40 ]; do
-      p3="$(ps -A -o pid= -o ppid= -o comm= | awk -v root="$p2" -v want='(^|/)jq$' '
-        { pid[NR] = $1; par[NR] = $2; c = $3; for (j = 4; j <= NF; j++) c = c " " $j; cm[NR] = c }
-        END { d[root] = 1
-              do { ch = 0; for (j = 1; j <= NR; j++) if ((par[j] in d) && !(pid[j] in d)) { d[pid[j]] = 1; ch = 1 } } while (ch)
-              for (j = 1; j <= NR; j++) if (pid[j] != root && (pid[j] in d) && cm[j] ~ want) { print pid[j]; exit } }')"
-      [ -n "$p3" ] && break
-      sleep 0.05 2>/dev/null || sleep 1
-      i=$((i + 1))
-    done
-    if [ -z "$p3" ] || ! kill -STOP "$p3" 2>/dev/null; then
-      bad "signal $sig (bap_json): the per-reply jq under $p2 was never caught running — cannot signal it mid-work"
-      kill -9 "$p2" 2>/dev/null; wait "$p1" 2>/dev/null
-      return
-    fi
+    # Its trap runs when the held jq returns, so signal first and release second.
     kill "-$sig" "$p2"
-    sleep 0.1 2>/dev/null || sleep 1   # delivery to $p2; its trap stays pending while the child is stopped
-    kill -CONT "$p3" 2>/dev/null
+    : > "$tmpd/release"
     wait "$p1"; rc=$?
     expect_eq "signal $sig (bap_json): bap_json's own exit status is $want" "$want" "$rc"
     expect_eq "signal $sig (bap_json): no bap.* temp dir remains under its private TMPDIR" "" \
@@ -1183,10 +1128,6 @@ os.execvp(sys.argv[1], [sys.argv[1], "-c", sys.argv[2]])
   }
   _sig_case_json INT 130
   _sig_case_json TERM 143
-  # Drain the orphaned per-reply jq/awk the same way the bap_merge section does.
-  for _p in $(ps -eo pid=,command= | awk -v pat="$_sig_big" '$0 !~ /pat=/ && index($0, pat) { print $1 }'); do
-    kill -9 "$_p" 2>/dev/null
-  done
 fi
 
 echo "-- bap_vendor_excluded --"
