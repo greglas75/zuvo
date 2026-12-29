@@ -996,5 +996,14 @@ H archive --repo "$FIX/a37" --min-resolved 1 >/dev/null \
   && ok "(A37) verify counts a minted entry once" \
   || no "(A37) verify counted the pre-mint alias as another entry: $out"
 
+# --- A38 a bracketed id before a status tag used to lose to an id mentioned after the tag --------
+mkdir -p "$FIX/a38/memory"
+printf -- '- [x] [B-real] [FIXED ON develop abc1234; pushed] B-related is tracked separately\n- [ ] B-related d.ts - still open\n' \
+  > "$FIX/a38/memory/backlog.md"
+out="$(H archive --repo "$FIX/a38" --min-resolved 1)"; rc=$?
+[ "$rc" -eq 0 ] && grep -Fq -- '[B-real]' "$FIX/a38/memory/backlog-done.md" 2>/dev/null \
+  && ok "(A38) the entry keeps its own bracketed id, not the one it mentions" \
+  || no "(A38) the mentioned id was taken for the entry's own: $out (rc=$rc)"
+
 echo "RESULT: PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ] || exit 1

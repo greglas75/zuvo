@@ -64,8 +64,9 @@ WRAPPED_ONLY_MARKERS = WRAPPED_CAPS_MARKERS + WRAPPED_ANYCASE_MARKERS
 # "see B-X" matches neither alternative, so a cross-reference is still not a definition.
 # A status tag can include a branch, SHA and progress note. Allow that extra text only
 # inside the tag, so "see B-x" after the closing bracket still cannot define an id.
+# A bracketed id is never a tag: in "[B-x] [FIXED …] B-y" the entry is B-x.
 _MARKER_ALT = "|".join(RESOLVED_MARKERS)
-_ID_TAG = r"\[(?:[^\]]{1,20}|(?i:" + _MARKER_ALT + r")\b[^\[\]\r\n]*)\]"
+_ID_TAG = r"\[(?!B-)(?:[^\]]{1,20}|(?i:" + _MARKER_ALT + r")\b[^\[\]\r\n]*)\]"
 _ID_PREFIX = r"(?:\*{0,2}" + _ID_TAG + r"\*{0,2}\s*|\*{1,2}\s*){0,4}"
 DEF_ID_RE = re.compile(r"^[-*]\s*\[[ xX]\]\s*" + _ID_PREFIX + r"\[?(B-[\w.-]+)")
 BODY_ID_RE = re.compile(r"^" + _ID_PREFIX + r"\[?(B-[\w.-]+)")
