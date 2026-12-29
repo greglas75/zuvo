@@ -1012,6 +1012,7 @@ cat > "$FIX/a39/memory/backlog.md" <<'EOF'
 - [ ] [triage [team]] B-nested b.ts - open
 - [ ] [B-owner] B-related c.ts - reference
 - [ ] [triage [team]] see B-mention
+- [ ] [B-noted, P1] B-other d.ts - annotated id
 EOF
 a39() {
   local out rc
@@ -1025,6 +1026,8 @@ a39 B-nested 10
 a39 B-owner 10
 a39 B-related 0
 a39 B-mention 0
+a39 B-noted 10
+a39 B-other 0
 
 echo "RESULT: PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ] || exit 1

@@ -101,7 +101,7 @@ rc=$(run_hook)
 
 # Fenced headings use the fallback. A large diff must not hide its first match.
 setup_repo
-printf '\n```markdown\n## PHASE 0\n%02000000d\n```\n' 0 >> skills/write-tests/SKILL.md
+printf '\n```markdown\n## Running PHASE 0\n%02000000d\n```\n' 0 >> skills/write-tests/SKILL.md
 git commit -qam "add a long fenced control template"
 rc=$(run_hook)
 [ "$rc" = "1" ] && ok "large diff keeps the control heading fallback" \

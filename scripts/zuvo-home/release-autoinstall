@@ -239,13 +239,14 @@ def stale_projects(tag):
     for entry in entries:
         if entry.get("scope") != "project":
             continue
-        version = entry["version"]
+        # The registry keeps entries of deleted checkouts and of dev builds. One of them must not
+        # hold back the update of every other project.
+        version, project = entry.get("version"), entry.get("projectPath")
         if not isinstance(version, str) or not tag_key("v" + version):
-            raise ValueError("unrecognised plugin version")
-        if is_newer(tag, "v" + version):
-            project = entry["projectPath"]
-            if not os.path.isabs(project):
-                raise ValueError("invalid project path")
+            log("WARN project plugin entry skipped: unrecognised version")
+        elif not isinstance(project, str) or not os.path.isabs(project):
+            log("WARN project plugin entry skipped: invalid project path")
+        elif is_newer(tag, "v" + version) and os.path.isdir(project):
             projects.add(project)
     return projects
 

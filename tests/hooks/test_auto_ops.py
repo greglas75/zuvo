@@ -166,13 +166,16 @@ class TagAndListing(unittest.TestCase):
 
 class Release(Env):
     def test_current_user_install_does_not_mask_a_stale_project(self):
-        project = os.path.join(self.tmp, "project one")
+        project = os.path.join(os.path.realpath(self.tmp), "project one")
         os.mkdir(project)
         registry = os.path.join(self.tmp, ".claude", "plugins", "installed_plugins.json")
         os.makedirs(os.path.dirname(registry))
         with open(registry, "w") as f:
             json.dump({"plugins": {RA.PLUGIN: [
                 {"scope": "user", "version": "1.6.144"},
+                {"scope": "project", "projectPath": "/deleted checkout", "version": "1.6.143"},
+                {"scope": "project", "projectPath": self.tmp, "version": "dev-build"},
+                {"scope": "project", "version": "1.6.100"},
                 {"scope": "project", "projectPath": project, "version": "1.6.143"},
                 {"scope": "project", "projectPath": self.tmp, "version": "1.6.144"},
                 {"scope": "local", "projectPath": self.tmp, "version": "1.6.143"},
@@ -182,13 +185,13 @@ class Release(Env):
   "plugin marketplace") exit 0 ;;
   "plugin update")
     [ "$3 $4 $5" = "zuvo@zuvo-marketplace --scope project" ] && [ "$PWD" = "{project}" ] || exit 3
-    sed -i.bak 's/1.6.143/1.6.144/1' "{registry}" ;;
+    sed -i.bak 's/\\(project one", "version": "\\)1.6.143/\\11.6.144/' "{registry}" ;;
   *) exit 4 ;;
 esac''')
         with mock.patch.dict(os.environ, HOME=self.tmp, CLAUDE_CONFIG_DIR=os.path.join(self.tmp, ".claude")):
             self.assertEqual(RA.update_plugin("v1.6.144"), "")
         with open(registry) as f:
-            self.assertEqual(json.load(f)["plugins"][RA.PLUGIN][1]["version"], "1.6.144")
+            self.assertEqual(json.load(f)["plugins"][RA.PLUGIN][4]["version"], "1.6.144")
 
     def setUp(self):
         super().setUp()

@@ -83,7 +83,7 @@ for _tvar in CHECK_TIMEOUT_S TRIVY_TIMEOUT_S CONNECT_TIMEOUT_S PREFLIGHT_TIMEOUT
   # metacharacters in a hostile env value BEFORE the integer check could reject it,
   # turning the injection guard into an injection vector.
   _tval="${!_tvar}"
-  if ! grep -Eq '^[0-9]+$' <<< "$_tval"; then
+  if ! [[ "$_tval" =~ ^[0-9]+$ ]]; then
     echo "ERROR: $_tvar must be a non-negative integer (got: '$_tval')" >&2
     exit 1
   fi
@@ -276,6 +276,16 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+# The checks below use grep, which matches line by line: one clean line would let the rest of a
+# multi-line value through into ssh arguments and remote command strings.
+for _arg in "$HOST" "$OUT" "$RUN_ID" "$RAW_DIR" "$KNOWN_HOSTS" "$PROXY" "$EXTERNAL_TARGET_ARG" "$SSH_KEY"; do
+  if [[ "$_arg" == *$'\n'* ]]; then
+    echo "ERROR: an argument contains a line break" >&2
+    exit 1
+  fi
+done
+unset _arg
+
 # --host required
 if [ -z "$HOST" ]; then
   echo "ERROR: --host is required" >&2
@@ -386,7 +396,7 @@ fi
 # leading `-` would let the scanner parse it as an option, and metacharacters have
 # no place in a hostname/IPv4. Restrict to the same strict host charset as
 # SSH_ADDR (letters, digits, dot, hyphen, underscore). Empty = derive from --host.
-if [ -n "$EXTERNAL_TARGET_ARG" ] && ! grep -Eq '^[A-Za-z0-9._-]+$' <<< "$EXTERNAL_TARGET_ARG"; then
+if [ -n "$EXTERNAL_TARGET_ARG" ] && ! grep -Eq '^[A-Za-z0-9._][A-Za-z0-9._-]*$' <<< "$EXTERNAL_TARGET_ARG"; then
   echo "ERROR: malformed --external-target '$EXTERNAL_TARGET_ARG' (allowed: A-Z a-z 0-9 . _ -)" >&2
   usage
   exit 1
@@ -925,7 +935,7 @@ _proxy_reachable() {
       "$tmo" "$PREFLIGHT_TIMEOUT_S" nc -z "$phost" "$pport" >/dev/null 2>&1
       return $?
     fi
-    if nc -h 2>&1 | grep -- '-G' >/dev/null; then
+    if { nc -h 2>&1 || true; } | grep -- '-G' >/dev/null; then   # BSD nc -h exits 1
       nc -G "$PREFLIGHT_TIMEOUT_S" -z "$phost" "$pport" >/dev/null 2>&1
       return $?
     fi
@@ -1580,7 +1590,7 @@ _reachable() {
       return $?
     fi
     # No timeout binary: try BSD `-G` connect timeout, else plain `-w`.
-    if nc -h 2>&1 | grep -- '-G' >/dev/null; then
+    if { nc -h 2>&1 || true; } | grep -- '-G' >/dev/null; then   # BSD nc -h exits 1
       nc -G "$PREFLIGHT_TIMEOUT_S" -z "$SSH_ADDR" "$SSH_PORT" >/dev/null 2>&1
       return $?
     fi
