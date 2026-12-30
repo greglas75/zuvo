@@ -101,6 +101,9 @@ if [[ "$DOCTOR" == "true" ]]; then
   for p in $_doc_list; do
     (
       p_rc=0; p_start=$(date +%s)
+      if [[ "$p" == deepseek ]]; then
+        REVIEW_PROMPT="Reply with exactly: READY"
+      fi
       dispatch_provider "$p" > "$JSON_TMPDIR/doctor_$p.out" 2> "$JSON_TMPDIR/doctor_$p.err" || p_rc=$?
       printf '%s %s\n' "$p_rc" "$(( $(date +%s) - p_start ))" > "$JSON_TMPDIR/doctor_$p.status"
     ) &
@@ -113,10 +116,12 @@ if [[ "$DOCTOR" == "true" ]]; then
     p_rc=1; p_secs="?"
     read -r p_rc p_secs < "$JSON_TMPDIR/doctor_$p.status" 2>/dev/null || true
     p_out="$(cat "$JSON_TMPDIR/doctor_$p.out" 2>/dev/null)" || p_out=""
-    # R-17: WORKING requires the actual probe echo, not just any non-empty exit-0 output —
-    # an exit-0 error body (the agy failure mode) must read FAILED here.
-    # The prompt itself carries PROVIDER-OK, so a client that echoes its input is not an answer.
-    if [[ $p_rc -eq 0 && "$p_out" == *"PROVIDER-OK"* && "$p_out" != *"$REVIEW_PROMPT"* ]]; then
+    # R-17: WORKING requires a canary reply and a zero exit status. Reject echoed instructions.
+    # DeepSeek has returned PROVID?ER-OK. Use a single word and require it to be the entire reply.
+    if [[ $p_rc -eq 0 ]] && {
+      [[ "$p" == deepseek && "$p_out" =~ ^[[:space:]]*READY[[:space:]]*$ ]] ||
+      [[ "$p" != deepseek && "$p_out" == *"PROVIDER-OK"* && "$p_out" != *"$REVIEW_PROMPT"* ]];
+    }; then
       printf '  %-14s WORKING (%ss, model: %s)\n' "$p" "$p_secs" "$(provider_model "$p")"
       working=$((working+1)); _doc_ok="${_doc_ok:+$_doc_ok,}$p:ok"
     elif [[ $p_rc -eq 0 && -n "$p_out" ]]; then
