@@ -86,7 +86,7 @@ measurements with the resolved tokens. Keep user font scaling and existing inter
 
 Prefer the project's existing parser and lint command. Check CSS, templates and style objects,
 including shared constants, arbitrary values, breakpoints, shorthand and token redefinitions.
-Permit approved references and inheritance. Avoid matching comments, colors or layout units.
+Permit approved references and inheritance only for their mapped roles. Avoid matching comments, colors or layout units.
 Use narrow, documented exceptions for geometry. Verify a rejected drift example and a permitted
 one. Keep the existing lint arguments working. Run the guard against the intended scope
 before wiring it into CI. Leave existing checks in place. If the new guard fails on
@@ -94,7 +94,42 @@ existing code, fix it when migration is authorized. Otherwise report the violati
 and keep the guard runnable without making it a required CI step until the scope
 passes. Never silently waive violations in changed code.
 
+For each unambiguous slot, map its meaning to an approved role. Test a valid
+token in the wrong slot as well as a raw size. For example, give a primary
+company name the style of a secondary hint. Keep the adjacent hint valid.
+Use a disposable copy of the candidate outside the checkout, including
+pending guard and UI edits. Require the clean case to pass before injecting
+each error. Confirm rejection at that slot, then discard the copy even on
+failure. In dry runs preview missing checks without publishing or claiming
+they ran. If its approved role is clear
+but source analysis cannot follow it, check it in a rendered journey. Leave
+ambiguous roles for review. Derive expectations independently of the component.
+
+Record jobs observed on the candidate, including any rendered fallback.
+For mandatory enforcement, require each check to reject the negative case
+in a suite run by required CI. Report gaps explicitly.
+Check path filters, conditions, allowed failures, bypasses and who may edit
+the checks. Verify required status on the target branch. Report optional
+checks as advisory and inaccessible settings as unknown. Neither proves
+merge protection. Mark mandatory enforcement incomplete unless verified.
+Obtain authorization before changing repository
+protection or publishing a test branch.
+
 ## Phase 5 — Verify each change
+
+Wait for the required text in each state before awaiting `document.fonts.ready` within the
+test timeout. Verify the intended face and weight on representative
+glyphs across scripts, currencies and numerals with browser font inspection. If unavailable, report the face
+as unverified and the check as incomplete. Computed family alone
+cannot establish that a face rendered. Measure each visible text owner,
+including nested links, sort buttons and form controls. Include relevant
+pseudo-elements such as `::placeholder`. Compare family, size, weight,
+line height and letter spacing for the role at each breakpoint. Use a
+browser reference with the contract’s font, expected parent and root sizes, language
+and role styles. Let the browser resolve `em` and `rem`. For `normal`
+compare computed keywords and rendered geometry using the same text. Check size separately.
+A missing font, timeout or missing required observation prevents a passing
+verdict. Identify unavailable evidence and mark the run incomplete.
 
 Recheck the affected screens at desktop, tablet and phone widths with realistic data. Inspect
 long translations, large totals, zoom, clipping, wrapped labels and keyboard focus.
@@ -104,8 +139,12 @@ tests. Report outstanding drift, unavailable states and skipped checks explicitl
 
 ## Completion
 
+Use PREVIEW for dry runs. Otherwise use INCOMPLETE for any failed or
+unverified requirement and COMPLETE only for a verified requested scope.
+
 ```text
-TYPOGRAPHY COMPLETE
+TYPOGRAPHY <COMPLETE | INCOMPLETE | PREVIEW>
+Required jobs, exceptions and enforcement status
 Modes and roots
 Role mapping and source of truth
 Before and after counts
