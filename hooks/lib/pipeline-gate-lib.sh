@@ -358,6 +358,16 @@ pg_is_production() {
     NOTICE|*/NOTICE)                   return 1 ;;
     AUTHORS|*/AUTHORS)                 return 1 ;;
     CONTRIBUTORS|*/CONTRIBUTORS)       return 1 ;;
+    # Media no text reviewer can read, judged by name like every arm here. SVG (it can hold scripts),
+    # PDF, archives, wasm and programs are deliberately NOT listed.
+    *.png|*.jpg|*.jpeg|*.gif|*.webp|*.avif|*.ico|*.bmp|*.tif|*.tiff|*.heic) return 1 ;;
+    *.woff|*.woff2|*.ttf|*.otf|*.eot)  return 1 ;;
+    *.mp3|*.wav|*.ogg|*.m4a|*.flac|*.aac|*.opus) return 1 ;;
+    *.mp4|*.webm|*.mov|*.m4v|*.avi|*.mkv) return 1 ;;
+    *.PNG|*.JPG|*.JPEG|*.GIF|*.WEBP|*.AVIF|*.ICO|*.BMP|*.TIF|*.TIFF|*.HEIC) return 1 ;;
+    *.WOFF|*.WOFF2|*.TTF|*.OTF|*.EOT)  return 1 ;;
+    *.MP3|*.WAV|*.OGG|*.M4A|*.FLAC|*.AAC|*.OPUS) return 1 ;;
+    *.MP4|*.WEBM|*.MOV|*.M4V|*.AVI|*.MKV) return 1 ;;
     # CODEOWNERS is deliberately NOT exempt: it decides who must review what, so editing it
     # is a governance change and exactly the kind of edit the gate should still see.
     *)                                 return 0 ;;

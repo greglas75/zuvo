@@ -42,7 +42,7 @@ mkdir -p "$R" || die "mkdir"
   git init -q -b main 2>/dev/null || { git init -q && git symbolic-ref HEAD refs/heads/main; } || exit 1
   git config user.email t@t.t && git config user.name t && git config commit.gpgsign false || exit 1
   printf 'zuvo/\nmemory/reviews/\n' > .gitignore
-  echo base > a.txt
+  echo base > a.txt; printf 'PNG\000\001' > run.png
   git add -A && git commit -qm base || exit 1
   git checkout -q -b feat || exit 1
   for i in $(seq 1 40); do echo "line $i of the new module with enough words to be reviewable by a provider"; done > mod.sh
@@ -91,7 +91,7 @@ fi
 if [ -f "$ART" ] \
    && [ "$(sed -n 1p "$ART")" = "<!-- zuvo-review -->" ] \
    && grep -qx "range: $BASE..$HEAD_SHA" "$ART" \
-   && grep -qx 'files: a.txt, mod.sh' "$ART" \
+   && grep -qx 'files: a.txt, mod.sh' "$ART" && ! grep -q '^not-reviewed:' "$ART" \
    && grep -qx 'adversarial: zuvo/proofs/good.txt' "$ART" \
    && grep -qx 'verdict: PASS' "$ART" \
    && grep -q '^generator: write-review-artifact.sh [0-9]' "$ART"; then
@@ -238,10 +238,41 @@ fi
 
 # (6) Bug: a changed binary no reviewer ever saw was listed as reviewed.
 fresh_branch binary
-printf 'PNG\000\001\002' > "$R/logo.png"; echo "a fourth module" > "$R/four.sh"; commit_all binary
+printf 'MZ\000\001\002' > "$R/tool.bin"; echo "a fourth module" > "$R/four.sh"; commit_all binary
 driver zuvo/proofs/binary.txt "mock-a mock-b" --multi || die "binary driver run failed"
 wra --slug binary --proof zuvo/proofs/binary.txt
-refused_none "(6) a changed binary file is refused, by name" "logo.png"
+refused_none "(6a) a changed binary the gate counts as production is refused, by name" "tool.bin (binary"
+
+# Bug: one image or font in a range made its artifact impossible, however well the code was reviewed.
+fresh_branch media
+printf 'PNG\000\001\002' > "$R/logo.png"; printf 'wOF2\000\001' > "$R/body.woff2"
+echo "a module beside media" > "$R/media.sh"; commit_all media
+driver zuvo/proofs/media.txt "mock-a mock-b" --multi || die "media driver run failed"
+wra --slug media --proof zuvo/proofs/media.txt
+ART="$(art_path media)"
+UNC="$(cd "$R" && bash "$PUF" "main..HEAD" 2>&1)" || UNC="rc=$? $UNC"
+if [ "$RC" = 0 ] && [ -z "$UNC" ] && grep -qx 'files: media.sh' "$ART" && grep -qx 'not-reviewed: body.woff2, logo.png' "$ART"; then
+  pass "(6b) images and fonts do not block the artifact or the gate, and it names them as not reviewed"
+else
+  bad "(6b) rc=$RC uncovered: $UNC header: $(sed -n 1,8p "$ART" 2>/dev/null | tr '\n' '|') output: $OUT"
+fi
+rm -f "$REVIEWS"/*.md
+
+# Bug: a range of media only got an artifact with an empty `files:`, or advice to re-run a review that cannot help.
+fresh_branch onlymedia
+printf 'PNG\000\003' > "$R/logo.png"; commit_all "media only"
+driver zuvo/proofs/onlymedia.txt "mock-a mock-b" --multi || die "media-only driver run failed"
+wra --slug onlymedia --proof zuvo/proofs/onlymedia.txt
+refused_none "(6c) a range of media only is refused as needing no artifact" "needs no artifact"
+
+# Bug: a script saved over an image slips through as media: git reports the pair as binary.
+fresh_branch disguised
+echo 'echo readable text' > "$R/run.png"; commit_all "text under an image name"
+wra --slug disguised --proof zuvo/proofs/media.txt
+refused_none "(6d) text saved over an image still needs a review" "run.png"
+# Bug: a proof that names no reviewed content was taken as covering a range that needs a review.
+wra --slug disguised --proof zuvo/proofs/onlymedia.txt
+refused_none "(6e) a proof of a review that saw no file covers nothing" "records no reviewed_blob="
 
 # (7) Bug: a new path with the content of a file the range removes passed although no lane saw it.
 fresh_branch moved

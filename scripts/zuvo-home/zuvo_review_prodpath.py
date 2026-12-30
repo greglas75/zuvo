@@ -37,6 +37,14 @@ BASH_PATTERNS: tuple[str, ...] = (
     "NOTICE", "*/NOTICE",
     "AUTHORS", "*/AUTHORS",
     "CONTRIBUTORS", "*/CONTRIBUTORS",
+    "*.png", "*.jpg", "*.jpeg", "*.gif", "*.webp", "*.avif", "*.ico", "*.bmp", "*.tif", "*.tiff", "*.heic",
+    "*.woff", "*.woff2", "*.ttf", "*.otf", "*.eot",
+    "*.mp3", "*.wav", "*.ogg", "*.m4a", "*.flac", "*.aac", "*.opus",
+    "*.mp4", "*.webm", "*.mov", "*.m4v", "*.avi", "*.mkv",
+    "*.PNG", "*.JPG", "*.JPEG", "*.GIF", "*.WEBP", "*.AVIF", "*.ICO", "*.BMP", "*.TIF", "*.TIFF", "*.HEIC",
+    "*.WOFF", "*.WOFF2", "*.TTF", "*.OTF", "*.EOT",
+    "*.MP3", "*.WAV", "*.OGG", "*.M4A", "*.FLAC", "*.AAC", "*.OPUS",
+    "*.MP4", "*.WEBM", "*.MOV", "*.M4V", "*.AVI", "*.MKV",
 )
 
 

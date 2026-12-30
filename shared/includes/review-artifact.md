@@ -55,7 +55,9 @@ itself with `review-artifact-sync.sh --check` and archives the pair.
 - is not a blind-audit record and is not truncated (the gate refuses both too);
 - covers the head's content: every file of the range has, at head, a blob listed in a proof's `reviewed_blob=` lines —
   the driver rebuilds these from the patch it actually sent to the providers (deleted, submodule, empty and
-  content-unchanged files need none). A changed binary is refused: no reviewer can see it. A renamed or copied file
+  content-unchanged files need none). A changed binary the gate counts as production (a PDF, an archive, a program)
+  is refused: no reviewer can see it. Any other changed binary (an image, a font, audio, video) is left out of
+  `files:` and named in `not-reviewed:`. A renamed or copied file
   needs its content reviewed too — git's rename form carries none, so pipe `git diff --no-renames <base> <head>` into
   the driver. A file edited after the review, or left out of the reviewed diff, is refused:
   re-run `adversarial-review.sh --diff <base> --artifact <proof>` on the current head. The id is per file, so it
@@ -83,6 +85,7 @@ run the script for the real artifact.
 generator: write-review-artifact.sh 1   # stamped by the script; --check warns when it is absent
 range: <base_sha>..<head_sha>
 files: path/one.ts, path/two.ts        # union of reviewed production files (or `*` = whole range)
+not-reviewed: logo.png                  # only when present: changed binaries the gate does not count (media, or any under docs/, tests/…)
 adversarial: zuvo/proofs/<slug>-adversarial.txt   # REQUIRED (see Proof-of-work) — real cross-model run
 verdict: APPROVE|CONDITIONAL|CHANGES|MUST-FIX-FOUND|RECOMMENDED-FOUND|PASS   # review: table in review/SKILL.md "Verdict values"
 -->

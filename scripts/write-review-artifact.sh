@@ -37,7 +37,7 @@
 #     record's providers_used (REVIEW BY: lines in a review's BODY count for nothing here);
 #   - the proofs cover the head's content: every file of the range has, at head, a blob listed in a proof's
 #     reviewed_blob= (deleted, submodule, empty and content-unchanged files need none; a changed binary
-#     is refused);
+#     is refused when the gate counts it as production, else named in `not-reviewed:`);
 #   - the push gate's own proof verdict accepts the artifact, and `review-artifact-sync.sh --check`
 #     passes on it after it is written.
 # The artifact and its proofs are then archived (review-artifact-sync.sh --archive). Prints
@@ -157,8 +157,6 @@ done < "$LIST"
 rm -f "$LIST"
 FILES_NL="$(printf '%s' "$FILES_NL" | LC_ALL=C sort -u)"
 [ -n "$FILES_NL" ] || refuse "no changed files in ${BASE7}..${HEAD7}"
-FILES_CSV=""
-while IFS= read -r _f; do FILES_CSV="${FILES_CSV:+$FILES_CSV, }$_f"; done <<<"$FILES_NL"
 
 # ── proofs ──
 # One awk pass over the proof, header-scoped: a REVIEW BY: line counts only inside a driver record
@@ -260,11 +258,10 @@ done
 # head is one of them. Nothing else needs a review: a file absent at head, a submodule entry, an empty
 # file, or a path whose content at head is what it held at the base (mode change, edit then revert).
 # A changed binary has no reviewable patch and a renamed or copied file has none either when git sends
-# it as a rename: both are refused.
+# it as a rename: both are refused, except a binary the gate does not count.
 BLOBS_U="$(printf '%s' "$BLOBS" | sort -u | awk 'NF')"
-[ -n "$BLOBS_U" ] || refuse "the proof records no reviewed_blob= — it cannot be tied to the head's content. Run adversarial-review.sh --diff <base> --artifact <proof> on the committed range (a truncated or partly omitted input records none)"
 EMPTY_OID="$(git -C "$ROOT" hash-object -t blob --stdin </dev/null)"
-STALE=""
+STALE=""; UNSEEN=""
 while IFS= read -r _f; do
   [ -n "$_f" ] || continue
   _entry="$(git -C "$ROOT" --literal-pathspecs ls-tree "$HEAD_SHA" -- "$_f")" || refuse "cannot read '$_f' at head"
@@ -274,11 +271,22 @@ while IFS= read -r _f; do
   [ "$_oid" != "$EMPTY_OID" ] || continue
   grep -qxF -- "$_oid" <<<"$BLOBS_U" && continue
   [ "$(git -C "$ROOT" rev-parse -q --verify "$BASE_SHA:$_f" 2>/dev/null)" != "$_oid" ] || continue   # mode change
-  case "$(git -C "$ROOT" --literal-pathspecs diff --numstat --no-renames "$BASE_SHA" "$HEAD_SHA" -- "$_f")" in
-    "-"*) _f="$_f (binary: no reviewer can see it)" ;;
-  esac
+  # Judged by the bytes at head: `diff --numstat` also says binary for a script saved over an image.
+  if [ "$(git -C "$ROOT" cat-file blob "$_oid" | head -c 8000 | LC_ALL=C tr -dc '\000' | wc -c)" -gt 0 ]; then
+    # Status 1 only: a classifier that failed exempts nothing.
+    _prod=0; pg_is_production "$_f" || _prod=$?
+    if [ "$_prod" = 1 ]; then UNSEEN="$UNSEEN$_f"$'\n'; continue; fi
+    _f="$_f (binary: no reviewer can see it)"
+  fi
   STALE="$STALE$_f"$'\n'
 done <<<"$FILES_NL"
+FILES_CSV=""; UNSEEN_CSV=""
+while IFS= read -r _f; do
+  if grep -qxF -- "$_f" <<<"$UNSEEN"; then UNSEEN_CSV="${UNSEEN_CSV:+$UNSEEN_CSV, }$_f"
+  else FILES_CSV="${FILES_CSV:+$FILES_CSV, }$_f"; fi
+done <<<"$FILES_NL"
+[ -n "$FILES_CSV" ] || refuse "${BASE7}..${HEAD7} changes only binaries the gate does not count (images, fonts, audio, video): it needs no artifact"
+[ -n "$BLOBS_U" ] || refuse "the proof records no reviewed_blob= — it cannot be tied to the head's content. Run adversarial-review.sh --diff <base> --artifact <proof> on the committed range (a truncated or partly omitted input records none)"
 if [ -n "$(printf '%s' "$STALE" | awk 'NF')" ]; then
   _n="$(printf '%s' "$STALE" | awk 'NF { n++ } END { print n + 0 }')"
   echo "REFUSED: the proof does not cover the head's content — $_n file(s) of the range were changed after the review or never sent to it:" >&2
@@ -307,6 +315,7 @@ trap 'exit 143' TERM
   printf 'generator: write-review-artifact.sh %s\n' "$WRA_VERSION"
   printf 'range: %s..%s\n' "$BASE_SHA" "$HEAD_SHA"
   printf 'files: %s\n' "$FILES_CSV"
+  [ -z "$UNSEEN_CSV" ] || printf 'not-reviewed: %s\n' "$UNSEEN_CSV"
   printf 'adversarial: %s\n' "$(printf '%s' "$PROOFS_REL" | sed 's/,/, /g')"
   [ -z "$VERDICT" ] || printf 'verdict: %s\n' "$VERDICT"
   printf '\nWritten by scripts/write-review-artifact.sh from git and the adversarial driver proof. Do not edit by hand: re-run the script.\n'
