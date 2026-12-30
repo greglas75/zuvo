@@ -131,6 +131,17 @@ else
   bad "knowledge ledger exclusion wrong: [$out]"
 fi
 
+# Bug: images, fonts, audio and video counted as production, so a push of three pictures demanded a
+# review no reviewer can do. Formats that can carry code or a document stay production.
+out="$(printf '%s\n' public/logo.png a/photo.jpg a/IMG_1.JPG a/scan.tif favicon.ico fonts/body.woff2 F.TTF media/intro.mp4 C.MOV a/ding.mp3 D.WAV \
+  public/logo.svg public/terms.pdf lib/core.wasm public/data.zip bin/tool.exe src/png.ts \
+  | pg_classify_files | sort | tr '\n' ' ')"
+if [ "$out" = "bin/tool.exe lib/core.wasm public/data.zip public/logo.svg public/terms.pdf src/png.ts " ]; then
+  pass "classify drops images, fonts, audio and video but keeps svg, pdf, wasm, archives and programs"
+else
+  bad "media wrongly classified: [$out]"
+fi
+
 # Extensionless repo-metadata files must NOT count as production: otherwise a pure
 # release commit (VERSION bump; every other file in it already excluded as *.md/*.json)
 # reads as production work and demands its own review artifact.

@@ -289,7 +289,8 @@ cache just means every artifact is parsed. `ZUVO_PG_INDEX_CACHE=0` turns it off.
 
 A change is gate-eligible when, counting **production files only** (the classifier excludes
 `tests/`, `*.test.*`, `*.spec.*`, `docs/`, `*.md`, config like `*.json`/`*.yml`/`*.toml`/`*rc`,
-`*.lock`, `zuvo/`), it changes **≥3 production files OR ≥150 added+deleted lines**. Override
+`*.lock`, `zuvo/`, and images, fonts, audio and video by extension; SVG, PDF, archives and
+programs still count), it changes **≥3 production files OR ≥150 added+deleted lines**. Override
 with `ZUVO_GATE_MIN_FILES` (default 3) and `ZUVO_GATE_MIN_LINES` (default 150).
 
 ### Enabling the CI gate (the only unbypassable layer)
