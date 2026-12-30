@@ -261,7 +261,8 @@ rm -f "$REVIEWS"/*.md
 # Bug: a range of media only got an artifact with an empty `files:`, or advice to re-run a review that cannot help.
 fresh_branch onlymedia
 printf 'PNG\000\003' > "$R/logo.png"; commit_all "media only"
-wra --slug onlymedia --proof zuvo/proofs/media.txt
+driver zuvo/proofs/onlymedia.txt "mock-a mock-b" --multi || die "media-only driver run failed"
+wra --slug onlymedia --proof zuvo/proofs/onlymedia.txt
 refused_none "(6c) a range of media only is refused as needing no artifact" "needs no artifact"
 
 # Bug: a script saved over an image slips through as media: git reports the pair as binary.
@@ -269,6 +270,9 @@ fresh_branch disguised
 echo 'echo readable text' > "$R/run.png"; commit_all "text under an image name"
 wra --slug disguised --proof zuvo/proofs/media.txt
 refused_none "(6d) text saved over an image still needs a review" "run.png"
+# Bug: a proof that names no reviewed content was taken as covering a range that needs a review.
+wra --slug disguised --proof zuvo/proofs/onlymedia.txt
+refused_none "(6e) a proof of a review that saw no file covers nothing" "records no reviewed_blob="
 
 # (7) Bug: a new path with the content of a file the range removes passed although no lane saw it.
 fresh_branch moved
