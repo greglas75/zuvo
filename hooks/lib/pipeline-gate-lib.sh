@@ -157,9 +157,8 @@ _pgl_absent_at() {
 }
 
 # _pgl_same_at_bounds <root> <tip> <path> <bounds> — rc 0 only when <path>'s tree entry (mode + blob)
-# at <tip> is the one every boundary commit already holds: the branch changed the file and put it back,
-# so the push ships nothing there (rdesigner #23829). A boundary that differs (another branch's edit
-# undone here) or a git error keeps the path.
+# at <tip> is the one every supplied commit already holds: the branch changed the file and put it back,
+# so the push ships nothing there (rdesigner #23829). A differing entry or a git error keeps the path.
 _pgl_same_at_bounds() {
   local root="$1" want got b
   [ -n "$4" ] || return 1   # nothing to compare with proves nothing
@@ -167,6 +166,32 @@ _pgl_same_at_bounds() {
   for b in $4; do
     got="$(GIT_LITERAL_PATHSPECS=1 git -C "$root" ls-tree "$b" -- "$3" 2>/dev/null)" && [ "$got" = "$want" ] || return 1
   done
+}
+
+# A feature's upstream usually names its own publication branch. For #467 use the current
+# origin/main or origin/develop tip that the push actually merged (a non-first parent at
+# the remote boundary). Honor an explicit integration branch and require a unique match.
+# A side branch, even one tracking the feature or holding identical bytes, cannot qualify.
+# With no qualifying target, retain the original all-boundaries check. A failed or
+# ambiguous lookup leaves the comparison set empty, so every path stays.
+_pgl_merged_target() {
+  local root="$1" bounds="$2" merges="$3" refs ref oid type sym parents target=
+  refs="$(git -C "$root" for-each-ref --format='%(refname) %(objectname) %(objecttype) %(symref)' \
+    refs/remotes/origin/main refs/remotes/origin/develop 2>/dev/null)" || return 1
+  while read -r ref oid type sym; do
+    case "$ref" in refs/remotes/origin/main|refs/remotes/origin/develop) ;; *) continue ;; esac
+    [ -z "${ZUVO_DEFAULT_BRANCH:-}" ] || [ "$ref" = "refs/remotes/origin/$ZUVO_DEFAULT_BRANCH" ] || continue
+    [ "$type" = commit ] && [ -z "$sym" ] || return 1
+    case " $bounds " in *" $oid "*) ;; *) continue ;; esac
+    while read -r _ _ parents; do
+      case " $parents " in *" $oid "*)
+        [ -z "$target" ] || return 1
+        target="$oid"
+        break ;;
+      esac
+    done <<< "$merges"
+  done <<< "$refs"
+  printf '%s\n' "${target:-$bounds}"
 }
 
 # _pgl_path_state <root> <commit> <path> — rc 0 <commit> has <path> · rc 1 it does not · rc 2 git did
@@ -234,14 +259,14 @@ EOF
 # inside un-pushed commits — a migration directory renamed through intermediate slots — so the push
 # changes nothing there and no review of the final state can list it (zuvo #427, rdesigner #17914).
 # So is a path whose deletion the push only merged in from a remote (_pgl_deleted_upstream).
-# A path present at <tip> is dropped only when every boundary holds the same content (_pgl_same_at_bounds).
+# For present paths, compare with the merged integration tip when proven, otherwise every boundary.
 # An absent one is dropped only when all three are PROVEN: absent at <tip>, touched under that exact name by
 # an un-pushed commit, and absent at every boundary commit the un-pushed walk starts from (what the
 # remote-tracking refs hold). Anything unproven stays: a path the remote holds and <tip> lacks is a
 # real deletion, a piece of a newline-containing name matches no real path, a git error keeps the
 # path. No boundary (history shares nothing with a remote) keeps every path; a failed walk exits 1.
 _pgl_drop_transient() {
-  local root="$1" tip="$2" paths bounds attip b f gone touched unpushed merges nl='
+  local root="$1" tip="$2" paths bounds compare attip b f gone touched unpushed merges nl='
 '
   paths="$(cat)"
   [ -n "$paths" ] || return 0
@@ -257,9 +282,13 @@ _pgl_drop_transient() {
     || { printf '%s\n' "$paths"; return 1; }
   merges="$(git -C "$root" rev-list --min-parents=2 --parents "$tip" --not --remotes 2>/dev/null)" \
     || { printf '%s\n' "$paths"; return 1; }
+  compare="$bounds"
+  if [ -n "$merges" ]; then
+    compare="$(_pgl_merged_target "$root" "${bounds//$nl/ }" "$merges")" || compare=
+  fi
   printf '%s\n' "$paths" | while IFS= read -r f; do
     case "$nl$attip$nl" in *"$nl$f$nl"*)
-      _pgl_same_at_bounds "$root" "$tip" "$f" "$bounds" || printf '%s\n' "$f"
+      _pgl_same_at_bounds "$root" "$tip" "$f" "$compare" || printf '%s\n' "$f"
       continue ;;
     esac
     gone=0
