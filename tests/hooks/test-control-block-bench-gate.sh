@@ -109,7 +109,7 @@ rc=$(run_hook)
 
 # Fallback bold-heading check: a lone bold heading (with optional colon inside or
 # after the bold) blocks; bold prose mentioning a control phrase later passes.
-for line in '**Stack detection**' '**Stack detection:**' '**Stack detection**:'; do
+for line in '**Stack detection**' '**Stack detection:**' '**Stack detection**:' '**Stack detection:** run it first'; do
   setup_repo
   printf '\n```markdown\n%s\n```\n' "$line" >> skills/write-tests/SKILL.md
   git commit -qam "fenced bold control heading"

@@ -173,8 +173,8 @@ for RANGE in $RANGES; do
     if section_hit "$HEAD_SHA:$f" $added \
        || section_hit "$BASE_SHA:$f" $removed \
        || git diff -U0 "$RANGE" -- "$f" 2>/dev/null \
-            | grep -E "^[+-](#{1,6} .*($CONTROL_PATTERNS)|\*\*[^*]*($CONTROL_PATTERNS)[^*]*\*\*:?[[:space:]]*$)" >/dev/null; then
-      # the fallback is heading-shaped ONLY: prose that merely mentions "Stack detection"
+            | grep -E "^[+-](#{1,6} .*($CONTROL_PATTERNS)|\*\*[^*]*($CONTROL_PATTERNS)[^*]*(\*\*:?[[:space:]]*$|:\*\*|\*\*:))" >/dev/null; then
+      # the fallback is heading-shaped ONLY (a heading, a bold line, a bold "Label:"): prose that merely mentions "Stack detection"
       # is not a control edit, and a gate that cries wolf teaches people to override it
       TOUCHED="$TOUCHED|$HEAD_SHA:$f|"
     fi
