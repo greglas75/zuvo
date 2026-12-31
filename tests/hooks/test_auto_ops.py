@@ -194,6 +194,42 @@ esac''')
         with open(registry) as f:
             self.assertEqual(json.load(f)["plugins"][RA.PLUGIN][4]["version"], "1.6.144")
 
+    def test_stale_projects_skips_bad_and_missing_entries_and_updates_good(self):
+        # catches non-dict AttributeError, NUL ValueError in isdir, and raw control chars in the log
+        project = os.path.join(os.path.realpath(self.tmp), "project good")
+        os.mkdir(project)
+        registry = os.path.join(self.tmp, ".claude", "plugins", "installed_plugins.json")
+        os.makedirs(os.path.dirname(registry))
+        ctrl_missing = "/missing\x1b[31m\npath"
+        with open(registry, "w") as f:
+            json.dump({"plugins": {RA.PLUGIN: [
+                "not-a-dict",
+                {"scope": "project", "projectPath": "/tmp/nul\x00path", "version": "1.6.143"},
+                {"scope": "project", "projectPath": "/deleted checkout", "version": "1.6.143"},
+                {"scope": "project", "projectPath": ctrl_missing, "version": "1.6.143"},
+                {"scope": "project", "projectPath": project, "version": "1.6.143"},
+            ]}}, f)
+        sh(self.claude, f'''case "$1 $2" in
+  "plugin list") printf '  ❯ zuvo@zuvo-marketplace\\n    Version: 1.6.144\\n'
+    printf '    Scope: user\\n    Status: ✔ enabled\\n' ;;
+  "plugin marketplace") exit 0 ;;
+  "plugin update")
+    [ "$3 $4 $5" = "zuvo@zuvo-marketplace --scope project" ] && [ "$PWD" = "{project}" ] || exit 3
+    sed -i.bak 's/\\(project good", "version": "\\)1.6.143/\\11.6.144/' "{registry}" ;;
+  *) exit 4 ;;
+esac''')
+        with mock.patch.dict(os.environ, HOME=self.tmp, CLAUDE_CONFIG_DIR=os.path.join(self.tmp, ".claude")):
+            rc, out = self.quiet(RA.update_plugin, "v1.6.144")
+        self.assertEqual(rc, "")
+        with open(registry) as f:
+            self.assertEqual(json.load(f)["plugins"][RA.PLUGIN][4]["version"], "1.6.144")
+        self.assertIn("entry is not a dict", out)
+        self.assertIn("invalid project path", out)
+        self.assertNotIn("/deleted checkout", out)
+        self.assertNotIn("\x1b", out)
+        self.assertNotIn(ctrl_missing, out)
+        self.assertTrue(all("WARN project plugin entry skipped:" in line for line in out.splitlines()), out)
+
     def setUp(self):
         super().setUp()
         self.origin = os.path.join(self.tmp, "origin")

@@ -237,6 +237,9 @@ def stale_projects(tag):
         return set()
     projects = set()
     for entry in entries:
+        if not isinstance(entry, dict):
+            log("WARN project plugin entry skipped: entry is not a dict")
+            continue
         if entry.get("scope") != "project":
             continue
         # The registry keeps entries of deleted checkouts and of dev builds. One of them must not
@@ -244,9 +247,10 @@ def stale_projects(tag):
         version, project = entry.get("version"), entry.get("projectPath")
         if not isinstance(version, str) or not tag_key("v" + version):
             log("WARN project plugin entry skipped: unrecognised version")
-        elif not isinstance(project, str) or not os.path.isabs(project):
+        elif not isinstance(project, str) or "\x00" in project or not os.path.isabs(project):
             log("WARN project plugin entry skipped: invalid project path")
         elif is_newer(tag, "v" + version) and os.path.isdir(project):
+            # A deleted checkout is normal and stays listed, so a warning would repeat on every run.
             projects.add(project)
     return projects
 

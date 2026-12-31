@@ -38,10 +38,12 @@ ERR_FILE=""
 DRY_OUT=""
 OUT_JSON=""
 BRANCH_OUT=""
+NC_WORK=""
 
 _cleanup() {
   rm -f "$ERR_FILE" "$DRY_OUT" "$OUT_JSON" "$BRANCH_OUT" \
         "/tmp/zuvo-cli-test-$$.json" 2>/dev/null || true
+  [ -n "$NC_WORK" ] && rm -rf "$NC_WORK" 2>/dev/null || true
 }
 trap _cleanup EXIT
 
@@ -397,6 +399,71 @@ RC=$?
 set -e
 require_eq "$RC" "1" "CHECK_TIMEOUT_S='1; rm -rf /' should exit 1 (timeout injection)"
 pass "CHECK_TIMEOUT_S='1; rm -rf /' → exit 1 (timeout injection)"
+
+# ---------------------------------------------------------------------------
+# 20. _proxy_reachable nc flag detection: only macOS/BSD nc ("-G conntimo")
+#     uses -G for connect timeout; netcat-traditional and ncat must use -w.
+# ---------------------------------------------------------------------------
+NC_WORK="$(mktemp -d)"
+NC_BIN="$NC_WORK/bin"
+mkdir -p "$NC_BIN"
+ln -sf "$(command -v grep)" "$NC_BIN/grep"
+ln -sf "$(command -v cat)" "$NC_BIN/cat"
+PROXY_REACHABLE_SRC="$(awk '/^_proxy_reachable\(\) \{/,/^}/' "$COLLECTOR")"
+if [ -z "$PROXY_REACHABLE_SRC" ]; then
+  fail "could not extract _proxy_reachable from scripts/infra-collect.sh"
+fi
+
+_run_proxy_nc_case() {
+  local label="$1" help_text="$2" help_rc="$3" expect_flag="$4" forbid_flag="$5"
+  local log="$NC_WORK/$label.log"
+  : > "$log"
+  cat > "$NC_BIN/nc" <<STUB
+#!/bin/sh
+if [ "\${1:-}" = "-h" ]; then
+  cat >&2 <<'HELP'
+$help_text
+HELP
+  exit $help_rc
+fi
+printf '%s\n' "\$*" >> "$log"
+exit 0
+STUB
+  chmod +x "$NC_BIN/nc"
+  set +e
+  (
+    eval "$PROXY_REACHABLE_SRC"
+    # shellcheck disable=SC2034  # read by the sourced function
+    PROXY="socks5://127.0.0.1:1080"
+    # shellcheck disable=SC2034  # read by the sourced function
+    PREFLIGHT_TIMEOUT_S=5
+    PATH="$NC_BIN"
+    hash -r
+    _proxy_reachable
+  )
+  local rc=$?
+  set -e
+  require_eq "$rc" "0" "_proxy_reachable ($label) should return 0 with stub nc"
+  local call
+  call="$(cat "$log")"
+  if ! printf '%s\n' "$call" | grep -Eq -- "(^|[[:space:]])$expect_flag([[:space:]]|\$)"; then
+    fail "_proxy_reachable ($label): expected '$expect_flag', got nc args: '$call'"
+  fi
+  if printf '%s\n' "$call" | grep -Eq -- "(^|[[:space:]])$forbid_flag([[:space:]]|\$)"; then
+    fail "_proxy_reachable ($label): unexpectedly used '$forbid_flag', got nc args: '$call'"
+  fi
+  pass "_proxy_reachable ($label) uses $expect_flag (not $forbid_flag)"
+}
+
+_run_proxy_nc_case "bsd-nc" \
+  $'usage: nc [-46AacCDdEFhklMnOortUuvz] [-G conntimo] [-w timeout] [hostname] [port[s]]\n\t-G conntimo\t\tConnection timeout in seconds\n\t-w secs\t\t\tTimeout for connects and final net reads' \
+  1 "-G" "-w"
+_run_proxy_nc_case "netcat-traditional" \
+  $'[v1.10-47]\nconnect to somewhere:\tnc [-options] hostname port[s] [ports] ...\n\t-G num\t\tsource-routing pointer: 4, 8, 12, ...\n\t-w secs\t\ttimeout for connects and final net reads' \
+  1 "-w" "-G"
+_run_proxy_nc_case "ncat" \
+  $'Ncat 7.94 ( https://nmap.org/ncat )\nUsage: ncat [options] [hostname] [port]\n  -G <n>                     Loose source routing hop pointer (4, 8, 12, ...)\n  -w, --wait <time>          Connect timeout' \
+  0 "-w" "-G"
 
 # ---------------------------------------------------------------------------
 # Summary
