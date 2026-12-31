@@ -1029,5 +1029,34 @@ a39 B-mention 0
 a39 B-noted 10
 a39 B-other 0
 
+# --- A40 B-prefixed tags, long nested labels, and backtrack guard on DEF_ID_RE / BODY_ID_RE -------
+if py "
+def def_id(body):
+    m = z.DEF_ID_RE.match('- [ ] ' + body)
+    return m.group(1) if m else ''
+def body_id(body):
+    m = z.BODY_ID_RE.match(body)
+    return m.group(1) if m else ''
+cases = [
+    ('[B-team triage] B-real', 'B-real'),
+    ('[B-team triage] prose', ''),
+    ('[B-team triage] see B-other', ''),
+    ('[triage [nested label well over twenty chars]] B-real', 'B-real'),
+    ('[B-topic: x] B-real', 'B-real'),
+    ('[B-topic: x] prose', ''),
+    ('[B-area/x] B-real', 'B-real'),
+    ('[B-area/x] prose', ''),
+    ('[B-x] [FIXED abc] B-y', 'B-x'),
+    ('[B-x, note] trailing text', 'B-x'),
+    ('[B-x]: text', 'B-x'),
+    ('see B-x', ''),
+]
+bad = [(s, want, def_id(s), body_id(s)) for s, want in cases if def_id(s) != want or body_id(s) != want]
+if bad:
+    print(bad)
+    sys.exit(1)
+"; then ok "(A40) DEF_ID_RE and BODY_ID_RE handle B-prefixed tags, long nested labels, and reserved ids"
+else no "(A40) DEF_ID_RE / BODY_ID_RE mismatch on id-vs-tag cases"; fi
+
 echo "RESULT: PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ] || exit 1

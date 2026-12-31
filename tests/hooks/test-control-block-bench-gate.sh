@@ -107,6 +107,34 @@ rc=$(run_hook)
 [ "$rc" = "1" ] && ok "large diff keeps the control heading fallback" \
                 || bad "large diff lost the control heading (rc=$rc)"
 
+# Fallback bold-heading check: a lone bold heading (with optional colon inside or
+# after the bold) blocks; bold prose mentioning a control phrase later passes.
+for line in '**Stack detection**' '**Stack detection:**' '**Stack detection**:'; do
+  setup_repo
+  printf '\n```markdown\n%s\n```\n' "$line" >> skills/write-tests/SKILL.md
+  git commit -qam "fenced bold control heading"
+  rc=$(run_hook)
+  [ "$rc" = "1" ] && ok "fallback blocks bold heading: $line" \
+                  || bad "fallback missed bold heading '$line' (rc=$rc)"
+done
+for line in \
+  '**Note:** see Stack detection later.' \
+  '**Stack detection** is described below.' \
+  '**First** and **Stack detection**'; do
+  setup_repo
+  printf '\n```markdown\n%s\n```\n' "$line" >> skills/write-tests/SKILL.md
+  git commit -qam "fenced bold prose"
+  rc=$(run_hook)
+  [ "$rc" = "0" ] && ok "fallback ignores bold prose: $line" \
+                  || bad "fallback blocked bold prose '$line' (rc=$rc)"
+done
+setup_repo
+printf '\n**note:** see Stack detection later.\n' >> skills/write-tests/SKILL.md
+git commit -qam "lowercase bold prose outside fence"
+rc=$(run_hook)
+[ "$rc" = "0" ] && ok "fallback ignores lowercase bold prose outside a fence" \
+                || bad "fallback blocked lowercase bold prose outside a fence (rc=$rc)"
+
 # 4. non-control prose in the same file -> PASS
 setup_repo
 sed -i.bak 's/Some prose that steers nothing./Some prose, reworded./' skills/write-tests/SKILL.md \
