@@ -433,7 +433,9 @@ STUB
   set +e
   (
     eval "$PROXY_REACHABLE_SRC"
+    # shellcheck disable=SC2034  # read by the sourced function
     PROXY="socks5://127.0.0.1:1080"
+    # shellcheck disable=SC2034  # read by the sourced function
     PREFLIGHT_TIMEOUT_S=5
     PATH="$NC_BIN"
     hash -r
