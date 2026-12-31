@@ -937,7 +937,7 @@ _proxy_reachable() {
     fi
     # Only macOS/BSD nc uses -G as connect timeout ("-G conntimo"); netcat-traditional
     # and ncat also mention -G in help text, where it means source-routing.
-    if { nc -h 2>&1 || true; } | grep -F -- '-G conntimo' >/dev/null; then   # BSD nc -h exits 1
+    if { nc -h 2>&1 || true; } | grep -E -- '-G[[:space:]]+conntimo' >/dev/null; then   # BSD nc -h exits 1
       nc -G "$PREFLIGHT_TIMEOUT_S" -z "$phost" "$pport" >/dev/null 2>&1
       return $?
     fi
@@ -1592,7 +1592,7 @@ _reachable() {
       return $?
     fi
     # No timeout binary: try BSD `-G` connect timeout, else plain `-w`.
-    if { nc -h 2>&1 || true; } | grep -F -- '-G conntimo' >/dev/null; then   # BSD nc -h exits 1
+    if { nc -h 2>&1 || true; } | grep -E -- '-G[[:space:]]+conntimo' >/dev/null; then   # BSD nc -h exits 1
       nc -G "$PREFLIGHT_TIMEOUT_S" -z "$SSH_ADDR" "$SSH_PORT" >/dev/null 2>&1
       return $?
     fi

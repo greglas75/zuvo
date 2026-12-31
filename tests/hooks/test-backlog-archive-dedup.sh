@@ -1048,6 +1048,7 @@ cases = [
     ('[B-area/x] prose', ''),
     ('[B-x] [FIXED abc] B-y', 'B-x'),
     ('[B-x, note] trailing text', 'B-x'),
+    ('[B-x; note] B-y', 'B-x'),
     ('[B-x]: text', 'B-x'),
     ('see B-x', ''),
 ]

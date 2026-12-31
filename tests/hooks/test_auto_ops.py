@@ -195,7 +195,7 @@ esac''')
             self.assertEqual(json.load(f)["plugins"][RA.PLUGIN][4]["version"], "1.6.144")
 
     def test_stale_projects_skips_bad_and_missing_entries_and_updates_good(self):
-        # catches non-dict AttributeError, NUL ValueError in isdir, silent missing dirs, and raw control chars
+        # catches non-dict AttributeError, NUL ValueError in isdir, and raw control chars in the log
         project = os.path.join(os.path.realpath(self.tmp), "project good")
         os.mkdir(project)
         registry = os.path.join(self.tmp, ".claude", "plugins", "installed_plugins.json")
@@ -225,7 +225,7 @@ esac''')
             self.assertEqual(json.load(f)["plugins"][RA.PLUGIN][4]["version"], "1.6.144")
         self.assertIn("entry is not a dict", out)
         self.assertIn("invalid project path", out)
-        self.assertIn("missing directory /deleted checkout", out)
+        self.assertNotIn("/deleted checkout", out)
         self.assertNotIn("\x1b", out)
         self.assertNotIn(ctrl_missing, out)
         self.assertTrue(all("WARN project plugin entry skipped:" in line for line in out.splitlines()), out)

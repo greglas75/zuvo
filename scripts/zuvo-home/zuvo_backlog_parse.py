@@ -70,12 +70,12 @@ _MARKER_ALT = "|".join(RESOLVED_MARKERS)
 # tags. Keep short tags bounded, and consume a nested label of any length as one unit so its
 # closing bracket cannot end the outer tag or overflow the 20-unit short-tag cap.
 _TAG_TEXT = r"(?:[^\[\]\r\n]|\[[^\[\]\r\n]*\])"
-_ID_TAG = (r"\[(?!B-[\w.-]+[\],])(?:" + _TAG_TEXT + r"{1,20}|(?i:" +
+_ID_TAG = (r"\[(?!B-[\w.-]+[\],;])(?:" + _TAG_TEXT + r"{1,20}|(?i:" +
            _MARKER_ALT + r")\b" + _TAG_TEXT + r"*)\]")
 _ID_PREFIX = r"(?:\*{0,2}" + _ID_TAG + r"\*{0,2}\s*|\*{1,2}\s*){0,4}"
-# A bracketed id must close with `]` or `,`, so backtracking past a tag like "[B-team triage]"
+# A bracketed id must be followed by `]`, `,` or `;`, so backtracking past a tag like "[B-team triage]"
 # can never claim B-team as the definition id.
-_ID_TOKEN = r"(?:\[(?=B-[\w.-]+[\],]))?(B-[\w.-]+)"
+_ID_TOKEN = r"(?:\[(?=B-[\w.-]+[\],;]))?(B-[\w.-]+)"
 DEF_ID_RE = re.compile(r"^[-*]\s*\[[ xX]\]\s*" + _ID_PREFIX + _ID_TOKEN)
 BODY_ID_RE = re.compile(r"^" + _ID_PREFIX + _ID_TOKEN)
 # A table cell that holds ONLY an id (optionally bold/bracketed): the defining cell of a legacy row.
