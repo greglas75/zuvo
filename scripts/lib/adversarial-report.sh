@@ -54,6 +54,13 @@ write_artifact() {
     printf 'status=%s\n' "${FINAL_STATUS:-ok}"
     printf 'mode=%s\n' "$REVIEW_MODE"
     printf 'output_format=%s\n' "$OUTPUT_FORMAT"
+    if [[ "${ZUVO_ADV_CHUNK:-}" =~ ^[1-9][0-9]*/[1-9][0-9]*$ ]]; then
+      printf 'review_chunk=%s\n' "$ZUVO_ADV_CHUNK"
+      # The parent gives every part of this invocation the same fresh ID.
+      if [[ "${ZUVO_ADV_STRIKE_GROUP:-}" =~ ^chunks-[0-9]+-[0-9]+-[0-9]+$ ]]; then
+        printf 'review_chunk_run=%s\n' "$ZUVO_ADV_STRIKE_GROUP"
+      fi
+    fi
     # A run that reviewed NOTHING (exit 5, _ar_write_skip_record) says why in a line the DRIVER wrote — the record a
     # caller cites for `adversarial: below-min-words`; it carries no REVIEW BY: line, so no gate reads it as a review.
     [[ -z "${REVIEW_SKIPPED:-}" ]] || printf 'REVIEW SKIPPED: %s\n' "$REVIEW_SKIPPED"
@@ -87,7 +94,8 @@ write_artifact() {
     _zar_oid="$(printf '%s\n' "$INPUT" | git hash-object --stdin 2>/dev/null)" || _zar_oid=unavailable
     printf 'review_input_oid=%s\n' "$_zar_oid"
     if [[ -z "${REVIEW_SKIPPED:-}" && "${FINAL_STATUS:-}" =~ ^(ok|partial)$ && "$PROVIDER_COUNT" -gt 0 && -n "$PROVIDERS_USED" &&
-          "${INPUT_TRUNCATED:-false}" == false && -z "${INPUT_OMITTED:-}" ]]; then
+          "${INPUT_TRUNCATED:-false}" == false && ( -z "${INPUT_OMITTED:-}" || -n "${VERIFIED_REMOVALS:-}" ) ]]; then
+      [[ -z "${VERIFIED_REMOVALS:-}" ]] || printf '%s\n' "$VERIFIED_REMOVALS" | sed 's/^/removed_line_record=/'
       while IFS= read -r _zar_oid; do
         [[ -n "$_zar_oid" ]] && printf 'reviewed_blob=%s\n' "$_zar_oid"
       done <<< "${COLLECTED_BLOBS:-}"

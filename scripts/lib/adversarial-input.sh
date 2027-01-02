@@ -678,7 +678,7 @@ OMIT_LINE_HEAD_BYTES=200
 OMIT_DATA_FILE_RE='(^|/)(__fixtures__|fixtures|testdata|test-data)/(.*/)?[^/]*\\.(json|jsonl|ndjson|csv|tsv)$'   # against the lowercased path
 INPUT_OMITTED=""        # one note per line: content left out of the input, the run proceeding
 INPUT_UNSPLITTABLE=""   # one note per line: an added line over the cap (its part is truncated, exit 4)
-_OMIT_NOTES=""          # one per line: kind<US>note<US>the key its stand-in line carries, `(zuvo-omit #N)`
+_OMIT_NOTES=""          # kind<US>note<US>the stand-in key (zuvo-omit #N)<US>diff section number
 
 # _ck_omit_oversized <budget> <cap> <notes> — stdin, a diff, to stdout with the content above replaced; one line
 # per omission written to <notes>. A removed or context line, or an added line of a fixture, is over when it,
@@ -687,7 +687,7 @@ _OMIT_NOTES=""          # one per line: kind<US>note<US>the key its stand-in lin
 # A comparison among print/printf arguments stands in parentheses: macOS awk rejects a bare one, and the whole pass with it.
 _ck_omit_oversized() {
   LC_ALL=C awk -v budget="$1" -v cap="$2" -v notes="$3" -v head="$OMIT_LINE_HEAD_BYTES" -v hdr="$SUBHUNK_HEADER_BYTES" -v datafile="$OMIT_DATA_FILE_RE" -v us=$'\037' '
-    function emitnote(kind, text, key) { printf "%s%s%s%s%s\n", kind, us, text, us, key > notes }
+    function emitnote(kind, text, key) { printf "%s%s%s%s%s%s%d\n", kind, us, text, us, key, us, section > notes }
     # cuthead(s, n) — the first n bytes of s, never ending inside a UTF-8 sequence.
     function cuthead(s, n,   c) {
       if (length(s) <= n) return s
@@ -745,9 +745,35 @@ _ck_omit_oversized() {
       }
       n = 0
     }
-    # setpath(p) — the path a note names, a quoted one ("a/x\ty") unquoted, never holding the note separator.
-    function setpath(p) { if (p ~ /^".*"$/) p = substr(p, 2, length(p) - 2); sub(/^[ab]\//, "", p); gsub(us, "?", p); path = p }
-    /^(diff --git |=== FILE: )/ { flush(); indiff = ($0 ~ /^diff --git /); h0 = 0; ts = 0; st = 0; if (indiff) setpath(substr($0, 12)) }
+    # Git quotes paths as C strings and can put a separator tab after an unquoted path.
+    # Keep Git escapes for control bytes so the path stays printable in omission notes.
+    function setpath(p,   i, c, oct, decoded, escaped_control) {
+      sub(/\t$/, "", p)
+      path = ""
+      if (p ~ /^".*"$/) {
+        for (i = 2; i < length(p); i++) {
+          c = substr(p, i, 1)
+          if (c == "\\") {
+            c = substr(p, ++i, 1)
+            if (i >= length(p)) return
+            if (c ~ /^[abfnrtv]$/) { escaped_control = 1; continue }
+            if (c != "\\" && c != "\"") {
+              oct = substr(p, i, 3)
+              if (oct !~ /^[0-3][0-7][0-7]$/) return
+              c = sprintf("%c", 64 * substr(oct, 1, 1) + 8 * substr(oct, 2, 1) + substr(oct, 3, 1))
+              i += 2
+            }
+          }
+          decoded = decoded c
+        }
+        p = (escaped_control || decoded ~ /[[:cntrl:]]/) ? substr(p, 2, length(p) - 2) : decoded
+      }
+      sub(/^[ab]\//, "", p)
+      if (p !~ /[[:cntrl:]]/) path = p
+    }
+    /^(diff --git |=== FILE: )/ {
+      flush(); indiff = ($0 ~ /^diff --git /); section += indiff; h0 = 0; ts = 0; st = 0; path = ""
+    }
     { S[++n] = $0 }
     indiff && st < 2 && /^=== CONTEXT: / { st = 2; ts = n }
     indiff && st == 0 && /^@@ / { st = 1; h0 = n }
@@ -769,6 +795,7 @@ _ck_omit_failed() {
 # ZUVO_ADV_INPUT_OMITTED. An added line over the cap is named in the parent's proof (input_unsplittable=), and the
 # part holding it is cut, so that part's own proof carries input_truncated=true and the run exits 4.
 ar_omit_oversized_content() {
+VERIFIED_REMOVALS=""    # all omissions matched the original patch and independently compared blobs
 [[ "$REVIEW_MODE" =~ $AR_DOC_MODES || "$REVIEW_MODE" == blind-audit ]] && return 0
 local budget=$((MAX_CHARS - CHUNK_NOTE_HEADROOM_CHARS)) nf out kept rc=0 kind rest note us=$'\037' line child=false
 if [[ "${ZUVO_ADV_CHUNK:-}" =~ ^[0-9]+/([0-9]+)$ ]] && [[ "$(ar_decimal "${BASH_REMATCH[1]}" 0 999999999)" -ge 2 ]]; then
@@ -801,7 +828,6 @@ if grep -q "^omitted$us" "$nf"; then
     _ck_omit_failed "its output could not be read"
     return 0
   fi
-  INPUT="${kept%x}"; INPUT="${INPUT%$'\n'}"
 fi
 rm -f "$out" "$nf"
 while IFS= read -r line; do
@@ -815,6 +841,22 @@ while IFS= read -r line; do
   # A child's notes reach stderr through its parent, which printed them already.
   [[ "$child" == true ]] || echo "NOTE: input ${kind}: $note" >&2
 done <<< "$_OMIT_NOTES"
+if [[ -n "${INPUT_OMITTED:-}" && "$child" == false && -n "${REMOVED_LINE_RECORD:-}" &&
+      -n "${ARTIFACT_PATH:-}" && -z "${CITED_FILES:-}" && -z "$INPUT_UNSPLITTABLE" && "$INPUT_MODE" != files ]]; then
+  # Reconstruct the post-images from the original hunks before replacing the removed lines.
+  local records section_blobs
+  if section_blobs="$(_review_patch_blobs --sections 2>/dev/null)" &&
+      records="$(printf '%s\n' "$INPUT" | python3 "$AR_SCRIPT_DIR/lib/compare-removed-json.py" \
+      patch "$REMOVED_LINE_RECORD" "$_OMIT_NOTES" "$section_blobs")"; then
+    VERIFIED_REMOVALS="$records"
+    COLLECTED_BLOBS="$(cut -f2 <<< "$section_blobs")"
+  else
+    echo "NOTE: removed-line evidence could not be verified — no blob coverage" >&2
+  fi
+fi
+if [[ -n "${kept:-}" ]]; then
+  INPUT="${kept%x}"; INPUT="${INPUT%$'\n'}"
+fi
 return 0
 }
 
@@ -826,7 +868,8 @@ _ck_part_omissions() {
   local line kind rest note key num us=$'\037' out=""
   [[ -n "$_OMIT_NOTES" ]] || return 0
   while IFS= read -r line; do
-    kind="${line%%"$us"*}"; rest="${line#*"$us"}"; note="${rest%%"$us"*}"; key="${rest#*"$us"}"
+    kind="${line%%"$us"*}"; rest="${line#*"$us"}"; note="${rest%%"$us"*}"
+    rest="${rest#*"$us"}"; key="${rest%%"$us"*}"
     [[ "$kind" == omitted && "$key" =~ ^\(zuvo-omit\ \#([0-9]+)\)$ ]] || continue
     num="${BASH_REMATCH[1]}"
     if LC_ALL=C grep -qE -- "^(=== OMITTED \(zuvo-omit #${num}\): deleted file |[-+ ].* … \[line truncated \(zuvo-omit #${num}\): [0-9]+ of [0-9]+ bytes omitted, over the chunk cap; ((removed|unchanged context) content, not added by this change|added fixture content, not reviewed)\]$)" "$1"; then
@@ -873,7 +916,7 @@ if _ck_should_chunk; then
       _ar_keep_pass "$ARTIFACT_PATH" "$merged" "could not be locked"
       return 1
     fi
-    if [[ "$_ck_ok" -eq "$_ck_n" && -z "${INPUT_OMITTED:-}" && -s "$_ck_dir/full-scope" ]]; then
+    if [[ "$_ck_ok" -eq "$_ck_n" && ( -z "${INPUT_OMITTED:-}" || -n "$VERIFIED_REMOVALS" ) && -s "$_ck_dir/full-scope" ]]; then
       # Only the complete set covers a file split across parts. Put the group
       # evidence in the first header while keeping each part's own input ID.
       if ! { { head -n 4 "$merged" && cat "$_ck_dir/full-scope" && tail -n +5 "$merged"; } > "$merged.all" &&
@@ -920,12 +963,13 @@ if _ck_should_chunk; then
   fi
 
   if [[ -n "$ARTIFACT_PATH" ]]; then
-    if [[ -z "${CITED_FILES:-}" && "$INPUT_MODE" != files && "$INPUT" == *"diff --git "* ]]; then
+    if [[ -z "$VERIFIED_REMOVALS" && -z "${CITED_FILES:-}" && "$INPUT_MODE" != files && "$INPUT" == *"diff --git "* ]]; then
       COLLECTED_BLOBS="$(_review_patch_blobs 2>/dev/null)" || COLLECTED_BLOBS=""
     fi
     {
       printf 'review_group_oid=%s\n' "$(printf '%s\n' "$INPUT" | git hash-object --stdin 2>/dev/null || echo unavailable)"
       printf '%s\n' "$COLLECTED_BLOBS" | sed '/^$/d; s/^/reviewed_blob=/'
+      [[ -z "$VERIFIED_REMOVALS" ]] || printf '%s\n' "$VERIFIED_REMOVALS" | sed 's/^/removed_line_record=/'
     } > "$_ck_dir/full-scope"
   fi
 
@@ -1231,6 +1275,7 @@ for row in sys.stdin.buffer.read().split(b"\0"):
 # from the old blob and the submitted hunks before crediting its full OID.
 # Discard all path and mode headers. Git applies only to a private regular file,
 # with no inherited checkout, index, config or hooks.
+# --sections retains the 1-based position of each successfully reconstructed section.
 _review_patch_blobs() {
   printf '%s\n' "$INPUT" | python3 -c '
 import os, re, subprocess, sys, tempfile
@@ -1256,16 +1301,19 @@ def post_image(section, directory):
     with target.open("rb") as result:
         oid = subprocess.check_output(["git", "hash-object", "--stdin"], stdin=result).strip()
     if oid.startswith(new):
-        print(oid.decode("ascii"))
+        return oid.decode("ascii")
 
-for section in re.split(rb"(?m)^diff --git ", sys.stdin.buffer.read())[1:]:
+sections = re.split(rb"(?m)^diff --git ", sys.stdin.buffer.read())[1:]
+for number, section in enumerate(sections, 1):
     try:
         with tempfile.TemporaryDirectory() as directory:
-            post_image(section, directory)
+            oid = post_image(section, directory)
+            if oid:
+                print("{}\t{}".format(number, oid) if sys.argv[1:] else oid)
     except (OSError, subprocess.CalledProcessError):
         # Missing base (e.g. a shallow clone), malformed or incomplete patch.
         continue
-'
+' "$@"
 }
 
 _tamper_capture() {
@@ -1273,7 +1321,7 @@ _tamper_capture() {
   _TAMPER_CAPTURED=1
   _TAMPER_HEAD=$(git rev-parse --verify -q HEAD 2>/dev/null || true)
   _TAMPER_BEFORE=$(_tamper_snapshot 2>/dev/null || true)
-  if [[ -n "${ARTIFACT_PATH:-}" && -z "${ZUVO_ADV_CHUNK:-}" && -z "${CITED_FILES:-}" && "${INPUT_MODE:-}" != files && "${INPUT:-}" == *"diff --git "* ]]; then
+  if [[ -z "${VERIFIED_REMOVALS:-}" && -n "${ARTIFACT_PATH:-}" && -z "${ZUVO_ADV_CHUNK:-}" && -z "${CITED_FILES:-}" && "${INPUT_MODE:-}" != files && "${INPUT:-}" == *"diff --git "* ]]; then
     COLLECTED_BLOBS="$(_review_patch_blobs 2>/dev/null)" || COLLECTED_BLOBS=""
   fi
 }

@@ -163,18 +163,41 @@ while IFS= read -r _f; do FILES_CSV="${FILES_CSV:+$FILES_CSV, }$_f"; done <<<"$F
 # ── proofs ──
 # One awk pass over the proof, header-scoped: a REVIEW BY: line counts only inside a driver record
 # (artifact_kind=adversarial-review … closed by `---`), never in a review's body. Prints
-# `ERR <reason>` and stops, or B lines (reviewed_blob) followed by `OK`.
+# 'ERR <reason>' and stops, or P (start of pass), B (blob), O (omission) and R (comparison record)
+# lines followed by 'OK'. Only parts of the same chunked pass share evidence.
 scan_proof() {
   LC_ALL=C awk -v allow_single="$ALLOW_SINGLE" '
     function up(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return toupper(s) }
     function bad(msg) { print "ERR " msg; failed = 1; exit 1 }
     function reset(   k) {
       created = 0; status = ""; mode = ""; used = ""; pcount = ""; trunc = ""; cm = 0; note = 0; input = 0
-      nrev = 0; nb = 0; for (k in rev) delete rev[k]
-      split("", bb); skipped = 0
+      nb = 0; for (k in rev) delete rev[k]
+      continuation = 0; chunk = ""; chunk_run = ""; nchunk = 0; nrun = 0; group_oid = 0; has_removal = 0
+      split("", bb); skipped = 0; ne = 0
     }
-    function finish(   k, n, parts, i, ok) {
-      if (skipped || (status != "ok" && status != "partial")) { inh = 0; return }
+    # A group with a removal record shares coverage only after all of its parts were reviewed.
+    function check_removal_group(reviewed) {
+      if (next_part) {
+        if (!reviewed || nchunk != 1 || nrun != 1 || chunk_run != group_run || chunk != (next_part "/" group_total))
+          bad("expected reviewed chunk " next_part "/" group_total " from the same run for removed-line evidence")
+        next_part = (next_part == group_total ? 0 : next_part + 1)
+        return
+      }
+      if (continuation && group_run != "") bad("extra chunk after complete removed-line evidence")
+      group_run = ""
+      if (!has_removal || !(nchunk || nrun || group_oid)) return
+      if (!reviewed || nchunk != 1 || nrun != 1 || chunk !~ /^1\/([2-9]|[1-9][0-9]+)$/ ||
+          chunk_run !~ /^chunks-[0-9]+-[0-9]+-[0-9]+$/)
+        bad("removed-line evidence requires a complete chunk sequence from the same run")
+      group_total = substr(chunk, 3)
+      group_run = chunk_run
+      next_part = 2
+    }
+    function finish(   k, n, parts, i, reviewed) {
+      reviewed = !skipped && (status == "ok" || status == "partial")
+      check_removal_group(reviewed && pcount + 0 > 0)
+      if (!continuation) print "P"
+      if (!reviewed) { inh = 0; return }
       if (!created) bad("a record has no created_at=<UTC timestamp> line")
       if (mode == "" ) bad("a record has no mode= line")
       if (mode == "blind-audit") bad("a blind-audit record is a coverage audit, not a review")
@@ -195,6 +218,7 @@ scan_proof() {
       for (k in rev) allrev[k] = 1
       if (note) anynote = 1
       for (i = 1; i <= nb; i++) print "B " bb[i]
+      for (i = 1; i <= ne; i++) print evidence[i]
       nrecords++
       inh = 0
     }
@@ -210,16 +234,26 @@ scan_proof() {
       else if (line ~ /^input_truncated=/) trunc = substr(line, 17)
       else if (line ~ /^count_method=/) cm = 1
       else if (line ~ /^single_provider_note=/) note = 1
+      else if (line ~ /^review_chunk=/) {
+        nchunk++; chunk = substr(line, 14)
+        continuation = (chunk ~ /^([2-9]|[1-9][0-9]+)\/[1-9][0-9]*$/)
+      }
+      else if (line ~ /^review_chunk_run=/) { nrun++; chunk_run = substr(line, 18) }
+      else if (line ~ /^review_group_oid=/) group_oid = 1
       else if (line ~ /^REVIEW SKIPPED:/) skipped = 1
       else if (line ~ /^REVIEW BY: /) rev[up(substr(line, 12))] = 1
       else if (line ~ /^review_input_oid=/) input = 1
       else if (line ~ /^reviewed_blob=[0-9a-f]+$/) bb[++nb] = substr(line, 15)
+      else if (line ~ /^input_omitted=/) evidence[++ne] = "O " substr(line, 15)
+      else if (line ~ /^removed_line_record=/) { has_removal = 1; evidence[++ne] = "R " substr(line, 21) }
+      else if (line ~ /^input_unsplittable=/) evidence[++ne] = "O " line
       prev = line; next
     }
     { prev = line }
     END {
       if (failed) exit 1
       if (inh == 1) { print "ERR the last record has no closing --- line (a truncated proof)"; exit 1 }
+      if (next_part) bad("missing chunk " next_part "/" group_total " for removed-line evidence")
       if (nrecords + 0 == 0) { print "ERR no adversarial-review.sh record: the proof is not driver output (no artifact_kind=adversarial-review header with REVIEW BY: lines)"; exit 1 }
       np = 0; for (k in allrev) np++
       # Each proof must stand alone for the gate (it checks every cited proof on its own): two distinct
@@ -232,7 +266,7 @@ scan_proof() {
     }' "$1"
 }
 
-PROOFS_REL=""; BLOBS=""
+PROOFS_REL=""; BLOBS=""; REMOVED_LINES=""
 _oldifs="$IFS"; IFS=','
 set -f   # split on commas only: a * in a path is not a glob
 # shellcheck disable=SC2086
@@ -249,6 +283,13 @@ for _p in "$@"; do
   case ",$PROOFS_REL," in *",$_p,"*) continue ;; esac
   _scan="$(scan_proof "$ROOT/$_p")" || { refuse "proof '$_p': $(printf '%s\n' "$_scan" | sed -n 's/^ERR //p' | head -1)"; }
   [ "$(printf '%s\n' "$_scan" | tail -1)" = OK ] || refuse "proof '$_p': $(printf '%s\n' "$_scan" | sed -n 's/^ERR //p' | head -1)"
+  if grep -qE '^[OR] ' <<<"$_scan"; then
+    _records="$(cd "$ROOT" && printf '%s\n' "$_scan" | python3 "$_wra_dir/lib/compare-removed-json.py" \
+      proof "$BASE_SHA" "$HEAD_SHA")" || refuse "proof '$_p': missing or mismatched removed-line evidence"
+    if [ -n "$_records" ]; then
+      REMOVED_LINES="$REMOVED_LINES$_records"$'\n'
+    fi
+  fi
   PROOFS_REL="${PROOFS_REL:+$PROOFS_REL,}$_p"
   BLOBS="$BLOBS$(printf '%s\n' "$_scan" | sed -n 's/^B //p')"$'\n'
 done
@@ -310,6 +351,7 @@ trap 'exit 143' TERM
   printf 'adversarial: %s\n' "$(printf '%s' "$PROOFS_REL" | sed 's/,/, /g')"
   [ -z "$VERDICT" ] || printf 'verdict: %s\n' "$VERDICT"
   printf '\nWritten by scripts/write-review-artifact.sh from git and the adversarial driver proof. Do not edit by hand: re-run the script.\n'
+  if [ -n "$REMOVED_LINES" ]; then printf '\n%s' "$REMOVED_LINES"; fi
 } > "$TMP" || { echo "write-review-artifact: cannot write $TMP" >&2; exit 2; }
 
 # The lint must exist BEFORE anything is published.
